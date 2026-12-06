@@ -32,7 +32,7 @@ target_include_directories(proot-loader PRIVATE "${PROOT_SRC}" "${GEN_DIR}")
 target_compile_definitions(proot-loader PRIVATE _FILE_OFFSET_BITS=64 _GNU_SOURCE)
 target_compile_options(proot-loader PRIVATE -O2 -fPIC -ffreestanding -fno-stack-protector -U_FORTIFY_SOURCE)
 target_link_options(proot-loader PRIVATE -static -nostdlib -no-pie
-  "LINKER:--no-gc-sections,--build-id=none,-Ttext=${LOADER_ADDRESS},--rosegment,-z,noexecstack")
+  "LINKER:--no-gc-sections,--build-id=none,-Ttext=${LOADER_ADDRESS},--rosegment,-z,noexecstack,-z,max-page-size=16384")
 set_target_properties(proot-loader PROPERTIES OUTPUT_NAME "libproot-loader.so")
 
 # loader-info.c: offset of pokedata_workaround in the loader (HAS_POKEDATA_WORKAROUND on arm64).
@@ -78,5 +78,5 @@ target_compile_definitions(proot PRIVATE _FILE_OFFSET_BITS=64 _GNU_SOURCE
 # Some sources call string.h functions without including it; clang 18 rejects implicit declarations.
 target_compile_options(proot PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter -include string.h)
 target_link_libraries(proot PRIVATE talloc log)
-target_link_options(proot PRIVATE "LINKER:-z,noexecstack")
+target_link_options(proot PRIVATE "LINKER:-z,noexecstack,-z,max-page-size=16384")
 set_target_properties(proot PROPERTIES OUTPUT_NAME "libproot.so")
