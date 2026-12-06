@@ -52,6 +52,16 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         restart.setOnClickListener(v -> SessionService.send(this, SessionService.ACTION_RESTART));
         findViewById(R.id.user_guide).setOnClickListener(v -> startActivity(new Intent(this, UserGuideActivity.class)));
         findViewById(R.id.welcome).setOnClickListener(v -> startActivity(new Intent(this, WelcomeActivity.class)));
+        ((TextView) findViewById(R.id.version)).setText(Updater.versionText(this));
+        findViewById(R.id.check_updates).setOnClickListener(v -> Updater.checkManually(this));
+        MaterialSwitch updateAuto = findViewById(R.id.update_auto);
+        updateAuto.setChecked(Updater.autoCheck(this));
+        updateAuto.setOnCheckedChangeListener((b, on) ->
+                Settings.prefs(this).edit().putBoolean(Updater.PREF_AUTO_CHECK, on).apply());
+        MaterialSwitch updateDev = findViewById(R.id.update_dev);
+        updateDev.setChecked(Updater.devBuilds(this));
+        updateDev.setOnCheckedChangeListener((b, on) ->
+                Settings.prefs(this).edit().putBoolean(Updater.PREF_DEV_BUILDS, on).apply());
         findViewById(R.id.remove_desktop).setOnClickListener(v -> chooseDesktopToRemove());
         findViewById(R.id.clean_linda).setOnClickListener(v -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setMessage(R.string.clean_linda_build_confirm)
@@ -209,6 +219,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         capture.setChecked(Settings.captureEnabled(this));
         refreshChoices();
         serviceState.setText(serviceEnabled() ? R.string.service_on : R.string.service_off);
+        Updater.checkAutomatically(this);
     }
 
     @Override

@@ -265,6 +265,45 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:accessibilityHeading="true"
+            android:text="@string/updates"
+            android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+        <TextView
+            android:id="@+id/version"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textIsSelectable="true" />
+
+        <Button
+            android:id="@+id/check_updates"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/check_for_updates" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/update_auto"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/update_auto_check" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/update_dev"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/update_dev_builds" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/update_dev_builds_hint" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:accessibilityHeading="true"
             android:text="@string/log"
             android:textAppearance="?attr/textAppearanceTitleMedium" />
 

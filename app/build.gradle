@@ -111,4 +111,5 @@ dependencies {
     implementation libs.material
     implementation libs.commons.compress
     testImplementation libs.junit
+    testImplementation libs.org.json
 }

@@ -15,6 +15,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 - Linux sound plays through Android.
 - **Desktop View** shows the desktop on the phone's screen, with touch as a touchpad or direct pointing, and a connected mouse.
 - The **Software** screen installs Debian apps, .deb packages and AppImages. `sudo` works in a terminal.
+- LinDeck updates itself from GitHub releases, with a choice of stable releases or development builds.
 
 ## Requirements
 
@@ -25,7 +26,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 
 ## Get started
 
-1. Install the LinDeck APK file on the phone, and open LinDeck.
+1. Download `lindeck.apk` from the [latest release](https://github.com/aaron-gh/LinDeck/releases/latest), install it, and open LinDeck.
 2. Follow the welcome guide. It turns on LinDeck Keyboard, the accessibility service that sends keys to Linux, and installs Debian and the desktop.
 3. Choose **Build LINDA** to build LINDA on the phone. Until then, Orca reads the desktop.
 4. Choose **Start Session**.
@@ -51,9 +52,13 @@ To build LinDeck:
 
 ```
 native/proot/build.sh        # proot and its loader, from third_party/ (see native/proot/SOURCES.md)
-./gradlew :app:assembleDebug
+./gradlew :app:assembleDebug     # or :app:assembleRelease
 ./gradlew :app:testDebugUnitTest
 ```
+
+Builds are signed with the key in `~/.android/lindeck-release.jks` (or `LINDECK_KEYSTORE`), with its password in `LINDECK_KEY_PASSWORD` or, on a Mac, the Keychain item "LinDeck Android signing key". Without the key, builds are signed with the debug key and don't update published builds.
+
+Each push to `master` publishes a development build as the `dev` pre-release. A tag `v<version>` that matches `lindeckVersion` in `app/build.gradle` publishes a stable release, with notes from `release-notes/<version>.md`.
 
 Debug builds accept these commands from adb:
 

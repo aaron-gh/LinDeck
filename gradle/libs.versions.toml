@@ -7,6 +7,7 @@ androidx-recyclerview = "androidx.recyclerview:recyclerview:1.4.0"
 material = "com.google.android.material:material:1.14.0"
 commons-compress = "org.apache.commons:commons-compress:1.28.0"
 junit = "junit:junit:4.13.2"
+org-json = "org.json:json:20250517"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

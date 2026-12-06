@@ -17,7 +17,7 @@ Note: Android 12 and later stop apps that run more than 32 child processes. A Li
 
 ### Install LinDeck {#getting-started-install}
 
-1. On the phone, download the LinDeck APK file.
+1. On the phone, download `lindeck.apk` from the latest release on the [LinDeck releases page](https://github.com/aaron-gh/LinDeck/releases/latest).
 2. Open the downloaded file.
 3. If Android shows a message about installing unknown apps, allow the browser or file manager to install apps, then go back and open the file again.
 4. Choose **Install**.
@@ -273,6 +273,15 @@ The review keys are on the numeric keypad:
 - Plus: read the screen. Period: the cursor position.
 
 The Fenrir key is Insert, the keypad 0 or Meta. Fenrir key+keypad 9 and Fenrir key+keypad 3 move to the bottom and top of the screen. Ctrl stops speech. On a keyboard without a keypad, use the **Speakup (console)** keyboard profile, which puts the review keys on Y, U and I, H, J and K, and B, N and M.
+
+## Update LinDeck {#updates}
+
+LinDeck checks GitHub for updates once a day when you open it, and shows the new version and its changes. To check now, choose **Check for Updates** in the Updates section of the main screen, which also shows the installed version and build.
+
+- **Check for Updates Automatically**: turns the daily check on or off.
+- **Development Builds**: also offers development builds, which include each change before it's in a stable release. Development builds are tested less than stable releases.
+
+To install an update, choose **Install**. If Android shows a message about installing unknown apps, allow LinDeck to install apps, go back, and choose **Install** again. Installing an update stops a running session. Debian, LINDA and your files stay installed.
 
 ## Troubleshooting {#troubleshooting}
 
