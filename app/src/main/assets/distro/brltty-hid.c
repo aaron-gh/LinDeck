@@ -1,0 +1,497 @@
+/*
+ * BRLTTY braille driver for displays that follow the USB HID braille standard (driver code "hid").
+ * From TalkBack's BRLTTY (Apache License 2.0), as SandFly ships it; adapted by LinDeck to build in
+ * upstream BRLTTY 6.7, which has no such driver. braille-setup.sh builds it.
+ */
+
+#include "prologue.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+
+#include "brltty-hid.h"
+#include "bitmask.h"
+#include "brl_base.h"
+#include "brl_driver.h"
+#include "brl_types.h"
+#include "brl_utils.h"
+#include "gio_types.h"
+#include "hid_defs.h"
+#include "hid_items.h"
+#include "hid_types.h"
+#include "io_generic.h"
+#include "io_hid.h"
+#include "ktb_types.h"
+#include "log.h"
+#include "gio_internal.h"
+
+struct BrailleDataStruct {
+  struct {
+    unsigned char count;
+    KEYS_BITMASK(mask);
+  } pressedKeys;
+
+  struct {
+    unsigned char rewrite;
+    unsigned char cells[MAX_OUTPUT_SIZE];
+  } text;
+
+  struct {
+    // The HID report IDs of the Braille input (keys) and output (cells). They
+    // can be the same report or different ones.
+    uint32_t inputReportId;
+    uint32_t outputReportId;
+    // The size of the HID input report.
+    uint32_t inputSizeBytes;
+    // Map each input report bit to the HID usage it represents.
+    uint32_t inputReportUsages[MAX_INPUT_SIZE];
+    // Map each input report bit to the Key (internal number) it represents.
+    uint32_t inputReportKeys[MAX_INPUT_SIZE];
+    // The first (lowest) bit number of the contiguous group of routing keys.
+    uint32_t inputRoutingFirstBit;
+  } reportInfo;
+};
+
+/*
+ * Adds the bits of reportCount fields of reportSize bits to a report's bit count. Both come from the
+ * device's descriptor, so the count stops at UINT32_MAX rather than wrap.
+ */
+static void addBits(uint32_t *bits, uint32_t reportSize, uint32_t reportCount) {
+  uint64_t next = (uint64_t)*bits + (uint64_t)reportSize * reportCount;
+  *bits = next > UINT32_MAX ? UINT32_MAX : (uint32_t)next;
+}
+
+// Parses the Braille display's HID report descriptor, in order to understand
+// how to parse input reports and prepare output reports.
+static int probeHidDisplay(BrailleDisplay *brl, HidItemsDescriptor *items) {
+  memset(brl->data->reportInfo.inputReportUsages, 0,
+         MAX_INPUT_SIZE * sizeof(brl->data->reportInfo.inputReportUsages[0]));
+  memset(brl->data->reportInfo.inputReportKeys, 0,
+         MAX_INPUT_SIZE * sizeof(brl->data->reportInfo.inputReportKeys[0]));
+  brl->data->reportInfo.inputRoutingFirstBit = -1;
+
+  // If you'd like to print all items in the HID report then call
+  // hid_inspect#hidListItems()
+
+  // These variables save attributes from the current stack of items:
+  //   The current Usage Page.
+  uint32_t usagePage = 0;
+  //   Number of bits per usage.
+  uint32_t reportSize = 0;
+  //   Number of usages in this stack.
+  uint32_t reportCount = 0;
+  //   The Usages in this stack, stored as a list of individual usages.
+  uint32_t usages[MAX_USAGE_COUNT];
+  uint32_t usageIndex = 0;
+  //   The Usages in this stack, stored as a minimum and maximum value.
+  uint32_t usageMin = 0;
+  uint32_t usageMax = 0;
+  //   The report ID. This is implicitly zero by default, until some value
+  //   provided by the descriptor.
+  uint32_t reportId = 0;
+
+  //   The next bit of each INPUT report, by report ID, so that the Braille
+  //   input report's usages are placed at the right bits whichever other
+  //   reports come before and between its items.
+  uint32_t inputReportBits[256] = {0};
+
+  // These variables will be "learned" while parsing the report descriptor;
+  // set them to "unset" defaults so that parsing can detect if an inconsistency
+  // occurs.
+  //   Stores the number of output cells so that brltty knows how to prepare
+  //   output cells.
+  brl->textColumns = -1;
+  //   Stores the number of text rows so that brltty knows how to prepare
+  //   output cells.
+  brl->textRows = 1;
+  //   The report IDs that will be providing Braille Display input and output.
+  brl->data->reportInfo.inputReportId = -1;
+  brl->data->reportInfo.outputReportId = -1;
+
+  const unsigned char *nextByte = items->bytes;
+  size_t bytesLeft = items->count;
+  HidItem item;
+  int parsingError = 0;
+  while (1) {
+    if (!hidNextItem(&item, &nextByte, &bytesLeft)) {
+      break;
+    }
+    if (item.tag == HID_ITM_UsagePage) {
+      usagePage = item.value.u;
+    }
+    if (item.tag == HID_ITM_Collection) {
+      // Collections help differentiate between groupings of usages, e.g.
+      // between multiple rows of output braille cells. All devices we've tested
+      // so far provide their BD usages in one collection, so this driver does
+      // not yet support differentiating between collections.
+      //
+      // The type of collection would have been specified by usage items before
+      // this collection item, so reset the usage data structure (since as noted
+      // above we are ignoring collection designations).
+      usageIndex = 0;
+    }
+    if (item.tag == HID_ITM_ReportID) {
+      reportId = item.value.u;
+    }
+    if (item.tag == HID_ITM_Usage) {
+      usageMin = usageMax = -1;
+      uint32_t usage = item.value.u;
+      // The descriptor comes from the device.
+      if (usageIndex >= MAX_USAGE_COUNT) {
+        logMessage(LOG_ERR, "More than %u usages", MAX_USAGE_COUNT);
+        parsingError = 1;
+        break;
+      }
+      usages[usageIndex++] = usage;
+    }
+    if (item.tag == HID_ITM_UsageMinimum) {
+      usageMin = item.value.u;
+    }
+    if (item.tag == HID_ITM_UsageMaximum) {
+      usageMax = item.value.u;
+    }
+    if (item.tag == HID_ITM_ReportSize) {
+      reportSize = item.value.u;
+    }
+    if (item.tag == HID_ITM_ReportCount) {
+      reportCount = item.value.u;
+    }
+    if (item.tag == HID_ITM_Input || item.tag == HID_ITM_Output ||
+        item.tag == HID_ITM_Feature) {
+      // Reset the usage index now that we're going to process the usages array.
+      usageIndex = 0;
+    }
+    // Set the BD input and output report IDs to the current reportId. Input
+    // and output may use different reports, but each must use only one.
+    if (item.tag == HID_ITM_Input && usagePage == HID_UPG_Braille) {
+      if (brl->data->reportInfo.inputReportId != -1 &&
+          brl->data->reportInfo.inputReportId != reportId) {
+        logMessage(LOG_ERR, "Found multiple input report IDs that include "
+                            "Braille usages");
+        parsingError = 1;
+        break;
+      }
+      brl->data->reportInfo.inputReportId = reportId;
+    }
+    if (item.tag == HID_ITM_Output && usagePage == HID_UPG_Braille) {
+      if (brl->data->reportInfo.outputReportId != -1 &&
+          brl->data->reportInfo.outputReportId != reportId) {
+        logMessage(LOG_ERR, "Found multiple output report IDs that include "
+                            "Braille usages");
+        parsingError = 1;
+        break;
+      }
+      brl->data->reportInfo.outputReportId = reportId;
+    }
+
+    if (item.tag == HID_ITM_Input) {
+      uint32_t *inputReportBit = &inputReportBits[reportId & 0XFF];
+      if (reportId != brl->data->reportInfo.inputReportId) {
+        addBits(inputReportBit, reportSize, reportCount);
+      } else {
+        // Skip past constant bits
+        if ((item.value.u & HID_USG_FLG_CONSTANT) == HID_USG_FLG_CONSTANT) {
+          addBits(inputReportBit, reportSize, reportCount);
+          continue;
+        }
+        // Skip past usages from unexpected pages.
+        if (usagePage != HID_UPG_Braille && usagePage != HID_UPG_Button) {
+          addBits(inputReportBit, reportSize, reportCount);
+          continue;
+        }
+        // Ignore INPUT for the "Number of Braille Cells" usage.
+        // The display may send this INPUT message to indicate how many Braille
+        // cells we are allowed to write to at the moment, but this driver
+        // does not currently respect that request and always uses all Braille
+        // cells indicated by the OUTPUT report.
+        if (usagePage == HID_UPG_Braille &&
+          usages[0] == HID_USG_BRL_CellCount) {
+          addBits(inputReportBit, reportSize, reportCount);
+          continue;
+        }
+        if ((item.value.u & HID_USG_FLG_VARIABLE) != HID_USG_FLG_VARIABLE) {
+          logMessage(LOG_ERR, "Unexpected non-variable input item");
+          parsingError = 1;
+          break;
+        }
+        // Fail if we get a usage range that doesn't match the report count
+        if (usageMin != -1 && (usageMin + reportCount - 1) != usageMax) {
+          logMessage(LOG_ERR, "Invalid usage range: min=%u max=%u count=%u",
+                     usageMin, usageMax, reportCount);
+          parsingError = 1;
+          break;
+        }
+        // In 64 bits: both come from the device, and the sum could wrap.
+        if ((uint64_t)*inputReportBit + reportCount > MAX_INPUT_SIZE) {
+          logMessage(LOG_ERR, "Unexpected input report with more than %u bits",
+                     MAX_INPUT_SIZE);
+          parsingError = 1;
+          break;
+        }
+        for (int i = 0; i < reportCount; i++) {
+          if (usageMin != -1) {
+            brl->data->reportInfo.inputReportUsages[(*inputReportBit)++] =
+                usageMin++;
+          } else {
+            brl->data->reportInfo.inputReportUsages[(*inputReportBit)++] =
+                usages[i];
+          }
+        }
+      }
+    }
+    if (item.tag == HID_ITM_Output) {
+      if (usagePage == HID_UPG_Braille) {
+        if (reportSize != 8) {
+          logMessage(LOG_ERR, "Invalid output bit size %u", reportSize);
+          parsingError = 1;
+          break;
+        }
+        if (brl->textColumns == -1) {
+          brl->textColumns = reportCount;
+        } else {
+          // We have seen an Output report before. Therefore, this is a new row.
+          brl->textRows++;
+          // Sanity check if this new row have the same number of columns.
+          if (brl->textColumns != reportCount) {
+            logMessage(LOG_ERR, "Inconsistent column counts between braille "
+              "rows: %u != %u", brl->textColumns, reportCount);
+            parsingError = 1;
+            break;
+          }
+        }
+      }
+    }
+  }
+  // Upstream BRLTTY's HID device owns the descriptor it returns, so it isn't freed here.
+  if (parsingError) {
+    logMessage(LOG_ERR, "There were parsing errors.");
+    return 0;
+  }
+  if (brl->data->reportInfo.inputReportId == -1 &&
+      brl->data->reportInfo.outputReportId == -1) {
+    logMessage(LOG_ERR, "Could not find a Braille Display report ID");
+    return 0;
+  }
+  if (brl->textColumns == -1) {
+    logMessage(LOG_ERR, "Could not find the Braille Display output cell count");
+    return 0;
+  }
+  // Each input bit has an entry in inputReportUsages and inputReportKeys, padding bits too.
+  if (brl->data->reportInfo.inputReportId != -1 &&
+      inputReportBits[brl->data->reportInfo.inputReportId & 0XFF] > MAX_INPUT_SIZE) {
+    logMessage(LOG_ERR, "Input report with more than %u bits", MAX_INPUT_SIZE);
+    return 0;
+  }
+  for (int i = 0; i < MAX_INPUT_SIZE; i++) {
+    logMessage(LOG_DEBUG, "bit=%d report=%i", i,
+               brl->data->reportInfo.inputReportUsages[i]);
+
+    // While parsing the descriptor we built up map inputReportUsages from
+    // bit->usage. However, brltty doesn't use usages to describe key events:
+    // brltty uses a key table that was provided by brl_construct. This logic
+    // builds up a new map from bit->key where the key values come from the key
+    // table that we provided to brltty. This allows the driver to map from
+    // INPUT bit to the brltty-known key name.
+    for (int j = 0; j < KEY_MAP_COUNT; j++) {
+      if (KEY_MAP[j][0] == brl->data->reportInfo.inputReportUsages[i]) {
+        brl->data->reportInfo.inputReportKeys[i] = KEY_MAP[j][1];
+      }
+    }
+    // Routing keys are handled differently. They all use the same usage,
+    // while their bit number (starting from the first one) defines the actual
+    // routing key number.
+    if (brl->data->reportInfo.inputReportUsages[i] == HID_USG_BRL_RouterKey) {
+      if (brl->data->reportInfo.inputRoutingFirstBit == -1) {
+        brl->data->reportInfo.inputRoutingFirstBit = i;
+      }
+    }
+  }
+
+  uint32_t inputReportId = brl->data->reportInfo.inputReportId;
+  int inputSizeBytes =
+      inputReportId == -1 ? 0 : (inputReportBits[inputReportId & 0XFF] + 7) / 8;
+  int hasNumberedReport = inputReportId != 0 && inputReportId != -1;
+  if (hasNumberedReport != 0) {
+    // The first byte of input should contain the report ID, then all other
+    // bytes should be parsed as input.
+    brl->data->reportInfo.inputSizeBytes = inputSizeBytes + 1;
+  } else {
+    // The entire input report should be parsed as input.
+    brl->data->reportInfo.inputSizeBytes = inputSizeBytes;
+  }
+  // Zero-out the input key mask used to track the current state of input key
+  // presses.
+  BITMASK_ZERO(brl->data->pressedKeys.mask);
+  return 1;
+}
+
+// Enqueues a key event to brltty's internal key processing logic.
+// brltty waits for all keys to be released, then looks at the combined set of
+// key-down events to understand what key combination was pressed by looking
+// up possible key combinations from the HID.ktb keytable.
+static int handleKeyEvent(BrailleDisplay *brl, unsigned char key, int press) {
+  KeyGroup group;
+  if (key < HID_KEY_ROUTING) {
+    group = HID_GRP_NavigationKeys;
+  } else {
+    group = HID_GRP_RoutingKeys;
+    key -= HID_KEY_ROUTING;
+  }
+  return enqueueKeyEvent(brl, group, key, press);
+}
+
+// Possibly enqueues a key-down action.
+static int handleKeyPress(BrailleDisplay *brl, unsigned char key) {
+  if (BITMASK_TEST(brl->data->pressedKeys.mask, key)) return 0;
+
+  BITMASK_SET(brl->data->pressedKeys.mask, key);
+  brl->data->pressedKeys.count += 1;
+
+  handleKeyEvent(brl, key, 1);
+  return 1;
+}
+
+// Possibly enqueues a key-action action.
+static int handleKeyRelease(BrailleDisplay *brl, unsigned char key) {
+  if (!BITMASK_TEST(brl->data->pressedKeys.mask, key)) return 0;
+
+  BITMASK_CLEAR(brl->data->pressedKeys.mask, key);
+  brl->data->pressedKeys.count -= 1;
+
+  handleKeyEvent(brl, key, 0);
+  return 1;
+}
+
+// Parses a HID input report into brltty key actions.
+// Called by brltty when it wants to parse an input byte array.
+static void handlePressedKeysArray(BrailleDisplay *brl, unsigned char *keys) {
+  // Per HIDRAW spec if input descriptor report number is not zero then the
+  // first byte in the input should be the report number.
+  int hasNumberedReport = brl->data->reportInfo.inputReportId != 0;
+  if (hasNumberedReport && keys[0] != brl->data->reportInfo.inputReportId) {
+    logMessage(LOG_WARNING, "Unexpected input report %u", keys[0]);
+    return;
+  }
+
+  int numInputBytes = hasNumberedReport
+                          ? brl->data->reportInfo.inputSizeBytes - 1
+                          : brl->data->reportInfo.inputSizeBytes;
+  const unsigned char *byte = hasNumberedReport ? keys + 1 : keys;
+  for (int byteNum = 0; byteNum < numInputBytes; byteNum++) {
+    for (int bit = 0; bit <= 7; bit++) {
+      int bitNum = byteNum * 8 + bit;
+      if (bitNum >= MAX_INPUT_SIZE) {
+        return;
+      }
+      char key;
+      if (brl->data->reportInfo.inputReportUsages[bitNum] ==
+          HID_USG_BRL_RouterKey) {
+        int routingKeyNum = bitNum - brl->data->reportInfo.inputRoutingFirstBit;
+        key = HID_KEY_ROUTING + routingKeyNum;
+      } else {
+        key = brl->data->reportInfo.inputReportKeys[bitNum];
+      }
+      if (key != 0) {
+        if ((*byte) & (1 << bit)) {
+          logMessage(LOG_DEBUG, "Pressed bit %d usage %u", bitNum,
+                     brl->data->reportInfo.inputReportUsages[bitNum]);
+          handleKeyPress(brl, key);
+        } else {
+          handleKeyRelease(brl, key);
+        }
+      }
+    }
+    byte++;
+  }
+}
+
+static int writeHidCells(BrailleDisplay *brl, const unsigned char *cells,
+                         unsigned char cellCount) {
+  // HIDRAW expects the report ID in the first byte, followed by the
+  // output report.
+  int bufferSize = cellCount + 1;
+  unsigned char buffer[bufferSize];
+  buffer[0] = brl->data->reportInfo.outputReportId;
+  memcpy(buffer + 1, cells, cellCount);
+  return brl->gioEndpoint->handleMethods->writeData(
+      brl->gioEndpoint->handle, buffer, bufferSize, /*timeout=*/0);
+}
+
+// Standard functions expected by brltty for any brltty driver. These were
+// essentially copied the Humanware driver with minimal modifications.
+
+static int connectResource(BrailleDisplay *brl, const char *identifier) {
+  static const HidModelEntry hidModelTable[] = {
+      {
+          // Any HID device: on Linux the name is the display's own, and the
+          // driver decides from the report descriptor (probeHidDisplay).
+          .name = "",
+      },
+      {.name = NULL, .vendor = 0}};
+
+  GioDescriptor descriptor;
+  gioInitializeDescriptor(&descriptor);
+  descriptor.hid.modelTable = hidModelTable;
+  return connectBrailleResource(brl, identifier, &descriptor, NULL) ? 1 : 0;
+}
+
+static int brl_construct(BrailleDisplay *brl, char **parameters,
+                         const char *device) {
+  if ((brl->data = malloc(sizeof(*brl->data)))) {
+    memset(brl->data, 0, sizeof(*brl->data));
+
+    if (connectResource(brl, device)) {
+      // Upstream BRLTTY reaches the report descriptor through the HID device.
+      HidItemsDescriptor *items = (HidItemsDescriptor *)hidGetItems(
+          gioGetResourceObject(brl->gioEndpoint));
+      if (probeHidDisplay(brl, items)) {
+        setBrailleKeyTable(brl, &keyTableDefinition_HID);
+        makeOutputTable(dotsTable_ISO11548_1);
+        brl->data->text.rewrite = 1;
+        return 1;
+      }
+      disconnectBrailleResource(brl, NULL);
+    }
+    free(brl->data);
+    brl->data = NULL;
+  } else {
+    logMallocError();
+  }
+  return 0;
+}
+
+static void brl_destruct(BrailleDisplay *brl) {
+  disconnectBrailleResource(brl, NULL);
+  free(brl->data);
+}
+
+// Called by brltty when it wants to write output to the Braille display.
+static int brl_writeWindow(BrailleDisplay *brl, const wchar_t *text) {
+  const size_t count = brl->textColumns;
+  if (cellsHaveChanged(brl->data->text.cells, brl->buffer, count, NULL, NULL,
+                       &brl->data->text.rewrite)) {
+    unsigned char cells[count];
+
+    translateOutputCells(cells, brl->data->text.cells, count);
+    if (!writeHidCells(brl, cells, count)) return 0;
+  }
+  return 1;
+}
+
+static int brl_readCommand(BrailleDisplay *brl,
+                           KeyTableCommandContext context) {
+  unsigned char packet[MAX_INPUT_SIZE];
+  while (1) {
+    size_t length = brl->gioEndpoint->handleMethods->readData(
+        brl->gioEndpoint->handle, packet, MAX_INPUT_SIZE,
+        /*initialTimeout unused*/ 0, /*subsequentTimeout unused*/ 0);
+    if (length == 0) {
+      break;
+    }
+    handlePressedKeysArray(brl, packet);
+  }
+  return EOF;
+}

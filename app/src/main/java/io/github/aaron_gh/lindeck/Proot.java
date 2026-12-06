@@ -55,6 +55,9 @@ final class Proot {
         bind(cmd, "/dev/urandom", "/dev/random");
         bind(cmd, new File(paths.rootfs, "tmp").getAbsolutePath(), "/dev/shm");
         bind(cmd, paths.run.getAbsolutePath(), "/run/lindeck");
+        // Android's /dev/bus/usb can't be read; BRLTTY finds a lent USB braille display here.
+        paths.usbDevices.mkdirs();
+        bind(cmd, paths.usbDevices.getAbsolutePath(), "/dev/bus/usb");
         for (String name : FakeProc.NAMES) {
             File fake = new File(paths.fakeProc, name.replace('/', '_'));
             if (fake.isFile()) bind(cmd, fake.getAbsolutePath(), "/proc/" + name);

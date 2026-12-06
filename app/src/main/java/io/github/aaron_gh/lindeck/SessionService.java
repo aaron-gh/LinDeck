@@ -447,6 +447,7 @@ public class SessionService extends Service {
             pulse.start();
             if (AudioInput.enabled(this)) audioInput.start();
             KeyBridge.start(paths.keySocket);
+            Braille.start(this, paths);
             Map<String, String> env = new HashMap<>();
             env.put("LINDECK_SCREEN_READER", Settings.screenReader(this));
             env.put("LINDECK_XKB_LAYOUT", Settings.xkbLayout(this));
@@ -530,6 +531,7 @@ public class SessionService extends Service {
             rootHelper = null;
         }
         KeyBridge.stop();
+        Braille.stop();
         audioInput.stop();
         pulse.stop();
         releaseWakeLock();

@@ -110,6 +110,11 @@ def apt(*args):
 	return r.returncode
 
 
+def braille_support():
+	"""Builds BRLTTY with HID support and liblindeck-brl.so (braille-setup.sh)."""
+	return subprocess.run(["/bin/bash", "/run/lindeck/distro/braille-setup.sh"], env=APT_ENV).returncode
+
+
 def x86_support():
 	"""Installs box64 and adds amd64 as a dpkg architecture, for x86_64 libraries from Debian."""
 	archs = subprocess.run(["dpkg", "--print-foreign-architectures"], capture_output=True, text=True).stdout.split()
@@ -234,6 +239,8 @@ def main(argv):
 		return apt("install", "-y", *args)
 	elif op == "x86-support":
 		return x86_support()
+	elif op == "braille-support":
+		return braille_support()
 	elif op == "appimage-install":
 		return appimage_install(args[0])
 	else:

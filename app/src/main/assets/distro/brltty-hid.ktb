@@ -1,0 +1,76 @@
+###############################################################################
+# Key table for BRLTTY's "hid" driver (displays that follow the USB HID braille
+# standard), for Linux. Installed by LinDeck's braille-setup.sh as
+# Input/hid/HID.ktb. Upstream BRLTTY has no such driver; the bindings follow
+# upstream's tables for other displays (hw, bm), with BRLTTY's chords.
+###############################################################################
+
+title Generic HID Braille Display
+
+note Braille keyboard: Dot1 to Dot8, and Space (or SpaceLeft and SpaceRight).
+assign chord Space+
+include ../chords.kti
+
+map Dot1 DOT1
+map Dot2 DOT2
+map Dot3 DOT3
+map Dot4 DOT4
+map Dot5 DOT5
+map Dot6 DOT6
+map Dot7 DOT7
+map Dot8 DOT8
+map Space SPACE
+map SpaceLeft SPACE
+map SpaceRight SPACE
+
+note RoutingKey refers to any of the keys above the braille cells.
+bind RoutingKey ROUTE
+bind Space+RoutingKey KEY_FUNCTION
+
+note Panning keys and rocker: PanLeft and RockerUp pan left, PanRight and RockerDown pan right.
+bind PanLeft FWINLT
+bind PanRight FWINRT
+bind RockerUp FWINLT
+bind RockerDown FWINRT
+bind RockerPress HOME
+bind PanLeft+PanRight HOME
+bind PanLeft+RockerUp TOP_LEFT
+bind PanLeft+RockerDown BOT_LEFT
+
+note D-pad and joystick: Up and Down move by line, Left and Right pan, Center goes to the cursor.
+bind DPadUp LNUP
+bind DPadDown LNDN
+bind DPadLeft FWINLT
+bind DPadRight FWINRT
+bind DPadCenter HOME
+bind JoystickUp LNUP
+bind JoystickDown LNDN
+bind JoystickLeft FWINLT
+bind JoystickRight FWINRT
+bind JoystickCenter HOME
+
+bind Dot1+DPadUp TOP
+bind Dot1+DPadDown BOT
+bind Dot1+DPadLeft LNBEG
+bind Dot1+DPadRight LNEND
+bind Dot2+DPadUp KEY_CURSOR_UP
+bind Dot2+DPadDown KEY_CURSOR_DOWN
+bind Dot2+DPadLeft KEY_CURSOR_LEFT
+bind Dot2+DPadRight KEY_CURSOR_RIGHT
+bind Dot3+DPadUp KEY_PAGE_UP
+bind Dot3+DPadDown KEY_PAGE_DOWN
+bind Dot3+DPadLeft KEY_HOME
+bind Dot3+DPadRight KEY_END
+
+bind Dot1+JoystickUp TOP
+bind Dot1+JoystickDown BOT
+bind Dot1+JoystickLeft LNBEG
+bind Dot1+JoystickRight LNEND
+bind Dot2+JoystickUp KEY_CURSOR_UP
+bind Dot2+JoystickDown KEY_CURSOR_DOWN
+bind Dot2+JoystickLeft KEY_CURSOR_LEFT
+bind Dot2+JoystickRight KEY_CURSOR_RIGHT
+bind Dot3+JoystickUp KEY_PAGE_UP
+bind Dot3+JoystickDown KEY_PAGE_DOWN
+bind Dot3+JoystickLeft KEY_HOME
+bind Dot3+JoystickRight KEY_END

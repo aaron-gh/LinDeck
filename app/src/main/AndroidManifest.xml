@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- SandFly keyboard input API: SandFly leaves every key to LinDeck while keyboard capture is active. -->
     <uses-permission android:name="io.github.aaron_gh.sandfly.permission.KEYBOARD_INPUT" />
+    <!-- SandFly braille display access API: Linux uses SandFly's braille display while keyboard capture is active. -->
+    <uses-permission android:name="io.github.aaron_gh.sandfly.permission.BRAILLE_DISPLAY_ACCESS" />
 
     <queries>
         <package android:name="io.github.aaron_gh.sandfly" />

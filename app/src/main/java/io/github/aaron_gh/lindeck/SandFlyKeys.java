@@ -4,6 +4,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
@@ -21,6 +22,7 @@ import io.github.aaron_gh.sandfly.keyboardinput.IKeyboardInput;
 final class SandFlyKeys {
     private static final String PACKAGE = "io.github.aaron_gh.sandfly";
     private static final String ACTION = "io.github.aaron_gh.sandfly.action.KEYBOARD_INPUT";
+    private static final String PERMISSION = "io.github.aaron_gh.sandfly.permission.KEYBOARD_INPUT";
     /** Identifies LinDeck's process to SandFly; SandFly drops the request when the process ends. */
     private static final Binder CLIENT = new Binder();
     private static final Handler main = new Handler(Looper.getMainLooper());
@@ -30,6 +32,8 @@ final class SandFlyKeys {
     /** Last state sent to the connected service; null: nothing sent since it connected. */
     private static Boolean sent;
     private static boolean sentBackground;
+    /** A refused bind has been logged. */
+    private static boolean reportedPermission;
 
     private static final ServiceConnection connection = new ServiceConnection() {
         @Override
@@ -63,6 +67,7 @@ final class SandFlyKeys {
     /** Sends the current capture state to SandFly. Any thread. */
     static void update() {
         main.post(SandFlyKeys::apply);
+        Braille.update();
     }
 
     private static void apply() {
@@ -91,7 +96,14 @@ final class SandFlyKeys {
         try {
             ok = c.bindService(intent, connection, Context.BIND_AUTO_CREATE);
         } catch (SecurityException e) {
-            Log.line("SandFly keyboard input: " + e.getMessage());
+            // SandFly versions that require the granted permission refuse LinDeck when it was
+            // installed before SandFly defined the permission.
+            if (!reportedPermission) {
+                reportedPermission = true;
+                Log.line(c.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED
+                        ? "SandFly keyboard input: permission not granted. Reinstall LinDeck."
+                        : "SandFly keyboard input: " + e.getMessage());
+            }
             ok = false;
         }
         if (ok) {

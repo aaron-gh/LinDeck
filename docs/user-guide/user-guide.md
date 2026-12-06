@@ -249,6 +249,20 @@ A remap changes which key a key sends, such as Right Alt sending Insert, the LIN
 2. Type or dictate the text.
 3. Press Enter, or choose **Send**. **Send and Press Enter** also presses Enter in Linux. Shift+Enter starts a new line in the field.
 
+## Braille displays {#braille}
+
+With SandFly, Linux uses the braille display that SandFly is connected to, through Bluetooth or USB. While keyboard capture is active, the display is Linux's: BRLTTY in Debian runs the display's own driver and key tables, as on a Linux computer, and Orca and LINDA use their own braille key bindings. While capture is off, the display is SandFly's.
+
+To set it up:
+
+1. On the **Software** screen, choose **Install Braille Display Support**. It builds BRLTTY with support for HID braille displays, which Debian's brltty package lacks, and takes a few minutes.
+2. Restart the session.
+3. Turn keyboard capture on. The first time, SandFly shows a notification that asks whether LinDeck may use the braille display. Open it and choose **Allow**.
+4. In Orca, turn braille on in **Preferences** > **Braille**.
+
+- This needs a SandFly version with **Braille display** > **Apps that use the braille display**.
+- While the phone is locked, SandFly has the display.
+
 ## Gestures {#gestures}
 
 The Gesture Pad turns touch gestures into keys and commands for Linux. It covers the whole screen, and touches reach it while TalkBack or SandFly is on.
@@ -360,6 +374,13 @@ To install an update, choose **Install**. If Android shows a message about insta
 - Check that LinDeck Keyboard is on. The main screen says whether it is.
 - Check that keyboard capture is on. Press Meta+Escape or hold Back, and listen for the rising tone.
 - If you use SandFly, check that LinDeck is checked in SandFly under **Keyboard shortcuts** > **Keyboard input to apps**. See [](#setup-sandfly).
+- If the log says "SandFly keyboard input: permission not granted", install LinDeck again. See [](#setup-sandfly).
+
+### Braille doesn't reach Linux {#troubleshooting-braille}
+
+- Check that keyboard capture is on, and that the session was started after **Install Braille Display Support** finished.
+- In SandFly, check that LinDeck is allowed under **Braille display** > **Apps that use the braille display**.
+- The log shows "Braille display: Linux" when Linux has the display. Lines that start with "brailled:" show how BRLTTY was started.
 
 ### Linux is slow {#troubleshooting-slow}
 

@@ -30,7 +30,14 @@ if ! xdpyinfo >/dev/null 2>&1; then
 fi
 setxkbmap -layout "${LINDECK_XKB_LAYOUT:-us}" ${LINDECK_XKB_VARIANT:+-variant "$LINDECK_XKB_VARIANT"}
 
+# Braille display from SandFly, once Install Braille Display Support has run.
+BRLPID=
+if [ -x /usr/local/bin/brltty ]; then
+	python3 /run/lindeck/distro/brailled.py &
+	BRLPID=$!
+fi
+
 dbus-run-session -- /run/lindeck/distro/desktop.sh
 STATUS=$?
-kill "$XPID" 2>/dev/null
+kill "$XPID" ${BRLPID:+"$BRLPID"} 2>/dev/null
 exit $STATUS

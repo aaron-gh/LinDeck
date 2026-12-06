@@ -83,7 +83,8 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
                 "application/vnd.debian.binary-package", "application/x-debian-package", "application/octet-stream"}));
         findViewById(R.id.install_appimage).setOnClickListener(v -> pickAppImage.launch(new String[]{"*/*"}));
         findViewById(R.id.install_x86).setOnClickListener(v -> run("x86-support"));
-        showX86Button();
+        findViewById(R.id.install_braille).setOnClickListener(v -> run("braille-support"));
+        showSupportButtons();
 
         if (!paths.rootfsInstalled()) {
             status.setText(R.string.software_not_installed_debian);
@@ -136,9 +137,10 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         });
     }
 
-    /** The x86_64 support button is shown until box64 is installed. */
-    private void showX86Button() {
+    /** Each support button is shown until what it installs is installed. */
+    private void showSupportButtons() {
         findViewById(R.id.install_x86).setVisibility(box64Installed() ? View.GONE : View.VISIBLE);
+        findViewById(R.id.install_braille).setVisibility(Braille.installed(paths) ? View.GONE : View.VISIBLE);
     }
 
     private boolean box64Installed() {
@@ -194,7 +196,7 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
             if (op.equals("install-deb") || op.equals("appimage-install")) what = new File(what).getName();
             status.setText(exit == 0 ? getString(R.string.software_finished, op, what)
                     : getString(R.string.software_failed, op, what, exit));
-            showX86Button();
+            showSupportButtons();
             reload();
         });
     }

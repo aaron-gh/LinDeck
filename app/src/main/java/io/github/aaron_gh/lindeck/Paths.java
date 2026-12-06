@@ -16,6 +16,10 @@ final class Paths {
     final File pulse;
     final File logs;
     final File keySocket;
+    /** brailled.py's connection to {@link Braille}. */
+    final File brailleSocket;
+    /** Bound to /dev/bus/usb: the USB braille display that SandFly lends, as a placeholder file. */
+    final File usbDevices;
     final File pulseSocket;
     /** module-pipe-source's FIFO for Android audio input. */
     final File pulseInputFifo;
@@ -31,6 +35,8 @@ final class Paths {
         pulse = new File(files, "pulseaudio");
         logs = new File(files, "logs");
         keySocket = new File(run, "keys.sock");
+        brailleSocket = new File(run, "braille.sock");
+        usbDevices = new File(run, "usb");
         pulseSocket = new File(run, "pulse.sock");
         pulseInputFifo = new File(pulse, "input.fifo");
         nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
