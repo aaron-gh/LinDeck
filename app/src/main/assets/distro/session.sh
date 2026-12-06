@@ -4,6 +4,11 @@ set -u
 export USER=user LOGNAME=user HOME=/home/user SHELL=/bin/bash
 export DISPLAY=:1 XDG_RUNTIME_DIR=/tmp/runtime-user XDG_SESSION_TYPE=x11
 export PULSE_SERVER=unix:/run/lindeck/pulse.sock
+# Locale set with update-locale or dpkg-reconfigure locales; LinDeck starts proot with LANG=C.UTF-8.
+unset LANG
+set -a
+[ -r /etc/default/locale ] && . /etc/default/locale
+set +a
 export LANG=${LANG:-en_US.UTF-8}
 cd "$HOME"
 mkdir -p -m 700 "$XDG_RUNTIME_DIR"
