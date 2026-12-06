@@ -22,6 +22,8 @@ export MOZ_DISABLE_UTILITY_SANDBOX=1
 export ELECTRON_DISABLE_SANDBOX=1
 # Accessibility for GTK 2/3, Qt and Java applications.
 export GNOME_ACCESSIBILITY=1
+# box64 (x86_64 programs): no banner on standard error.
+export BOX64_NOBANNER=1
 CONF
 
 # Firefox under proot on a phone: less background work and fewer processes. Every file and socket

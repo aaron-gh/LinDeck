@@ -15,6 +15,7 @@ import sys
 APT_ENV = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
 APP_DIRS = ("/usr/share/applications", "/usr/local/share/applications", "/home/user/.local/share/applications")
 COMPAT = "/run/lindeck/distro/app-compat.sh"
+BOX64 = "/usr/bin/box64"
 
 
 def installed(packages):
@@ -109,6 +110,53 @@ def apt(*args):
 	return r.returncode
 
 
+def x86_support():
+	"""Installs box64 and adds amd64 as a dpkg architecture, for x86_64 libraries from Debian."""
+	archs = subprocess.run(["dpkg", "--print-foreign-architectures"], capture_output=True, text=True).stdout.split()
+	if "amd64" not in archs:
+		subprocess.run(["dpkg", "--add-architecture", "amd64"], check=True)
+	r = subprocess.run(["apt-get", "update"], env=APT_ENV).returncode
+	# squashfs-tools extracts x86_64 AppImages without running their runtime.
+	return r or apt("install", "-y", "box64", "squashfs-tools")
+
+
+def elf_machine(path):
+	"""ELF machine of a file: 183 aarch64, 62 x86_64; -1 when not ELF."""
+	with open(path, "rb") as f:
+		h = f.read(20)
+	if len(h) < 20 or h[:4] != b"\x7fELF":
+		return -1
+	return int.from_bytes(h[18:20], "little")
+
+
+def squashfs_offset(path):
+	"""Offset of an AppImage's squashfs image: the end of the runtime's ELF section header table."""
+	with open(path, "rb") as f:
+		h = f.read(64)
+	if len(h) < 64 or h[4] != 2:  # ELFCLASS64
+		return None
+	shoff = int.from_bytes(h[0x28:0x30], "little")
+	shentsize = int.from_bytes(h[0x3A:0x3C], "little")
+	shnum = int.from_bytes(h[0x3C:0x3E], "little")
+	return shoff + shentsize * shnum
+
+
+def appimage_extract(path, work):
+	"""Extracts an AppImage into work/squashfs-root. Returns True on success."""
+	unsquashfs = shutil.which("unsquashfs")
+	offset = squashfs_offset(path)
+	if elf_machine(path) == 62 and unsquashfs and offset:
+		# The runtime is usually static, which box64 runs poorly; unsquashfs reads the image directly.
+		r = subprocess.run([unsquashfs, "-q", "-n", "-o", str(offset), "-d", os.path.join(work, "squashfs-root"), path],
+			stdout=subprocess.DEVNULL)
+		if r.returncode == 0:
+			return True
+		shutil.rmtree(os.path.join(work, "squashfs-root"), ignore_errors=True)
+	# FUSE is not available under proot; the AppImage runtime extracts instead of mounting.
+	r = subprocess.run([path, "--appimage-extract"], cwd=work, stdout=subprocess.DEVNULL)
+	return r.returncode == 0
+
+
 def appimage_install(path):
 	"""Extracts an AppImage into ~/Applications/<name> and adds a desktop entry for it."""
 	home = "/home/user"
@@ -120,11 +168,15 @@ def appimage_install(path):
 	shutil.rmtree(work, ignore_errors=True)
 	os.makedirs(work)
 	os.chmod(path, 0o755)
+	# proot starts x86_64 programs (AppRun and what it runs) through box64.
+	if elf_machine(path) == 62 and not os.path.exists(BOX64):
+		print("x86_64 AppImage: box64 isn't installed", flush=True)
+		shutil.rmtree(work, ignore_errors=True)
+		return 1
 	print(f"Extracting {os.path.basename(path)}", flush=True)
-	# FUSE is not available under proot; the AppImage runtime extracts instead of mounting.
-	r = subprocess.run([path, "--appimage-extract"], cwd=work, stdout=subprocess.DEVNULL)
+	ok = appimage_extract(path, work)
 	root = os.path.join(work, "squashfs-root")
-	if r.returncode != 0 or not os.path.isdir(root):
+	if not ok or not os.path.isdir(root):
 		print("Extraction failed", flush=True)
 		shutil.rmtree(work, ignore_errors=True)
 		return 1
@@ -180,6 +232,8 @@ def main(argv):
 		return r or apt("full-upgrade", "-y")
 	elif op == "install-deb":
 		return apt("install", "-y", *args)
+	elif op == "x86-support":
+		return x86_support()
 	elif op == "appimage-install":
 		return appimage_install(args[0])
 	else:

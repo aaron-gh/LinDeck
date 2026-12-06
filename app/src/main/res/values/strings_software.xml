@@ -7,6 +7,7 @@
     <string name="software_update_all">Update All Packages</string>
     <string name="software_install_deb">Install .deb File</string>
     <string name="software_install_appimage">Install AppImage</string>
+    <string name="software_install_x86">Install x86_64 Support</string>
     <string name="software_suggested">Suggested</string>
     <string name="software_results">Search Results</string>
     <string name="software_apps">Installed Applications</string>
@@ -26,7 +27,7 @@
     <string name="software_launching">Starting %1$s.</string>
     <string name="software_launch_failed">No session is running. Start a session first.</string>
     <string name="software_copy_failed">Copy failed: %1$s</string>
-    <string name="software_appimage_x86">This AppImage is for x86 computers. LinDeck runs AppImages for 64-bit ARM only.</string>
+    <string name="software_appimage_x86_32">This AppImage is for 32-bit x86. LinDeck runs AppImages for 64-bit ARM and x86_64.</string>
     <string name="software_appimage_not_elf">Not an AppImage.</string>
     <string name="software_load_failed">Loading failed: %1$s</string>
 </resources>

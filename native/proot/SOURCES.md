@@ -33,4 +33,10 @@ Build differences from proot's GNUmakefile:
 - talloc is compiled from `talloc.c` alone with `talloc-shim/replace.h` (config defines and a
   `memset_s` fallback) in place of Samba's lib/replace.
 
-No source files are patched.
+LinDeck's changes are in `patches/`; `build.sh` applies each one that is not already applied:
+
+- `0001-ignore-setid-option.patch`: the `--ignore-setid` option (`ignore_setid.c`).
+- `0002-no-socket-traps.patch`: `PROOT_NO_SOCKET_TRAPS` leaves sendmsg, recvmsg, sendto and
+  recvfrom untraced.
+- `0003-x86-64-runner.patch`: `PROOT_X86_64_RUNNER` starts x86_64 ELF files through the named
+  guest program (box64), as binfmt_misc would.

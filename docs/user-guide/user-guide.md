@@ -281,12 +281,22 @@ Debian has thousands of apps. To install and remove them, choose **Software** on
 - To install or remove an app, choose it in the list.
 - **Installed Applications** lists the apps with a menu entry. Choose one to open it in the running session.
 - **Install .deb File** installs a Debian package from the phone's storage.
-- **Install AppImage** installs an AppImage for 64-bit ARM.
+- **Install AppImage** installs an AppImage for 64-bit ARM or x86_64. An x86_64 AppImage installs x86_64 support first if it isn't installed.
+- **Install x86_64 Support** installs box64 and adds amd64 packages to apt. The button is hidden once box64 is installed.
 - **Update All Packages** updates Debian and every app.
 
 You can also install apps in a terminal: `sudo apt install` followed by the package name. `sudo` doesn't ask for a password.
 
-Apps for x86 computers don't run, and Flatpak and Snap packages aren't available.
+### x86_64 programs {#x86-64}
+
+With x86_64 support installed, programs for 64-bit x86 computers run through box64, which translates x86_64 code to ARM. They start like other programs: from a terminal, a menu entry or a script.
+
+- `sudo apt install <package>:amd64` installs a Debian package for x86_64, usually a library a program needs.
+- x86_64 programs run slower than ARM programs. Large programs, such as Electron apps, can be slow or fail.
+- Programs for 32-bit x86 don't run.
+- With x86_64 support, `apt update` also downloads the amd64 package lists, about 10 MB.
+
+Flatpak and Snap packages aren't available.
 
 ## Audio input {#audio-input}
 

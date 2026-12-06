@@ -12,6 +12,8 @@ import java.util.Map;
 /** Builds and runs proot command lines for the installed distribution. */
 final class Proot {
     static final String GUEST_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+    /** Guest path of the x86_64 translator; proot starts x86_64 ELF files through it. */
+    static final String BOX64 = "/usr/bin/box64";
 
     private final Paths paths;
 
@@ -81,6 +83,8 @@ final class Proot {
         host.put("PROOT_TMP_DIR", paths.prootTmp.getAbsolutePath());
         host.put("ANDROID_ROOT", "/system");
         host.put("ANDROID_DATA", "/data");
+        // x86_64 programs run through box64 when it is installed (patches/0003).
+        host.put("PROOT_X86_64_RUNNER", BOX64);
         // Socket messages (D-Bus, X, PulseAudio, browser IPC) run without stopping in the tracer
         // (patches/0002). Test switch: files/run/proot-socket-traps keeps them traced.
         if (!asRoot && !new File(paths.run, "proot-socket-traps").exists()) {

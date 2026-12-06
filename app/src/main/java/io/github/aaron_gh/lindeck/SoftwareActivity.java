@@ -33,8 +33,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Debian packages (search, install, remove, update), .deb files, AppImages, and the desktop's
- * applications, which start in the running session.
+ * Debian packages (search, install, remove, update), .deb files, AppImages, x86_64 support (box64),
+ * and the desktop's applications, which start in the running session.
  */
 public class SoftwareActivity extends AppCompatActivity implements SessionService.SoftwareListener {
     /** Shown while the search field is empty. Debian trixie arm64 package names. */
@@ -82,6 +82,8 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         findViewById(R.id.install_deb).setOnClickListener(v -> pickDeb.launch(new String[]{
                 "application/vnd.debian.binary-package", "application/x-debian-package", "application/octet-stream"}));
         findViewById(R.id.install_appimage).setOnClickListener(v -> pickAppImage.launch(new String[]{"*/*"}));
+        findViewById(R.id.install_x86).setOnClickListener(v -> run("x86-support"));
+        showX86Button();
 
         if (!paths.rootfsInstalled()) {
             status.setText(R.string.software_not_installed_debian);
@@ -134,6 +136,15 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         });
     }
 
+    /** The x86_64 support button is shown until box64 is installed. */
+    private void showX86Button() {
+        findViewById(R.id.install_x86).setVisibility(box64Installed() ? View.GONE : View.VISIBLE);
+    }
+
+    private boolean box64Installed() {
+        return new File(paths.rootfs, Proot.BOX64.substring(1)).isFile();
+    }
+
     private void show(String q, List<SoftwareSupport.Package> packages, List<SoftwareSupport.App> apps) {
         rows.clear();
         rows.add(getString(q.isEmpty() ? R.string.software_suggested : R.string.software_results));
@@ -183,6 +194,7 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
             if (op.equals("install-deb") || op.equals("appimage-install")) what = new File(what).getName();
             status.setText(exit == 0 ? getString(R.string.software_finished, op, what)
                     : getString(R.string.software_failed, op, what, exit));
+            showX86Button();
             reload();
         });
     }
@@ -217,14 +229,19 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
                 return;
             }
             int machine = SoftwareSupport.elfMachine(target);
-            if (machine != 183) {
+            if (machine != SoftwareSupport.EM_AARCH64 && machine != SoftwareSupport.EM_X86_64) {
                 target.delete();
-                runOnUiThread(() -> status.setText(machine == 62
-                        ? R.string.software_appimage_x86 : R.string.software_appimage_not_elf));
+                runOnUiThread(() -> status.setText(machine == SoftwareSupport.EM_386
+                        ? R.string.software_appimage_x86_32 : R.string.software_appimage_not_elf));
                 return;
             }
             target.setExecutable(true, false);
-            runOnUiThread(() -> run("appimage-install", "/home/user/Applications/" + name));
+            // Software operations run in order: box64 is installed before the AppImage runtime runs.
+            boolean needsBox64 = machine == SoftwareSupport.EM_X86_64 && !box64Installed();
+            runOnUiThread(() -> {
+                if (needsBox64) run("x86-support");
+                run("appimage-install", "/home/user/Applications/" + name);
+            });
         });
     }
 

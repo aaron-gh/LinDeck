@@ -15,6 +15,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 - Linux sound plays through Android, and Linux programs record from Android audio input devices, with a choice of device and audio source (Microphone, Camcorder, Unprocessed and others).
 - **Desktop View** shows the desktop on the phone's screen, with touch as a touchpad or direct pointing, and a connected mouse.
 - The **Software** screen installs Debian apps, .deb packages and AppImages. `sudo` works in a terminal.
+- x86_64 Linux programs and AppImages run through box64, after **Install x86_64 Support** on the **Software** screen.
 - LinDeck updates itself from GitHub releases, with a choice of stable releases or development builds.
 
 ## Requirements

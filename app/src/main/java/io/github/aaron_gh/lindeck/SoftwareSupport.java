@@ -166,7 +166,9 @@ final class SoftwareSupport {
         return false;
     }
 
-    /** ELF machine of a file's header: 183 aarch64, 62 x86_64; -1 when not ELF. */
+    static final int EM_386 = 3, EM_X86_64 = 62, EM_AARCH64 = 183;
+
+    /** ELF machine of a file's header (EM_*); -1 when not ELF. */
     static int elfMachine(File f) {
         byte[] h = new byte[20];
         try (InputStream in = new FileInputStream(f)) {

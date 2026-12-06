@@ -1,0 +1,94 @@
+diff --git a/src/execve/enter.c b/src/execve/enter.c
+index 496d014..6d51b13 100644
+--- a/src/execve/enter.c
++++ b/src/execve/enter.c
+@@ -588,6 +588,74 @@ static inline const char *get_loader_path(const Tracee *tracee)
+ #endif
+ }
+ 
++/**
++ * LinDeck: when PROOT_X86_64_RUNNER names a guest program (such as
++ * /usr/bin/box64), run x86_64 ELF files through it, as binfmt_misc
++ * would.  A call to:
++ *
++ *     execve("/opt/app/prog", { "prog", "-v", NULL }, ...)
++ *
++ * becomes:
++ *
++ *     execve("/usr/bin/box64", { "/usr/bin/box64", "/opt/app/prog", "-v", NULL }, ...)
++ *
++ * This function returns -errno if an error occurred, 1 if the runner
++ * was expanded, otherwise 0.  The program is left unchanged when the
++ * runner is not installed.
++ */
++static int expand_x86_64_runner(Tracee *tracee, char host_path[PATH_MAX], char user_path[PATH_MAX])
++{
++	static const char *runner = NULL;
++	static bool runner_read = false;
++	char runner_host_path[PATH_MAX];
++	ArrayOfXPointers *argv;
++	ElfHeader elf_header;
++	int status;
++	int fd;
++
++	if (!runner_read) {
++		runner = getenv("PROOT_X86_64_RUNNER");
++		runner_read = true;
++	}
++	if (runner == NULL || runner[0] != '/' || strlen(runner) >= PATH_MAX || tracee->qemu != NULL)
++		return 0;
++
++	fd = open_elf(host_path, &elf_header);
++	if (fd < 0)
++		return 0;
++	close(fd);
++
++	if (ELF_FIELD(elf_header, machine) != 62 /* EM_X86_64 */)
++		return 0;
++
++	status = translate_and_check_exec(tracee, runner_host_path, runner);
++	if (status < 0)
++		return 0;
++
++	status = fetch_array_of_xpointers(tracee, &argv, SYSARG_2, 0);
++	if (status < 0)
++		return status;
++
++	/* See commit 8c8fbe85 about "argv->length == 1".  */
++	status = resize_array_of_xpointers(argv, 0, 1 + (argv->length == 1));
++	if (status < 0)
++		return status;
++
++	status = write_xpointees(argv, 0, 2, runner, user_path);
++	if (status < 0)
++		return status;
++
++	status = push_array_of_xpointers(argv, SYSARG_2);
++	if (status < 0)
++		return status;
++
++	VERBOSE(tracee, 1, "running x86_64 program '%s' through '%s'", user_path, runner);
++
++	strcpy(host_path, runner_host_path);
++	strcpy(user_path, runner);
++	return 1;
++}
++
+ /**
+  * Extract all the information that will be required by
+  * translate_load_*().  This function returns -errno if an error
+@@ -630,6 +698,14 @@ int translate_execve_enter(Tracee *tracee)
+ 		 * trying to execute a directory.  */
+ 		return status == -EISDIR ? -EACCES : status;
+ 
++	{
++		int runner_status = expand_x86_64_runner(tracee, host_path, user_path);
++		if (runner_status < 0)
++			return runner_status;
++		if (runner_status > 0)
++			status = 1;
++	}
++
+ 	/* user_path is modified only if there's an interpreter
+ 	 * (ie. for a script or with qemu).  */
+ 	if (status == 0 && tracee->qemu == NULL)
