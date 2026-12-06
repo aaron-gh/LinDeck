@@ -64,6 +64,7 @@ public class KeyForwardService extends AccessibilityService {
                 | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
         setServiceInfo(info);
         applyRegion();
+        SandFlyKeys.update();
     }
 
     @Override
@@ -71,6 +72,7 @@ public class KeyForwardService extends AccessibilityService {
         if (input != null) input.engine.releaseAll();
         clearRegion();
         running = null;
+        SandFlyKeys.update();
         return super.onUnbind(intent);
     }
 

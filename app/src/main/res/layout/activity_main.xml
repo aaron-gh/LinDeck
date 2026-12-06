@@ -60,6 +60,18 @@
             android:layout_height="wrap_content"
             android:text="@string/capture_hint" />
 
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/capture_other_apps"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/keyboard_capture_other_apps" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/capture_other_apps_hint" />
+
         <TextView
             android:id="@+id/service_state"
             android:layout_width="match_parent"

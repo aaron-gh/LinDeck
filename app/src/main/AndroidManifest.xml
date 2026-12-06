@@ -12,8 +12,15 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- SandFly keyboard input API: SandFly leaves every key to LinDeck while keyboard capture is active. -->
+    <uses-permission android:name="io.github.aaron_gh.sandfly.permission.KEYBOARD_INPUT" />
+
+    <queries>
+        <package android:name="io.github.aaron_gh.sandfly" />
+    </queries>
 
     <application
+        android:name=".LinDeckApp"
         android:allowBackup="false"
         android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"

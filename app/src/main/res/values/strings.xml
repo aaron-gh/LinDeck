@@ -29,6 +29,8 @@
     <string name="desktop_view_description">Linux desktop. Touch: %1$s.</string>
     <string name="desktop_view_closed">Desktop View disconnected: %1$s</string>
     <string name="keyboard_capture">Keyboard Capture</string>
+    <string name="keyboard_capture_other_apps">Keyboard Capture in Other Apps</string>
+    <string name="capture_other_apps_hint">Off: keys go to Linux only while LinDeck is in front.</string>
     <string name="capture_hint">To switch the keyboard between Linux and Android during a session, press Meta+Escape or hold Back. A rising tone means Linux, and a falling tone means Android.</string>
     <string name="key_remapping">Key Remapping</string>
     <string name="accessibility_settings">Accessibility Settings</string>

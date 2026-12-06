@@ -31,7 +31,7 @@
     <string name="welcome_phantom_unknown">Child process restrictions: this setting can\'t be read on this phone.</string>
 
     <string name="welcome_5_title">LinDeck Keyboard</string>
-    <string name="welcome_5_text">LinDeck Keyboard is an accessibility service. It receives the keys of hardware keyboards before Android does, so that keys such as Alt+Tab and the Windows key reach Linux. It takes keys only while a Linux session runs and keyboard capture is on, and it doesn\'t read the screen.\n\nChoose Accessibility Settings, choose LinDeck Keyboard, and turn it on. If it can\'t be turned on, open the app info for LinDeck, open the More menu, and choose Allow restricted settings.\n\nIf you use SandFly, also install the LinDeck script for SandFly. See the user guide.</string>
+    <string name="welcome_5_text">LinDeck Keyboard is an accessibility service. It receives the keys of hardware keyboards before Android does, so that keys such as Alt+Tab and the Windows key reach Linux. It takes keys only while a Linux session runs and keyboard capture is on, and it doesn\'t read the screen.\n\nChoose Accessibility Settings, choose LinDeck Keyboard, and turn it on. If it can\'t be turned on, open the app info for LinDeck, open the More menu, and choose Allow restricted settings.\n\nWith SandFly, LinDeck Keyboard takes keys from SandFly while keyboard capture is on. See the user guide.</string>
 
     <string name="welcome_6_title">Session</string>
     <string name="welcome_6_text">A desktop session runs a graphical desktop with a screen reader. A console session runs a shell with the Fenrir console screen reader and Speakup keys. LinDeck installs a desktop the first time you start it.</string>

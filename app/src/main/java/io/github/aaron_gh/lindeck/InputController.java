@@ -174,7 +174,12 @@ final class InputController implements KeyEngine.Sink {
 
     @Override
     public boolean captureActive() {
-        return Settings.captureEnabled(context) && KeyBridge.connected() && !TypeTextActivity.showing;
+        return captureActive(context);
+    }
+
+    static boolean captureActive(Context c) {
+        return Settings.captureEnabled(c) && KeyBridge.connected() && !TypeTextActivity.showing
+                && (LinDeckApp.inFront() || Settings.captureInOtherApps(c));
     }
 
     @Override

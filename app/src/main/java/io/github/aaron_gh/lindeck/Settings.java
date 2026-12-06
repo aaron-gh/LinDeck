@@ -55,8 +55,19 @@ final class Settings {
         return prefs(c).getBoolean("capture", true);
     }
 
+    /** Off: keyboard capture applies only while a LinDeck activity is in front. */
+    static boolean captureInOtherApps(Context c) {
+        return prefs(c).getBoolean("capture_other_apps", true);
+    }
+
+    static void setCaptureInOtherApps(Context c, boolean on) {
+        prefs(c).edit().putBoolean("capture_other_apps", on).apply();
+        SandFlyKeys.update();
+    }
+
     static void setCaptureEnabled(Context c, boolean on) {
         prefs(c).edit().putBoolean("capture", on).apply();
+        SandFlyKeys.update();
     }
 
     /** Session type: true for console mode (Fenrir on a shell), false for the desktop. */

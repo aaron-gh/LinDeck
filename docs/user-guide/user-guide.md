@@ -112,10 +112,12 @@ To run them without a computer, use adb in LinDeck's Debian, connected to the ph
 
 ### Use LinDeck with SandFly {#setup-sandfly}
 
-SandFly and LinDeck Keyboard both receive the keys of hardware keyboards. Without these settings, SandFly also runs its own commands for keys meant for Linux.
+SandFly and LinDeck Keyboard both receive the keys of hardware keyboards. While a session runs and keyboard capture is on, LinDeck takes every key from SandFly through SandFly's keyboard input API, also while another app is in front unless **Keyboard Capture in Other Apps** is off. SandFly then runs none of its commands on keys for Linux. SandFly says "Keyboard input to LinDeck" when capture starts and "SandFly keyboard input on" when it stops.
 
-- Install the LinDeck script for SandFly. While LinDeck is in front, the script turns off SandFly keyboard input, so every key goes to Linux. Copy `lindeck-pass-keys.lua` to the phone, then in SandFly settings go to **Scripts** > **Import script** and choose the file.
-- SandFly keeps Ctrl pressed alone from apps. If you use SandFly without the script, add LinDeck in SandFly under **Keyboard shortcuts** > **Ctrl in apps**.
+- This needs a SandFly version with **Keyboard shortcuts** > **Keyboard input to apps**. LinDeck must be checked there.
+- **Turn SandFly keyboard input on or off** in SandFly takes the keys back from LinDeck. Pressed again, it gives them back.
+- While the phone is locked, LinDeck takes keys from SandFly only while LinDeck is in front.
+- The LinDeck script for SandFly, `lindeck-pass-keys.lua`, is no longer needed. Delete it in SandFly settings under **Scripts**.
 
 ## Sessions {#sessions}
 
@@ -195,6 +197,8 @@ LINDA keeps working. **Build LINDA** downloads the build files again when you ne
 While a session runs and keyboard capture is on, every key of a hardware keyboard goes to Linux, except the phone keys: Back, Home, Call, App Switch, power and volume. While capture is off, keys go to Android.
 
 To switch keyboard capture, press Meta+Escape, or hold Back. LinDeck plays a rising tone and your Android screen reader says "Keyboard: Linux" when capture turns on, and plays a falling tone and says "Keyboard: Android" when it turns off. The **Keyboard Capture** switch on the main screen does the same.
+
+Keyboard capture also applies while another app is in front. To limit it to LinDeck, turn off **Keyboard Capture in Other Apps** on the main screen. Keys then go to Linux only while LinDeck is in front.
 
 The keys of an on-screen keyboard always go to Android. To type into Linux with the on-screen keyboard or with dictation, use **Type Text**. See [](#keyboard-type-text).
 
@@ -355,7 +359,7 @@ To install an update, choose **Install**. If Android shows a message about insta
 
 - Check that LinDeck Keyboard is on. The main screen says whether it is.
 - Check that keyboard capture is on. Press Meta+Escape or hold Back, and listen for the rising tone.
-- If you use SandFly, install the LinDeck script. See [](#setup-sandfly).
+- If you use SandFly, check that LinDeck is checked in SandFly under **Keyboard shortcuts** > **Keyboard input to apps**. See [](#setup-sandfly).
 
 ### Linux is slow {#troubleshooting-slow}
 

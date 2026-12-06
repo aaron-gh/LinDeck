@@ -36,7 +36,7 @@ See [Get started](docs/user-guide/user-guide.md#getting-started) in the user gui
 
 ## Use LinDeck with SandFly
 
-Copy [`sandfly/lindeck-pass-keys.lua`](sandfly/lindeck-pass-keys.lua) to the phone, then in SandFly settings go to **Scripts** > **Import script** and choose the file. While LinDeck is in front, SandFly then leaves every key to Linux. See [Use LinDeck with SandFly](docs/user-guide/user-guide.md#setup-sandfly).
+While keyboard capture is on, LinDeck takes every key from SandFly through SandFly's keyboard input API, in front or in the background, so SandFly runs none of its commands on keys for Linux. See [Use LinDeck with SandFly](docs/user-guide/user-guide.md#setup-sandfly).
 
 ## Licences
 

@@ -91,6 +91,7 @@ final class KeyBridge {
                 client = s;
                 if (old != null) closeQuietly(old);
                 Log.line("Key injector connected");
+                SandFlyKeys.update();
                 // Detect disconnection: the injector sends nothing, so read returns -1 on close.
                 Thread watch = new Thread(() -> {
                     try {
@@ -102,6 +103,7 @@ final class KeyBridge {
                     if (client == s) {
                         client = null;
                         Log.line("Key injector disconnected");
+                        SandFlyKeys.update();
                     }
                 }, "key bridge watch");
                 watch.setDaemon(true);
@@ -121,7 +123,10 @@ final class KeyBridge {
             os.write(rec);
             os.flush();
         } catch (IOException e) {
-            if (client == s) client = null;
+            if (client == s) {
+                client = null;
+                SandFlyKeys.update();
+            }
             closeQuietly(s);
         }
     }
@@ -136,6 +141,7 @@ final class KeyBridge {
         LocalSocket c = client;
         client = null;
         if (c != null) closeQuietly(c);
+        SandFlyKeys.update();
         try {
             server.close();
         } catch (IOException ignored) {

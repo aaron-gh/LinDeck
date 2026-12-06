@@ -34,6 +34,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
     private Button buildLinda;
     private Button runCommand;
     private MaterialSwitch capture;
+    private MaterialSwitch captureOtherApps;
     private TextInputEditText command;
     private Paths paths;
 
@@ -74,6 +75,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         buildLinda = findViewById(R.id.build_linda);
         runCommand = findViewById(R.id.run_command);
         capture = findViewById(R.id.capture);
+        captureOtherApps = findViewById(R.id.capture_other_apps);
         command = findViewById(R.id.command);
 
         session.setOnClickListener(v -> SessionService.send(this,
@@ -109,6 +111,8 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
             KeyForwardService.onCaptureChanged(on);
             InputController.get(this).engine.releaseAll();
         });
+        captureOtherApps.setChecked(Settings.captureInOtherApps(this));
+        captureOtherApps.setOnCheckedChangeListener((b, on) -> Settings.setCaptureInOtherApps(this, on));
 
         SharedPreferences prefs = Settings.prefs(this);
         RadioGroup type = findViewById(R.id.session_type);

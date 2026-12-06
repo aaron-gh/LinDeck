@@ -77,11 +77,13 @@ public class TypeTextActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         showing = true;
+        SandFlyKeys.update();
     }
 
     @Override
     protected void onPause() {
         showing = false;
+        SandFlyKeys.update();
         super.onPause();
     }
 }
