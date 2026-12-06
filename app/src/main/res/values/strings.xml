@@ -62,7 +62,7 @@
     <string name="sr_linda">LINDA (Orca until LINDA is built)</string>
     <string name="sr_orca">Orca</string>
     <string name="sr_none">None</string>
-    <string name="xkb_layout">Keyboard layout (XKB)</string>
+    <string name="xkb_layout">Keyboard layout (XKB); empty: from Linux locale</string>
     <string name="geometry">Screen size</string>
     <string name="command">Root command</string>
     <string name="run_command">Run as Root</string>

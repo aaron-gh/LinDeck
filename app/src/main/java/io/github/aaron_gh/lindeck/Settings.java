@@ -88,8 +88,9 @@ final class Settings {
         return prefs(c).getString("screen_reader", "linda");
     }
 
+    /** Empty: session.sh takes the layout from the distribution's locale. */
     static String xkbLayout(Context c) {
-        return prefs(c).getString("xkb_layout", "us");
+        return prefs(c).getString("xkb_layout", "");
     }
 
     static String geometry(Context c) {

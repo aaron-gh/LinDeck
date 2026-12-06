@@ -162,7 +162,9 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         field.setOnFocusChangeListener((v, has) -> {
             if (!has) {
                 String text = field.getText() == null ? "" : field.getText().toString().trim();
-                if (!text.isEmpty()) Settings.prefs(this).edit().putString(key, text).apply();
+                // Empty restores the default.
+                if (text.isEmpty()) Settings.prefs(this).edit().remove(key).apply();
+                else Settings.prefs(this).edit().putString(key, text).apply();
             }
         });
     }
