@@ -71,17 +71,44 @@ On Samsung phones, also open the app info for LinDeck, choose **Battery**, and c
 
 Android 12 and later end apps that run more than 32 child processes. A Linux desktop, its apps and the screen reader run more than that, and Android then stops parts of the session, such as the sound server.
 
-On Android 14 and later:
+On Android 14 and later, the setting is in Developer options:
 
-1. Turn on Developer options: open **Settings** > **About phone**, and choose **Build number** seven times.
-2. Go to **Settings** > **System** > **Developer options**.
+1. Turn on Developer options: open **Settings** > **About phone**, and choose **Build number** seven times. On Samsung phones, **Build number** is in **Settings** > **About phone** > **Software information**. On Xiaomi phones, choose **OS version** or **MIUI version** instead.
+2. Open Developer options. On most phones it's in **Settings** > **System** > **Developer options**. On Samsung phones it's at the end of **Settings**, and on Xiaomi phones in **Settings** > **Additional settings**.
 3. Turn on **Disable child process restrictions**.
 
-On Android 12 and 13, or if the phone has no such setting, connect the phone to a computer with adb and run:
+To find the setting, you can also search for "child process" in Settings.
+
+Some phone makers remove the setting, and Android 12 and 13 don't have it. Then turn off the limit with adb commands, from a computer or from LinDeck. See [](#setup-child-processes-adb).
+
+On the welcome guide's child process page, LinDeck shows whether the limit is on.
+
+#### Turn off the limit with adb {#setup-child-processes-adb}
+
+On Android 12L, 13 and later, run:
 
 ```
 adb shell settings put global settings_enable_monitor_phantom_procs false
 ```
+
+On Android 12, run:
+
+```
+adb shell device_config set_sync_disabled_for_tests persistent
+adb shell device_config put activity_manager max_phantom_processes 2147483647
+```
+
+The setting stays off after a restart. To run the commands from a computer, connect the phone with USB debugging or Wireless debugging, both in Developer options.
+
+To run them without a computer, use adb in LinDeck's Debian, connected to the phone's Wireless debugging:
+
+1. Connect the phone to Wi-Fi. In Developer options, turn on **Wireless debugging**.
+2. On the LinDeck main screen, in **Root command**, enter `apt-get install -y adb`, and choose **Run as Root**.
+3. In Developer options, choose **Wireless debugging** > **Pair device with pairing code**. Note the pairing code, and the IP address and port. Keep the pairing dialog open: use split screen or a pop-up window to go to LinDeck, since leaving the dialog cancels pairing.
+4. In **Root command**, enter `adb pair ADDRESS CODE`, with the IP address and port as shown, such as `adb pair 192.168.1.20:37099 482913`, and choose **Run as Root**. The log shows "Successfully paired".
+5. On the **Wireless debugging** screen, note the address under **IP address & Port**. It has a different port from the pairing dialog.
+6. In **Root command**, enter `adb connect ADDRESS && ` followed by the commands for your Android version from the start of this section, joined with ` && `, and choose **Run as Root**. For Android 13, for example: `adb connect 192.168.1.20:41235 && adb shell settings put global settings_enable_monitor_phantom_procs false`.
+7. Turn off **Wireless debugging**.
 
 ### Use LinDeck with SandFly {#setup-sandfly}
 

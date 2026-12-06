@@ -24,7 +24,7 @@
     <string name="welcome_battery_off">Battery limits: on for LinDeck.</string>
 
     <string name="welcome_4_title">Child process limit</string>
-    <string name="welcome_4_text">Android 12 and later end apps that run more than 32 child processes. A Linux desktop runs more than that, and Android then stops parts of it, such as the sound server.\n\nOn Android 14 and later, turn on Developer options, then turn on Disable child process restrictions. To turn on Developer options, go to Settings, About phone, and choose Build number seven times.\n\nOn Android 12 and 13, run this command from a computer with adb:\nadb shell settings put global settings_enable_monitor_phantom_procs false</string>
+    <string name="welcome_4_text">Android 12 and later end apps that run more than 32 child processes. A Linux desktop runs more than that, and Android then stops parts of it, such as the sound server.\n\nOn Android 14 and later, turn on Developer options, then turn on Disable child process restrictions. To turn on Developer options, go to Settings, About phone, and choose Build number seven times.\n\nIf your phone doesn\'t have the setting, turn off the limit with adb. The User Guide shows how, with or without a computer.</string>
     <string name="welcome_open_developer_options">Open Developer Options</string>
     <string name="welcome_phantom_off">Child process restrictions: off.</string>
     <string name="welcome_phantom_on">Child process restrictions: on.</string>

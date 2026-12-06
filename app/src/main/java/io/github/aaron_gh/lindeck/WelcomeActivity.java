@@ -188,6 +188,8 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         } catch (RuntimeException ignored) {
             // Not readable for this app on some versions.
         }
+        // Android 12L and later have the flag, which is on until set.
+        if (value == null && android.os.Build.VERSION.SDK_INT >= 32) value = "true";
         text(getString("false".equals(value) ? R.string.welcome_phantom_off
                 : "true".equals(value) ? R.string.welcome_phantom_on : R.string.welcome_phantom_unknown));
         action(R.string.welcome_open_developer_options, () -> {
@@ -197,6 +199,8 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
                 startActivity(new Intent(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS));
             }
         });
+        action(R.string.user_guide, () -> startActivity(new Intent(this, UserGuideActivity.class)
+                .putExtra(UserGuideActivity.EXTRA_SECTION, "setup-child-processes")));
     }
 
     private void keyboardService() {

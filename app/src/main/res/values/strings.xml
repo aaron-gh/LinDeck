@@ -35,7 +35,7 @@
     <string name="service_off">LinDeck Keyboard is off. Turn it on in Accessibility Settings to send keys to Linux.</string>
     <string name="service_on">LinDeck Keyboard is on.</string>
     <string name="battery">Battery Optimization Exemption</string>
-    <string name="phantom_hint">Android 12 and later end apps that run more than 32 child processes. To turn this off, go to Developer options and turn on Disable child process restrictions.</string>
+    <string name="phantom_hint">Android 12 and later end apps that run more than 32 child processes. To turn this off, go to Developer options and turn on Disable child process restrictions. If the setting isn\'t there, see Turn off the child process limit in the User Guide.</string>
     <string name="session_type">Session type</string>
     <string name="desktop">Desktop</string>
     <string-array name="desktop_names">
