@@ -11,3 +11,4 @@ CLAUDE.md
 docs/DESIGN.md
 *.jks
 *.keystore
+__pycache__/
