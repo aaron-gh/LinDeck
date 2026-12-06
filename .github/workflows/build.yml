@@ -1,0 +1,146 @@
+name: Build
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # SHA-256 of LinDeck's signing certificate. Published builds must be signed with it.
+  LINDECK_CERT_SHA256: 44ccd793f87c8328bbd36f9213abb67429a8f6029eed325782cf2fb112fd6f87
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # The full history gives the build number (the commit count) and the release notes.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Pull requests from forks have no secrets and are signed with a new debug key.
+      - name: Install the signing key
+        env:
+          KEYSTORE: ${{ secrets.LINDECK_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/lindeck.jks"
+            echo "LINDECK_KEYSTORE=$RUNNER_TEMP/lindeck.jks" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "The LINDECK_KEYSTORE_BASE64 secret is missing." >&2
+            exit 1
+          fi
+
+      # A tag v<version> builds the stable release of that version.
+      - name: Check the release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -n 's/^def lindeckVersion = "\(.*\)"/\1/p' app/build.gradle)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The tag is $GITHUB_REF_NAME, but app/build.gradle has $version." >&2
+            exit 1
+          fi
+          echo "GRADLE_RELEASE_FLAG=-Plindeck.release=true" >> "$GITHUB_ENV"
+
+      - name: Build and test
+        env:
+          LINDECK_KEY_PASSWORD: ${{ secrets.LINDECK_KEY_PASSWORD }}
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease $GRADLE_RELEASE_FLAG --console=plain
+
+      - name: Check the signing key
+        if: github.event_name == 'push'
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          certs=$("$apksigner" verify --print-certs "$apk" 2>&1)
+          if ! grep -q "certificate SHA-256 digest: $LINDECK_CERT_SHA256" <<< "$certs"; then
+            echo "$certs" >&2
+            echo "$apk is not signed with LinDeck's key." >&2
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: test-reports
+          path: app/build/reports/tests/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+  # A push to master replaces the rolling "dev" pre-release; a tag v<version> creates the stable
+  # release, which becomes the latest release. The first line of the notes is "build: <number>".
+  # A development build then lists its commits as "- <short hash> <subject>", newest first. A
+  # stable release has the notes in release-notes/<version>.md, with "* " list items.
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk
+          path: apk
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp apk/app-release.apk lindeck.apk
+          count=$(git rev-list --count HEAD)
+          short=$(git rev-parse HEAD | cut -c1-7)
+
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag=$GITHUB_REF_NAME
+            notes="release-notes/${tag#v}.md"
+            if [ ! -f "$notes" ]; then
+              echo "$notes is missing." >&2
+              exit 1
+            fi
+            { echo "build: $count"; echo; cat "$notes"; } > release-notes.md
+            gh release create "$tag" lindeck.apk --verify-tag --latest \
+              --title "LinDeck ${tag#v}" --notes-file release-notes.md
+            exit 0
+          fi
+
+          {
+            echo "build: $count"
+            echo
+            git log -n 50 --format='%H %s' HEAD | while IFS= read -r line; do
+              echo "- ${line:0:7} ${line:41}"
+            done
+          } > release-notes.md
+          title="Development build $count ($short)"
+          if gh release view dev > /dev/null 2>&1; then
+            # Updating in place avoids a new-release notification for each build.
+            git tag -f dev "$GITHUB_SHA"
+            git push -f origin refs/tags/dev
+            gh release upload dev lindeck.apk --clobber
+            gh release edit dev --title "$title" --notes-file release-notes.md --prerelease --latest=false
+          else
+            gh release create dev lindeck.apk --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "$title" --notes-file release-notes.md
+          fi
