@@ -96,6 +96,12 @@
             android:layout_height="wrap_content"
             android:text="@string/software" />
 
+        <Button
+            android:id="@+id/audio_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/audio_input" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

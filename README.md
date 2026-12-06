@@ -12,7 +12,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 - Keyboard profiles add commands to keys that are pressed, held or pressed twice. Profiles for phone keyboards add Ctrl, Escape, Tab, numbers and symbols, and other profiles put LINDA commands, navigation keys and desktop shortcuts on single letters.
 - Gesture profiles turn touch gestures into keys, such as the browse mode letters for web pages.
 - **Type Text** sends text typed or dictated with Android to Linux.
-- Linux sound plays through Android.
+- Linux sound plays through Android, and Linux programs record from Android audio input devices, with a choice of device and audio source (Microphone, Camcorder, Unprocessed and others).
 - **Desktop View** shows the desktop on the phone's screen, with touch as a touchpad or direct pointing, and a connected mouse.
 - The **Software** screen installs Debian apps, .deb packages and AppImages. `sudo` works in a terminal.
 - LinDeck updates itself from GitHub releases, with a choice of stable releases or development builds.
@@ -72,5 +72,6 @@ adb shell am start-foreground-service -a software --es op install --esa args thu
 adb shell am start -n io.github.aaron_gh.lindeck/.DesktopViewActivity
 adb shell am start -n io.github.aaron_gh.lindeck/.WelcomeActivity
 adb shell am start -n io.github.aaron_gh.lindeck/.UserGuideActivity
+adb shell am start -n io.github.aaron_gh.lindeck/.AudioInputActivity
 adb shell run-as io.github.aaron_gh.lindeck tail -f files/logs/lindeck.log
 ```

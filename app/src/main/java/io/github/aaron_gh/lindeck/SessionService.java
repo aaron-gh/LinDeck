@@ -54,6 +54,8 @@ public class SessionService extends Service {
     static final String EXTRA_SOFTWARE_ARGS = "args";
     static final String ACTION_LAUNCH = "launch";
     static final String EXTRA_DESKTOP_FILE = "desktop_file";
+    /** Applies changed audio input settings to the running session. */
+    static final String ACTION_AUDIO_INPUT = "audio_input";
 
     interface SoftwareListener {
         void onSoftwareFinished(String op, String[] args, int status);
@@ -80,6 +82,8 @@ public class SessionService extends Service {
     private Paths paths;
     private Proot proot;
     private PulseServer pulse;
+    private AudioInput audioInput;
+    private final Object audioInputLock = new Object();
     private volatile Process session;
     private volatile boolean restartPending;
     /** The stop's process killer: a restart waits for it, or its last SIGKILL would end the new session. */
@@ -124,6 +128,7 @@ public class SessionService extends Service {
         Log.open(paths.logs);
         proot = new Proot(paths);
         pulse = new PulseServer(this, paths);
+        audioInput = new AudioInput(this, paths.pulseInputFifo);
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, getString(R.string.channel_session),
                 NotificationManager.IMPORTANCE_LOW));
@@ -131,8 +136,7 @@ public class SessionService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startForeground(NOTIFICATION, notification(getString(R.string.status_idle)),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        startForeground();
         String action = intent != null ? intent.getAction() : null;
         if (action == null) action = "";
         switch (action) {
@@ -216,6 +220,10 @@ public class SessionService extends Service {
                 if (state == State.IDLE) stopSelfIfIdle();
                 break;
             }
+            case ACTION_AUDIO_INPUT:
+                if (state == State.IDLE) stopSelfIfIdle();
+                else new Thread(this::applyAudioInput, "audio input settings").start();
+                break;
             case ACTION_START:
                 if (state == State.IDLE) {
                     setState(State.WORKING, getString(R.string.status_starting));
@@ -227,6 +235,37 @@ public class SessionService extends Service {
                 if (state == State.IDLE) stopSelfIfIdle();
         }
         return START_NOT_STICKY;
+    }
+
+    /**
+     * The microphone type lets the service record while LinDeck is in the background. Android allows
+     * it only with RECORD_AUDIO, and from the background only for a service already of that type.
+     */
+    private void startForeground() {
+        Notification n = notification(state == State.IDLE ? getString(R.string.status_idle) : detail);
+        int types = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
+        if (AudioInput.enabled(this)) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+        try {
+            startForeground(NOTIFICATION, n, types);
+        } catch (RuntimeException e) {
+            if (types == ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) throw e;
+            Log.line("Audio input not available in the background: " + e.getMessage());
+            startForeground(NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        }
+    }
+
+    private void applyAudioInput() {
+        synchronized (audioInputLock) {
+            if (!pulse.running()) return;
+            boolean on = AudioInput.enabled(this);
+            if (on) {
+                pulse.setInputLoaded(proot, true);
+                audioInput.restart();
+            } else {
+                audioInput.stop();
+                pulse.setInputLoaded(proot, false);
+            }
+        }
     }
 
     interface Task {
@@ -406,6 +445,7 @@ public class SessionService extends Service {
                 proot.run(true, null, "/bin/bash", "/run/lindeck/distro/wrap-linda.sh");
             }
             pulse.start();
+            if (AudioInput.enabled(this)) audioInput.start();
             KeyBridge.start(paths.keySocket);
             Map<String, String> env = new HashMap<>();
             env.put("LINDECK_SCREEN_READER", Settings.screenReader(this));
@@ -466,6 +506,7 @@ public class SessionService extends Service {
         Process p = session;
         if (p != null) {
             Log.line("Stopping session");
+            audioInput.stop();
             pulse.stop();
             killer = new Thread(ProcessKiller::killAll, "stop session");
             killer.start();
@@ -489,6 +530,7 @@ public class SessionService extends Service {
             rootHelper = null;
         }
         KeyBridge.stop();
+        audioInput.stop();
         pulse.stop();
         releaseWakeLock();
         Thread k = killer;

@@ -17,6 +17,8 @@ final class Paths {
     final File logs;
     final File keySocket;
     final File pulseSocket;
+    /** module-pipe-source's FIFO for Android audio input. */
+    final File pulseInputFifo;
     final String nativeLibDir;
 
     Paths(Context context) {
@@ -30,6 +32,7 @@ final class Paths {
         logs = new File(files, "logs");
         keySocket = new File(run, "keys.sock");
         pulseSocket = new File(run, "pulse.sock");
+        pulseInputFifo = new File(pulse, "input.fifo");
         nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
     }
 

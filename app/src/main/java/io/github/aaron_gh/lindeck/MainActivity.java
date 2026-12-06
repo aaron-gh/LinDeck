@@ -93,6 +93,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         findViewById(R.id.gesture_pad).setOnClickListener(v -> startActivity(new Intent(this, GesturePadActivity.class)));
         findViewById(R.id.type_text).setOnClickListener(v -> startActivity(new Intent(this, TypeTextActivity.class)));
         findViewById(R.id.software).setOnClickListener(v -> startActivity(new Intent(this, SoftwareActivity.class)));
+        findViewById(R.id.audio_input).setOnClickListener(v -> startActivity(new Intent(this, AudioInputActivity.class)));
         findViewById(R.id.accessibility).setOnClickListener(v ->
                 startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         findViewById(R.id.battery).setOnClickListener(v -> requestBatteryExemption());

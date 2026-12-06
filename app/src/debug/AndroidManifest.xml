@@ -20,6 +20,11 @@
             android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
         <activity
+            android:name=".AudioInputActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
+        <activity
             android:name=".UserGuideActivity"
             android:exported="true"
             android:permission="android.permission.DUMP"

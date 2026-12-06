@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_input">Audio Input</string>
+    <string name="audio_input_hint">Adds the PulseAudio source Android Audio Input. Android records only while a Linux program records from it.</string>
+    <string name="audio_input_device">Input device</string>
+    <string name="audio_input_system_default">System default</string>
+    <string name="audio_input_not_connected">%1$s (not connected, System default in use)</string>
+    <string name="audio_input_source">Audio source</string>
+    <string-array name="audio_sources">
+        <item>Microphone</item>
+        <item>Camcorder</item>
+        <item>Voice recognition</item>
+        <item>Voice communication (echo cancellation, noise suppression)</item>
+        <item>Voice performance (low latency)</item>
+        <item>Unprocessed (raw)</item>
+    </string-array>
+    <string name="audio_source_unsupported">%1$s, not supported on this phone</string>
+    <string name="audio_input_channels">Channels</string>
+    <string name="audio_input_mono">Mono</string>
+    <string name="audio_input_stereo">Stereo</string>
+    <string name="audio_input_denied">Microphone permission denied.</string>
+    <string name="audio_input_denied_settings">Microphone permission denied. Allow it in App info, Permissions.</string>
+</resources>

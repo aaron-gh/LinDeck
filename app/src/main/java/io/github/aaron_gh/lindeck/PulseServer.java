@@ -21,6 +21,8 @@ final class PulseServer {
     private final Paths paths;
     private Process process;
     private volatile boolean wanted;
+    /** module-pipe-source (Android audio input) is loaded. */
+    private volatile boolean inputLoaded;
 
     PulseServer(Context context, Paths paths) {
         this.context = context;
@@ -67,9 +69,16 @@ final class PulseServer {
         File tmp = new File(paths.pulse, "tmp");
         tmp.mkdirs();
         paths.pulseSocket.delete();
+        // module-pipe-source fails if its FIFO exists, as after PulseAudio was killed.
+        paths.pulseInputFifo.delete();
+        inputLoaded = AudioInput.enabled(context);
         String config = "load-module module-native-protocol-unix auth-anonymous=1 auth-cookie-enabled=false socket=\""
                 + paths.pulseSocket.getAbsolutePath() + "\"\n"
                 + "load-module module-aaudio-sink volume=1.0 performance_mode=1 low_latency=true\n";
+        if (inputLoaded) {
+            config += ".nofail\nload-module module-pipe-source " + AudioInput.moduleArgs(paths.pulseInputFifo) + "\n"
+                    + "set-default-source " + AudioInput.SOURCE_NAME + "\n.fail\n";
+        }
         Files.write(new File(paths.pulse, "default.pa").toPath(), config.getBytes(StandardCharsets.UTF_8));
 
         ProcessBuilder pb = new ProcessBuilder(paths.nativeLibDir + "/libpulseaudio.so",
@@ -96,6 +105,32 @@ final class PulseServer {
         Log.line("PulseAudio started");
     }
 
+    synchronized boolean running() {
+        return wanted && process != null && process.isAlive();
+    }
+
+    /** Loads or unloads the audio input source in the running server, with pactl in the distribution. */
+    void setInputLoaded(Proot proot, boolean load) {
+        if (load == inputLoaded || !running()) return;
+        try {
+            int status;
+            if (load) {
+                paths.pulseInputFifo.delete();
+                status = proot.run(false, null, "pactl", "load-module", "module-pipe-source",
+                        AudioInput.moduleArgs(paths.pulseInputFifo));
+                if (status == 0) proot.run(false, null, "pactl", "set-default-source", AudioInput.SOURCE_NAME);
+            } else {
+                status = proot.run(false, null, "pactl", "unload-module", "module-pipe-source");
+            }
+            if (status == 0) inputLoaded = load;
+            else Log.line("pactl exited with status " + status);
+        } catch (IOException e) {
+            Log.line("pactl failed: " + e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     synchronized void stop() {
         wanted = false;
         if (process != null) {
@@ -103,6 +138,7 @@ final class PulseServer {
             process = null;
         }
         paths.pulseSocket.delete();
+        paths.pulseInputFifo.delete();
     }
 
     static void copyAssetDir(AssetManager assets, String dir, File out) throws IOException {

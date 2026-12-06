@@ -84,4 +84,29 @@ final class Settings {
     static String geometry(Context c) {
         return prefs(c).getString("geometry", "1920x1080");
     }
+
+    // Audio input (AudioInput, AudioInputActivity).
+
+    static boolean audioInput(Context c) {
+        return prefs(c).getBoolean("audio_input", false);
+    }
+
+    /** AudioInput.key of the chosen input device; empty for the system default. */
+    static String audioInputDevice(Context c) {
+        return prefs(c).getString("audio_input_device", "");
+    }
+
+    /** The chosen device's name, shown while it is not connected. */
+    static String audioInputDeviceName(Context c) {
+        return prefs(c).getString("audio_input_device_name", "");
+    }
+
+    /** A MediaRecorder.AudioSource value. */
+    static int audioInputSource(Context c) {
+        return prefs(c).getInt("audio_input_source", android.media.MediaRecorder.AudioSource.MIC);
+    }
+
+    static boolean audioInputStereo(Context c) {
+        return prefs(c).getBoolean("audio_input_stereo", false);
+    }
 }

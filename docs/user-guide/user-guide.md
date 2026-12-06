@@ -288,6 +288,29 @@ You can also install apps in a terminal: `sudo apt install` followed by the pack
 
 Apps for x86 computers don't run, and Flatpak and Snap packages aren't available.
 
+## Audio input {#audio-input}
+
+**Audio Input** on the main screen adds the phone's microphones and other Android input devices to Linux as the PulseAudio source **Android Audio Input**, the default source.
+
+1. Choose **Audio Input** and turn on **Audio Input**.
+2. Allow the Microphone permission.
+
+Android records only while a Linux program records from the source, and stops about a second after. The Android microphone indicator shows when it records.
+
+Settings:
+
+- **Input device**: **System default**, or a connected input device such as the built-in microphone, a wired, USB or Bluetooth headset. If the chosen device is not connected, System default is used.
+- **Audio source**: the Android audio processing.
+  - **Microphone**: standard processing.
+  - **Camcorder**: tuned for video recording; on some phones, stereo from two microphones.
+  - **Voice recognition**: tuned for speech recognition, with little processing.
+  - **Voice communication**: echo cancellation and noise suppression, for calls.
+  - **Voice performance**: low latency, for live monitoring.
+  - **Unprocessed (raw)**: no processing. Not every phone supports it.
+- **Channels**: **Mono** or **Stereo**. A mono input is sent as two identical channels.
+
+The source is 48 kHz, 16-bit stereo. Changes apply during a session. While Linux records from a Bluetooth headset, Android uses the headset's call audio (SCO or LE audio), which also carries sound output.
+
 ## Console mode {#console}
 
 In console mode, LinDeck runs a shell with the Fenrir console screen reader instead of a desktop. Fenrir uses the Speakup key layout. Choose **Console** under **Session type**, then start a session. LinDeck installs Fenrir the first time if it isn't installed.
