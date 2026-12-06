@@ -16,7 +16,14 @@ shift
 case "$reader" in
 linda)
 	if [ -x /opt/linda/bin/linda ]; then
-		exec /opt/linda/bin/linda "$@"
+		# LINDA restarts by starting a new copy in its own session and exiting. proot (--kill-on-exit)
+		# ends every process when this script exits, so it waits until no process is left in that session.
+		setsid /opt/linda/bin/linda "$@" &
+		SID=$!
+		wait "$SID"
+		STATUS=$?
+		while pgrep -s "$SID" >/dev/null; do sleep 1; done
+		exit $STATUS
 	fi
 	echo "LINDA is not built; starting Orca"
 	;;
