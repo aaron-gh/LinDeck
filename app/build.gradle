@@ -2,17 +2,85 @@ plugins {
     id 'com.android.application'
 }
 
+// LinDeck's version. A stable release is built with -Plindeck.release=true and tagged
+// v<version>; other builds are <version>-dev. Raise it after each stable release.
+def lindeckVersion = "0.1.0"
+def isRelease = providers.gradleProperty("lindeck.release").getOrElse("false") == "true"
+
+def gitOutput = { List<String> args ->
+    try {
+        return providers.exec {
+            commandLine(['git'] + args)
+            ignoreExitValue = true
+        }.standardOutput.asText.get().trim()
+    } catch (Exception ignored) {
+        return ''
+    }
+}
+// The build number is the number of commits. The publish job in .github/workflows/build.yml
+// counts the same way.
+def commitCount = gitOutput(['rev-list', '--count', 'HEAD'])
+def commitHash = gitOutput(['rev-parse', 'HEAD'])
+def buildNumber = commitCount.isInteger() ? Math.max(commitCount.toInteger(), 1) : 1
+def buildHash = commitHash ==~ /[0-9a-f]{40}/ ? commitHash : ''
+
+// The signing key: LINDECK_KEYSTORE, or ~/.android/lindeck-release.jks, with its password in
+// LINDECK_KEY_PASSWORD, or on a Mac in the Keychain item "LinDeck Android signing key". Without
+// them, builds are signed with the debug key and do not update published builds.
+def lindeckKeystore = file(System.getenv("LINDECK_KEYSTORE") ?: "${System.getProperty("user.home")}/.android/lindeck-release.jks")
+def lindeckKeyPassword = System.getenv("LINDECK_KEY_PASSWORD") ?: ""
+if (lindeckKeyPassword.isEmpty() && lindeckKeystore.isFile() && new File("/usr/bin/security").canExecute()) {
+    try {
+        lindeckKeyPassword = providers.exec {
+            commandLine("/usr/bin/security", "find-generic-password", "-a", "lindeck", "-s", "LinDeck Android signing key", "-w")
+            ignoreExitValue = true
+        }.standardOutput.asText.get().trim()
+    } catch (Exception ignored) {
+    }
+}
+def signWithLindeckKey = lindeckKeystore.isFile() && !lindeckKeyPassword.isEmpty()
+
 android {
     namespace = "io.github.aaron_gh.lindeck"
     compileSdk = 37
+    if (signWithLindeckKey) {
+        signingConfigs {
+            lindeck {
+                storeFile = lindeckKeystore
+                storePassword = lindeckKeyPassword
+                keyAlias = "lindeck"
+                keyPassword = lindeckKeyPassword
+            }
+        }
+    }
     defaultConfig {
         applicationId = "io.github.aaron_gh.lindeck"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        versionCode = buildNumber
+        versionName = lindeckVersion + (isRelease ? "" : "-dev")
+        buildConfigField "String", "LINDECK_VERSION", "\"${lindeckVersion}\""
+        buildConfigField "int", "BUILD_NUMBER", "${buildNumber}"
+        buildConfigField "String", "COMMIT_HASH", "\"${buildHash}\""
         ndk {
             abiFilters "arm64-v8a"
+        }
+    }
+    buildFeatures {
+        buildConfig = true
+    }
+    buildTypes {
+        // Published builds are release builds. Debug builds are signed with the same key, so
+        // each installs over the other.
+        debug {
+            if (signWithLindeckKey) {
+                signingConfig = signingConfigs.lindeck
+            }
+        }
+        release {
+            if (signWithLindeckKey) {
+                signingConfig = signingConfigs.lindeck
+            }
         }
     }
     compileOptions {
