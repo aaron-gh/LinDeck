@@ -46,6 +46,8 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         super.onCreate(savedInstanceState);
         paths = new Paths(this);
         prefs = Settings.prefs(this);
+        // Opens automatically once; Welcome Guide on the main screen opens it again.
+        prefs.edit().putBoolean(PREF_DONE, true).apply();
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setFitsSystemWindows(true);
@@ -98,7 +100,6 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
     }
 
     private void done() {
-        prefs.edit().putBoolean(PREF_DONE, true).apply();
         finish();
     }
 
