@@ -1,0 +1,15 @@
+# Writes loader-info.c: the offset of pokedata_workaround from _start in the loader,
+# the same value src/loader/loader-info.awk computes from `readelf -s`.
+execute_process(COMMAND "${READELF}" -sW "${LOADER}" OUTPUT_VARIABLE symbols RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "readelf failed on ${LOADER}")
+endif()
+string(REGEX MATCH "[ \t]([0-9a-fA-F]+)[ \t]+[0-9]+[ \t]+[A-Z]+[ \t]+[A-Z]+[ \t]+[A-Z]+[ \t]+[0-9A-Z]+[ \t]+pokedata_workaround\n" m1 "${symbols}")
+set(workaround "${CMAKE_MATCH_1}")
+string(REGEX MATCH "[ \t]([0-9a-fA-F]+)[ \t]+[0-9]+[ \t]+[A-Z]+[ \t]+[A-Z]+[ \t]+[A-Z]+[ \t]+[0-9A-Z]+[ \t]+_start\n" m2 "${symbols}")
+set(start "${CMAKE_MATCH_1}")
+if(workaround STREQUAL "" OR start STREQUAL "")
+  message(FATAL_ERROR "pokedata_workaround or _start not found in ${LOADER}")
+endif()
+math(EXPR offset "0x${workaround} - 0x${start}")
+file(WRITE "${OUTPUT}" "#include <unistd.h>\nconst ssize_t offset_to_pokedata_workaround=${offset};\n")

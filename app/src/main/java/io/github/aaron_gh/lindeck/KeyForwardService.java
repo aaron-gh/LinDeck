@@ -1,0 +1,190 @@
+package io.github.aaron_gh.lindeck;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.graphics.Rect;
+import android.graphics.Region;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Display;
+import android.view.InputDevice;
+import android.view.KeyCharacterMap;
+import android.view.KeyEvent;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityWindowInfo;
+
+/**
+ * Takes hardware keyboard events before Android handles them and passes them to {@link KeyEngine}.
+ * Phone buttons (volume, power) on non-keyboard devices and virtual keyboards are never taken.
+ *
+ * While the gesture pad is open, sets Android 11's touch exploration passthrough region to it, so
+ * touches reach the pad past the Android screen reader. Screen readers can reset the region on
+ * window changes; it is set again after each.
+ */
+public class KeyForwardService extends AccessibilityService {
+    interface CaptureListener {
+        /** [held]: other keys held when [evdev] was pressed. */
+        void onKey(int evdev, int[] held);
+    }
+
+    /** Set by binding and remap editors: the next press is reported instead of being handled. */
+    static volatile CaptureListener captureListener;
+    private static volatile KeyForwardService running;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable reassert = this::applyRegion;
+    private InputController input;
+    /** Keys whose press went to a capture listener: their releases are dropped. */
+    private final java.util.Set<Integer> captured = new java.util.HashSet<>();
+    private final java.util.LinkedHashSet<Integer> recordingModifiers = new java.util.LinkedHashSet<>();
+    private boolean modifierUsed;
+
+    private void report(CaptureListener listener, int code) {
+        int[] held = new int[recordingModifiers.size()];
+        int i = 0;
+        for (int m : recordingModifiers) if (m != code) held[i++] = m;
+        int[] with = java.util.Arrays.copyOf(held, i);
+        main.post(() -> listener.onKey(code, with));
+    }
+
+    static boolean isRunning() {
+        return running != null;
+    }
+
+    static KeyForwardService instance() {
+        return running;
+    }
+
+    @Override
+    protected void onServiceConnected() {
+        running = this;
+        input = InputController.get(this);
+        AccessibilityServiceInfo info = getServiceInfo();
+        info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+                | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        setServiceInfo(info);
+        applyRegion();
+    }
+
+    @Override
+    public boolean onUnbind(android.content.Intent intent) {
+        if (input != null) input.engine.releaseAll();
+        clearRegion();
+        running = null;
+        return super.onUnbind(intent);
+    }
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (GesturePadActivity.showing == null && DesktopViewActivity.showing == null) return;
+        int t = event.getEventType();
+        if (t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || t == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            main.removeCallbacks(reassert);
+            main.postDelayed(reassert, 120);
+        }
+    }
+
+    @Override
+    public void onInterrupt() {
+    }
+
+    /** Timing mode, on while files/run/key-timing exists: logs key delays and accepts adb input keys. */
+    private boolean timing() {
+        return new java.io.File(getFilesDir(), "run/key-timing").exists();
+    }
+
+    @Override
+    protected boolean onKeyEvent(KeyEvent e) {
+        long received = android.os.SystemClock.uptimeMillis();
+        boolean timing = timing();
+        if (!fromKeyboard(e) && !(timing && e.getDeviceId() == KeyCharacterMap.VIRTUAL_KEYBOARD)) return false;
+        int code = KeyCodes.evdev(e);
+        if (code == 0) return false;
+        if (timing && e.getAction() == KeyEvent.ACTION_DOWN) {
+            boolean r = handle(e, code);
+            Log.line("timing: key " + code + " event " + e.getEventTime() + " service +" + (received - e.getEventTime())
+                    + " ms, handled +" + (android.os.SystemClock.uptimeMillis() - e.getEventTime()) + " ms");
+            return r;
+        }
+        return handle(e, code);
+    }
+
+    private boolean handle(KeyEvent e, int code) {
+
+        CaptureListener listener = captureListener;
+        if (listener != null) {
+            // Recording: modifiers held count as keys held with the next key; a modifier pressed
+            // and released alone is the key.
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                if (e.getRepeatCount() > 0) return true;
+                if (KeyCodes.isModifier(code)) {
+                    recordingModifiers.add(code);
+                } else {
+                    report(listener, code);
+                    modifierUsed = true;
+                    captured.add(code);
+                }
+                return true;
+            }
+            if (recordingModifiers.contains(code)) {
+                recordingModifiers.remove(code);
+                if (!modifierUsed) report(listener, code);
+                if (recordingModifiers.isEmpty()) modifierUsed = false;
+                else modifierUsed = true;
+                return true;
+            }
+            captured.remove(code);
+            return true;
+        }
+        recordingModifiers.clear();
+        modifierUsed = false;
+        if (e.getAction() == KeyEvent.ACTION_UP && captured.remove(code)) return true;
+        int action = e.getAction();
+        if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) return false;
+        return input.engine.onKey(action == KeyEvent.ACTION_DOWN, e.getRepeatCount(), code, e);
+    }
+
+    /** Called when capture is switched from the app's UI. */
+    static void onCaptureChanged(boolean on) {
+        KeyForwardService s = running;
+        if (s != null && !on) s.main.post(() -> s.input.engine.releaseAll());
+    }
+
+    /** Sets the passthrough region to the gesture pad's screen, or clears it. */
+    void applyRegion() {
+        GesturePadActivity pad = GesturePadActivity.showing;
+        DesktopViewActivity view = DesktopViewActivity.showing;
+        Rect area = pad != null ? pad.touchArea() : view != null ? view.touchArea() : null;
+        if (area == null) {
+            clearRegion();
+            return;
+        }
+        Region region = new Region(area);
+        Rect bounds = new Rect();
+        for (AccessibilityWindowInfo w : getWindows()) {
+            int type = w.getType();
+            if (type == AccessibilityWindowInfo.TYPE_SYSTEM || type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+                    || type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                w.getBoundsInScreen(bounds);
+                region.op(bounds, Region.Op.DIFFERENCE);
+            }
+        }
+        try {
+            setTouchExplorationPassthroughRegion(Display.DEFAULT_DISPLAY, region);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    void clearRegion() {
+        main.removeCallbacks(reassert);
+        try {
+            setTouchExplorationPassthroughRegion(Display.DEFAULT_DISPLAY, new Region());
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private static boolean fromKeyboard(KeyEvent e) {
+        InputDevice d = e.getDevice();
+        return d != null && !d.isVirtual() && d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+    }
+}

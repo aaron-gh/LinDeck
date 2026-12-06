@@ -1,0 +1,47 @@
+package io.github.aaron_gh.lindeck;
+
+import android.content.Context;
+
+import java.io.File;
+
+/** File locations in LinDeck's private storage. */
+final class Paths {
+    final File files;
+    final File rootfs;
+    /** Bound to /run/lindeck in the distribution: sockets and the scripts from the assets. */
+    final File run;
+    final File distroScripts;
+    final File prootTmp;
+    final File fakeProc;
+    final File pulse;
+    final File logs;
+    final File keySocket;
+    final File pulseSocket;
+    final String nativeLibDir;
+
+    Paths(Context context) {
+        files = context.getFilesDir();
+        rootfs = new File(files, "rootfs");
+        run = new File(files, "run");
+        distroScripts = new File(run, "distro");
+        prootTmp = new File(files, "proot-tmp");
+        fakeProc = new File(files, "proc");
+        pulse = new File(files, "pulseaudio");
+        logs = new File(files, "logs");
+        keySocket = new File(run, "keys.sock");
+        pulseSocket = new File(run, "pulse.sock");
+        nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
+    }
+
+    boolean rootfsInstalled() {
+        return new File(rootfs, ".lindeck-installed").isFile();
+    }
+
+    boolean desktopInstalled() {
+        return new File(rootfs, "usr/local/lib/lindeck/session.sh").isFile();
+    }
+
+    boolean lindaInstalled() {
+        return new File(rootfs, "opt/linda/bin/linda").isFile();
+    }
+}

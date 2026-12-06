@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="welcome_guide">Welcome Guide</string>
+    <string name="user_guide">User Guide</string>
+    <string name="welcome_next">Next</string>
+    <string name="welcome_back">Back</string>
+    <string name="welcome_skip">Skip</string>
+    <string name="welcome_finish">Finish</string>
+    <string name="welcome_page">Page %1$d of %2$d</string>
+
+    <string name="welcome_1_title">Welcome to LinDeck</string>
+    <string name="welcome_1_text">LinDeck runs Debian Linux on this phone, with a desktop, a screen reader, sound and Linux apps.\n\nYou use it with a keyboard. LinDeck sends the keys of a hardware keyboard to Linux, and a Linux screen reader such as LINDA reads the desktop, apps and web pages the way it does on a computer. Your Android screen reader keeps reading Android.\n\nThis guide sets up LinDeck. Every setting in it is also on the main screen.</string>
+
+    <string name="welcome_2_title">What LinDeck needs</string>
+    <string name="welcome_2_text">• A hardware keyboard: a Bluetooth or USB keyboard, or the built-in keyboard of the phone.\n• About 2.5 GB of storage for Debian with the MATE desktop, LINDA and Firefox. Building LINDA needs about 2.6 GB more until you remove its build files.\n• An internet connection. The first setup downloads about 1.5 GB.</string>
+    <string name="welcome_storage">Free storage on this phone: %1$s.</string>
+
+    <string name="welcome_3_title">Notifications and battery</string>
+    <string name="welcome_3_text">LinDeck shows a notification while Linux runs, with buttons to stop and restart the session.\n\nAndroid can stop apps that run in the background. Let LinDeck run without battery limits, so that the session keeps running while you use other apps or the screen is off. On Samsung phones, also set the app\'s battery use to Unrestricted in the app info.</string>
+    <string name="welcome_allow_notifications">Allow Notifications</string>
+    <string name="welcome_notifications_on">Notifications: allowed.</string>
+    <string name="welcome_notifications_off">Notifications: not allowed.</string>
+    <string name="welcome_battery_on">Battery limits: off for LinDeck.</string>
+    <string name="welcome_battery_off">Battery limits: on for LinDeck.</string>
+
+    <string name="welcome_4_title">Child process limit</string>
+    <string name="welcome_4_text">Android 12 and later end apps that run more than 32 child processes. A Linux desktop runs more than that, and Android then stops parts of it, such as the sound server.\n\nOn Android 14 and later, turn on Developer options, then turn on Disable child process restrictions. To turn on Developer options, go to Settings, About phone, and choose Build number seven times.\n\nOn Android 12 and 13, run this command from a computer with adb:\nadb shell settings put global settings_enable_monitor_phantom_procs false</string>
+    <string name="welcome_open_developer_options">Open Developer Options</string>
+    <string name="welcome_phantom_off">Child process restrictions: off.</string>
+    <string name="welcome_phantom_on">Child process restrictions: on.</string>
+    <string name="welcome_phantom_unknown">Child process restrictions: this setting can\'t be read on this phone.</string>
+
+    <string name="welcome_5_title">LinDeck Keyboard</string>
+    <string name="welcome_5_text">LinDeck Keyboard is an accessibility service. It receives the keys of hardware keyboards before Android does, so that keys such as Alt+Tab and the Windows key reach Linux. It takes keys only while a Linux session runs and keyboard capture is on, and it doesn\'t read the screen.\n\nChoose Accessibility Settings, choose LinDeck Keyboard, and turn it on. If it can\'t be turned on, open the app info for LinDeck, open the More menu, and choose Allow restricted settings.\n\nIf you use SandFly, also install the LinDeck script for SandFly. See the user guide.</string>
+
+    <string name="welcome_6_title">Session</string>
+    <string name="welcome_6_text">A desktop session runs a graphical desktop with a screen reader. A console session runs a shell with the Fenrir console screen reader and Speakup keys. LinDeck installs a desktop the first time you start it.</string>
+
+    <string name="welcome_7_title">Keyboard mode</string>
+    <string name="welcome_7_text">In direct mode, every key goes to Linux as you press it. Choose it for a full keyboard.\n\nIn profile mode, the active keyboard profile adds commands to keys. The Compact Keyboard profile adds what phone keyboards don\'t have: Ctrl, Escape, Tab, numbers and symbols. You can change profiles at any time.</string>
+    <string name="welcome_7_builtin">This phone has a built-in keyboard, so profile mode with the Compact Keyboard profile is chosen.</string>
+
+    <string name="welcome_8_title">Install</string>
+    <string name="welcome_8_text">Install Debian and Desktop downloads Debian and installs the desktop, the screen readers and Firefox. It takes 15 to 30 minutes. You can turn off the screen; a notification shows that LinDeck is working.\n\nBuild LINDA builds LINDA on the phone. It takes about an hour and a half. Until LINDA is built, Orca reads the desktop.</string>
+    <string name="welcome_debian_installed">Debian and the desktop are installed.</string>
+    <string name="welcome_linda_built">LINDA is built.</string>
+
+    <string name="welcome_9_title">Start Linux</string>
+    <string name="welcome_9_text">Choose Start Session on the main screen. The desktop and the screen reader start in about 30 seconds.\n\nPress Meta+Escape, or hold Back, to switch the keyboard between Linux and Android. A rising tone means Linux and a falling tone means Android.\n\nThe user guide describes every feature. To open it, choose User Guide on the main screen.</string>
+</resources>

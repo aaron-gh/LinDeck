@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LinDeck</string>
+    <string name="channel_session">Linux session</string>
+    <string name="accessibility_service_label">LinDeck Keyboard</string>
+    <string name="accessibility_service_description">Sends the keys of hardware keyboards to the LinDeck Linux session while keyboard capture is on. To switch keyboard capture, press Meta+Escape or hold Back.</string>
+
+    <string name="status_idle">Session stopped</string>
+    <string name="status_installing">Installing Debian and the desktop</string>
+    <string name="status_setup">Running desktop setup</string>
+    <string name="status_building_linda">Building LINDA</string>
+    <string name="status_command">Running command</string>
+    <string name="status_starting">Starting session</string>
+    <string name="status_running">Session running</string>
+
+    <string name="install">Install Debian and Desktop</string>
+    <string name="run_setup">Run Desktop Setup Again</string>
+    <string name="build_linda">Build LINDA</string>
+    <string name="start_session">Start Session</string>
+    <string name="stop_session">Stop Session</string>
+    <string name="cancel_task">Cancel</string>
+    <string name="restart_session">Restart Session</string>
+    <string name="desktop_view">Desktop View</string>
+    <string name="close">Close</string>
+    <string name="view_mode">Touch: %1$s</string>
+    <string name="view_mode_view">view only (screen reader)</string>
+    <string name="view_mode_touchpad">touchpad</string>
+    <string name="view_mode_direct">direct pointing</string>
+    <string name="desktop_view_description">Linux desktop. Touch: %1$s.</string>
+    <string name="desktop_view_closed">Desktop View disconnected: %1$s</string>
+    <string name="keyboard_capture">Keyboard Capture</string>
+    <string name="capture_hint">To switch the keyboard between Linux and Android during a session, press Meta+Escape or hold Back. A rising tone means Linux, and a falling tone means Android.</string>
+    <string name="key_remapping">Key Remapping</string>
+    <string name="accessibility_settings">Accessibility Settings</string>
+    <string name="service_off">LinDeck Keyboard is off. Turn it on in Accessibility Settings to send keys to Linux.</string>
+    <string name="service_on">LinDeck Keyboard is on.</string>
+    <string name="battery">Battery Optimization Exemption</string>
+    <string name="phantom_hint">Android 12 and later end apps that run more than 32 child processes. To turn this off, go to Developer options and turn on Disable child process restrictions.</string>
+    <string name="session_type">Session type</string>
+    <string name="desktop">Desktop</string>
+    <string-array name="desktop_names">
+        <item>MATE</item>
+        <item>Xfce</item>
+        <item>LXQt</item>
+        <item>i3 (tiling window manager)</item>
+        <item>GNOME Flashback (GNOME panels with Metacity)</item>
+        <item>KDE Plasma (X11 session, large)</item>
+    </string-array>
+    <string name="status_installing_desktop">Installing desktop %1$s</string>
+    <string name="status_removing_desktop">Removing desktop %1$s</string>
+    <string name="status_cleaning_linda">Removing LINDA build files</string>
+    <string name="remove_desktop">Remove a Desktop</string>
+    <string name="remove_desktop_none">No other desktop is installed.</string>
+    <string name="remove_desktop_confirm">Remove %1$s and the packages installed only for it?</string>
+    <string name="clean_linda_build">Remove LINDA Build Files</string>
+    <string name="clean_linda_build_confirm">Remove LINDA\'s source, the Rust compiler and the build packages, about 2.6 GB? LINDA keeps working. Build LINDA downloads them again.</string>
+    <string name="session_desktop">Desktop: a graphical desktop with LINDA or Orca</string>
+    <string name="session_console">Console: a shell with Fenrir and Speakup keys</string>
+    <string name="screen_reader">Screen reader in session</string>
+    <string name="sr_linda">LINDA (Orca until LINDA is built)</string>
+    <string name="sr_orca">Orca</string>
+    <string name="sr_none">None</string>
+    <string name="xkb_layout">Keyboard layout (XKB)</string>
+    <string name="geometry">Screen size</string>
+    <string name="command">Root command</string>
+    <string name="run_command">Run as Root</string>
+    <string name="log">Log</string>
+    <string name="copy_log">Copy Log</string>
+    <string name="log_copied">Log copied.</string>
+
+    <string name="add_remap">Add Remap</string>
+    <string name="add_preset_insert">Right Alt to Insert</string>
+    <string name="add_preset_caps">Right Alt to Caps Lock</string>
+    <string name="press_source">Press the key to remap.</string>
+    <string name="choose_target">Send %1$s as</string>
+    <string name="remove_remap">Remove %1$s remap?</string>
+    <string name="remove">Remove</string>
+    <string name="cancel">Cancel</string>
+    <string name="no_remaps">No remaps.</string>
+    <string name="remap_row">%1$s to %2$s</string>
+</resources>

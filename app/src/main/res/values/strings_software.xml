@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="software">Software</string>
+    <string name="status_software">Software: %1$s</string>
+    <string name="software_search_hint">Search Debian packages</string>
+    <string name="software_search">Search</string>
+    <string name="software_update_all">Update All Packages</string>
+    <string name="software_install_deb">Install .deb File</string>
+    <string name="software_install_appimage">Install AppImage</string>
+    <string name="software_suggested">Suggested</string>
+    <string name="software_results">Search Results</string>
+    <string name="software_apps">Installed Applications</string>
+    <string name="software_no_results">No packages found.</string>
+    <string name="software_no_apps">No applications.</string>
+    <string name="software_loading">Loading.</string>
+    <string name="software_searching">Searching for %1$s.</string>
+    <string name="software_ready">%1$d packages, %2$d applications.</string>
+    <string name="software_not_installed_debian">Debian isn\'t installed.</string>
+    <string name="software_row_installed">%1$s, installed</string>
+    <string name="software_install">Install</string>
+    <string name="software_remove">Remove</string>
+    <string name="software_cancel">Cancel</string>
+    <string name="software_started">%1$s %2$s started. Output is in the log on the main screen.</string>
+    <string name="software_finished">%1$s %2$s finished.</string>
+    <string name="software_failed">%1$s %2$s failed, exit status %3$d.</string>
+    <string name="software_launching">Starting %1$s.</string>
+    <string name="software_launch_failed">No session is running. Start a session first.</string>
+    <string name="software_copy_failed">Copy failed: %1$s</string>
+    <string name="software_appimage_x86">This AppImage is for x86 computers. LinDeck runs AppImages for 64-bit ARM only.</string>
+    <string name="software_appimage_not_elf">Not an AppImage.</string>
+    <string name="software_load_failed">Loading failed: %1$s</string>
+</resources>

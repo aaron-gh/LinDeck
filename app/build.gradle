@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = "io.github.aaron_gh.lindeck"
+    compileSdk = 37
+    defaultConfig {
+        applicationId = "io.github.aaron_gh.lindeck"
+        minSdk = 31
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0-dev"
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main {
+            // The user guide is shown in the app (UserGuideActivity).
+            assets.srcDirs += ['../docs/user-guide']
+        }
+    }
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+    packaging {
+        jniLibs {
+            // proot, its loader and PulseAudio are executables packaged as lib*.so; they must be
+            // extracted to nativeLibraryDir to be executable.
+            useLegacyPackaging = true
+        }
+    }
+}
+
+dependencies {
+    implementation libs.androidx.appcompat
+    implementation libs.androidx.recyclerview
+    implementation libs.material
+    implementation libs.commons.compress
+    testImplementation libs.junit
+}

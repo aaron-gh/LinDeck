@@ -1,0 +1,324 @@
+package io.github.aaron_gh.lindeck;
+
+import android.Manifest;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.os.StatFs;
+import android.provider.Settings.Secure;
+import android.text.format.Formatter;
+import android.view.InputDevice;
+import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AppCompatActivity;
+
+/**
+ * First-start guide: what LinDeck is, what it needs, and the first setup, one page at a time.
+ * Opened at the first start of the app and from the main screen.
+ */
+public class WelcomeActivity extends AppCompatActivity implements SessionService.StateListener {
+    static final String PREF_DONE = "welcome_done";
+    private static final int PAGES = 9;
+
+    private int page;
+    private LinearLayout content;
+    private TextView title;
+    private TextView position;
+    private Button back;
+    private Button next;
+    private Paths paths;
+    private SharedPreferences prefs;
+    /** Status line of the install page, updated from the session service. */
+    private TextView installStatus;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        paths = new Paths(this);
+        prefs = Settings.prefs(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setFitsSystemWindows(true);
+        int pad = Ui.dp(this, 16);
+        root.setPadding(pad, pad, pad, pad);
+        title = new TextView(this);
+        title.setAccessibilityHeading(true);
+        title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall);
+        position = new TextView(this);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        LinearLayout buttons = new LinearLayout(this);
+        back = button(R.string.welcome_back, () -> show(page - 1));
+        Button skip = button(R.string.welcome_skip, this::done);
+        next = button(R.string.welcome_next, () -> {
+            if (page == PAGES - 1) done();
+            else show(page + 1);
+        });
+        buttons.addView(back, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        buttons.addView(skip, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        buttons.addView(next, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        root.addView(title);
+        root.addView(position);
+        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        root.addView(buttons);
+        setContentView(root);
+        show(savedInstanceState == null ? 0 : savedInstanceState.getInt("page", 0));
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("page", page);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Settings changed in other screens (accessibility, battery) show their new state.
+        show(page);
+        SessionService.addListener(this);
+    }
+
+    @Override
+    protected void onPause() {
+        SessionService.removeListener(this);
+        super.onPause();
+    }
+
+    private void done() {
+        prefs.edit().putBoolean(PREF_DONE, true).apply();
+        finish();
+    }
+
+    private void show(int p) {
+        boolean moved = p != page;
+        page = Math.max(0, Math.min(PAGES - 1, p));
+        content.removeAllViews();
+        installStatus = null;
+        back.setEnabled(page > 0);
+        next.setText(page == PAGES - 1 ? R.string.welcome_finish : R.string.welcome_next);
+        position.setText(getString(R.string.welcome_page, page + 1, PAGES));
+        switch (page) {
+            case 0: page(R.string.welcome_1_title, R.string.welcome_1_text); break;
+            case 1: needs(); break;
+            case 2: permissions(); break;
+            case 3: childProcesses(); break;
+            case 4: keyboardService(); break;
+            case 5: session(); break;
+            case 6: keyboardMode(); break;
+            case 7: install(); break;
+            default: finishPage(); break;
+        }
+        content.setAccessibilityPaneTitle(title.getText());
+        if (moved) {
+            title.post(() -> title.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null));
+        }
+    }
+
+    private void page(int titleRes, int textRes) {
+        title.setText(titleRes);
+        text(getString(textRes));
+    }
+
+    private TextView text(CharSequence s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge);
+        t.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        content.addView(t);
+        return t;
+    }
+
+    private Button button(int label, Runnable r) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setOnClickListener(v -> r.run());
+        return b;
+    }
+
+    private void action(int label, Runnable r) {
+        content.addView(button(label, r));
+    }
+
+    private void needs() {
+        page(R.string.welcome_2_title, R.string.welcome_2_text);
+        StatFs fs = new StatFs(getFilesDir().getAbsolutePath());
+        text(getString(R.string.welcome_storage, Formatter.formatShortFileSize(this, fs.getAvailableBytes())));
+    }
+
+    private void permissions() {
+        page(R.string.welcome_3_title, R.string.welcome_3_text);
+        boolean notify = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+        text(getString(notify ? R.string.welcome_notifications_on : R.string.welcome_notifications_off));
+        if (!notify) action(R.string.welcome_allow_notifications,
+                () -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1));
+        boolean exempt = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+        text(getString(exempt ? R.string.welcome_battery_on : R.string.welcome_battery_off));
+        if (!exempt) action(R.string.battery, () -> startActivity(new Intent(
+                android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:" + getPackageName()))));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        show(page);
+    }
+
+    private void childProcesses() {
+        page(R.string.welcome_4_title, R.string.welcome_4_text);
+        String value = null;
+        try {
+            value = android.provider.Settings.Global.getString(getContentResolver(),
+                    "settings_enable_monitor_phantom_procs");
+        } catch (RuntimeException ignored) {
+            // Not readable for this app on some versions.
+        }
+        text(getString("false".equals(value) ? R.string.welcome_phantom_off
+                : "true".equals(value) ? R.string.welcome_phantom_on : R.string.welcome_phantom_unknown));
+        action(R.string.welcome_open_developer_options, () -> {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+            } catch (RuntimeException e) {
+                startActivity(new Intent(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS));
+            }
+        });
+    }
+
+    private void keyboardService() {
+        page(R.string.welcome_5_title, R.string.welcome_5_text);
+        String enabled = Secure.getString(getContentResolver(), Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        boolean on = enabled != null && enabled.contains(getPackageName() + "/");
+        text(getString(on ? R.string.service_on : R.string.service_off));
+        action(R.string.accessibility_settings,
+                () -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        action(R.string.user_guide, () -> startActivity(new Intent(this, UserGuideActivity.class)
+                .putExtra(UserGuideActivity.EXTRA_SECTION, "setup-sandfly")));
+    }
+
+    private void session() {
+        page(R.string.welcome_6_title, R.string.welcome_6_text);
+        content.addView(Ui.heading(this, getString(R.string.session_type)));
+        RadioGroup type = new RadioGroup(this);
+        RadioButton desktop = radio(type, R.string.session_desktop);
+        RadioButton console = radio(type, R.string.session_console);
+        type.check(Settings.console(this) ? console.getId() : desktop.getId());
+        type.setOnCheckedChangeListener((g, id) -> prefs.edit()
+                .putString("session_type", id == console.getId() ? "console" : "desktop").apply());
+        content.addView(type);
+
+        content.addView(Ui.heading(this, getString(R.string.desktop)));
+        RadioGroup desktops = new RadioGroup(this);
+        String[] names = getResources().getStringArray(R.array.desktop_names);
+        for (int i = 0; i < Settings.DESKTOPS.length; i++) {
+            RadioButton b = radio(desktops, 0);
+            b.setText(names[i]);
+            b.setTag(Settings.DESKTOPS[i]);
+            if (Settings.DESKTOPS[i].equals(Settings.desktop(this))) desktops.check(b.getId());
+        }
+        desktops.setOnCheckedChangeListener((g, id) ->
+                prefs.edit().putString("desktop", (String) g.findViewById(id).getTag()).apply());
+        content.addView(desktops);
+
+        content.addView(Ui.heading(this, getString(R.string.screen_reader)));
+        RadioGroup reader = new RadioGroup(this);
+        RadioButton linda = radio(reader, R.string.sr_linda);
+        RadioButton orca = radio(reader, R.string.sr_orca);
+        RadioButton none = radio(reader, R.string.sr_none);
+        String current = Settings.screenReader(this);
+        reader.check("orca".equals(current) ? orca.getId() : "none".equals(current) ? none.getId() : linda.getId());
+        reader.setOnCheckedChangeListener((g, id) -> prefs.edit().putString("screen_reader",
+                id == orca.getId() ? "orca" : id == none.getId() ? "none" : "linda").apply());
+        content.addView(reader);
+    }
+
+    private RadioButton radio(RadioGroup group, int label) {
+        RadioButton b = new RadioButton(this);
+        b.setId(View.generateViewId());
+        if (label != 0) b.setText(label);
+        group.addView(b);
+        return b;
+    }
+
+    /** Whether the phone has a built-in alphabetic keyboard, such as the Zinwa Q25's. */
+    private static boolean hasBuiltInKeyboard() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d != null && !d.isVirtual() && !d.isExternal()
+                    && d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void keyboardMode() {
+        page(R.string.welcome_7_title, R.string.welcome_7_text);
+        InputConfig config = InputController.get(this).config;
+        if (hasBuiltInKeyboard() && !prefs.getBoolean("welcome_keyboard_set", false)) {
+            config.direct = false;
+            config.activeKeyboard = "p1";
+            config.save();
+            prefs.edit().putBoolean("welcome_keyboard_set", true).apply();
+        }
+        if (hasBuiltInKeyboard()) text(getString(R.string.welcome_7_builtin));
+        RadioGroup mode = new RadioGroup(this);
+        RadioButton direct = radio(mode, R.string.mode_direct);
+        RadioButton profile = radio(mode, R.string.mode_profiles);
+        mode.check(config.direct ? direct.getId() : profile.getId());
+        mode.setOnCheckedChangeListener((g, id) -> {
+            config.direct = id == direct.getId();
+            config.save();
+        });
+        content.addView(mode);
+        action(R.string.input_profiles, () -> startActivity(new Intent(this, InputProfilesActivity.class)));
+    }
+
+    private void install() {
+        page(R.string.welcome_8_title, R.string.welcome_8_text);
+        installStatus = text("");
+        installStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        updateInstallStatus(SessionService.state(), "");
+        if (paths.desktopInstalled()) {
+            text(getString(R.string.welcome_debian_installed));
+        } else {
+            action(R.string.install, () -> SessionService.send(this, SessionService.ACTION_INSTALL));
+        }
+        if (paths.lindaInstalled()) {
+            text(getString(R.string.welcome_linda_built));
+        } else if (!Settings.console(this) && "linda".equals(Settings.screenReader(this))) {
+            action(R.string.build_linda, () -> SessionService.send(this, SessionService.ACTION_BUILD_LINDA));
+        }
+    }
+
+    private void updateInstallStatus(SessionService.State state, String detail) {
+        if (installStatus == null) return;
+        installStatus.setText(state == SessionService.State.IDLE ? getString(R.string.status_idle) : detail);
+    }
+
+    @Override
+    public void onState(SessionService.State state, String detail) {
+        runOnUiThread(() -> {
+            if (page == 7 && state == SessionService.State.IDLE) show(page);
+            else updateInstallStatus(state, detail);
+        });
+    }
+
+    private void finishPage() {
+        page(R.string.welcome_9_title, R.string.welcome_9_text);
+        action(R.string.user_guide, () -> startActivity(new Intent(this, UserGuideActivity.class)));
+    }
+}

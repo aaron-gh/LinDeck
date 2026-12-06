@@ -1,0 +1,12 @@
+#!/bin/bash
+# Console mode: Fenrir reading a shell, with no X server or desktop. Runs as user inside proot.
+export USER=user LOGNAME=user HOME=/home/user SHELL=/bin/bash
+export LANG=${LANG:-en_US.UTF-8} XDG_RUNTIME_DIR=/tmp/runtime-user
+export PULSE_SERVER=unix:/run/lindeck/pulse.sock
+mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+cd "$HOME"
+FAST=$(/run/lindeck/distro/fast-cpus.sh)
+if [ -n "$FAST" ]; then
+	exec taskset -c "$FAST" python3 /run/lindeck/distro/ttyhost.py
+fi
+exec python3 /run/lindeck/distro/ttyhost.py

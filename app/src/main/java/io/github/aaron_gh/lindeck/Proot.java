@@ -1,0 +1,164 @@
+package io.github.aaron_gh.lindeck;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/** Builds and runs proot command lines for the installed distribution. */
+final class Proot {
+    static final String GUEST_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+    private final Paths paths;
+
+    Proot(Paths paths) {
+        this.paths = paths;
+    }
+
+    /**
+     * @param asRoot fake root (for apt); otherwise uid/gid 1000 ("user").
+     * @param env extra guest environment variables.
+     */
+    ProcessBuilder command(boolean asRoot, Map<String, String> env, String... argv) {
+        return command(asRoot, fakeIds(), env, argv);
+    }
+
+    /** [fakeUserIds]: for a user command, fake UID 1000 as before (see {@link #fakeIds}). */
+    ProcessBuilder command(boolean asRoot, boolean fakeUserIds, Map<String, String> env, String... argv) {
+        paths.prootTmp.mkdirs();
+        paths.run.mkdirs();
+        List<String> cmd = new ArrayList<>();
+        cmd.add(paths.nativeLibDir + "/libproot.so");
+        cmd.add("--kill-on-exit");
+        cmd.add("--link2symlink");
+        cmd.add("--sysvipc");
+        cmd.add("--kernel-release=6.6.0-lindeck");
+        // User sessions run with the app's real UID, which /etc/passwd names "user" (see
+        // matchUserToAppUid): faking IDs (--change-id) makes proot stop every fstat, stat, sendmsg and
+        // getuid, which every D-Bus and AT-SPI message passes through.
+        if (asRoot) cmd.add("--root-id");
+        else if (fakeUserIds) cmd.add("--change-id=1000:1000");
+        // Android's seccomp policy rejects setuid(2) and its family; programs that drop to the IDs
+        // they already have (the X server before it runs xkbcomp) need them to succeed.
+        else cmd.add("--ignore-setid");
+        cmd.add("--rootfs=" + paths.rootfs.getAbsolutePath());
+        cmd.add("--cwd=" + (asRoot ? "/root" : "/home/user"));
+        bind(cmd, "/dev");
+        bind(cmd, "/proc");
+        bind(cmd, "/sys");
+        bind(cmd, "/dev/urandom", "/dev/random");
+        bind(cmd, new File(paths.rootfs, "tmp").getAbsolutePath(), "/dev/shm");
+        bind(cmd, paths.run.getAbsolutePath(), "/run/lindeck");
+        for (String name : FakeProc.NAMES) {
+            File fake = new File(paths.fakeProc, name.replace('/', '_'));
+            if (fake.isFile()) bind(cmd, fake.getAbsolutePath(), "/proc/" + name);
+        }
+        File sdcard = new File("/storage/emulated/0");
+        if (sdcard.canRead()) bind(cmd, sdcard.getAbsolutePath(), "/mnt/sdcard");
+
+        cmd.add("/usr/bin/env");
+        cmd.add("-i");
+        cmd.add("PATH=" + GUEST_PATH);
+        cmd.add("HOME=" + (asRoot ? "/root" : "/home/user"));
+        cmd.add("TERM=xterm-256color");
+        cmd.add("LANG=C.UTF-8");
+        cmd.add("TMPDIR=/tmp");
+        if (env != null) {
+            for (Map.Entry<String, String> e : env.entrySet()) cmd.add(e.getKey() + "=" + e.getValue());
+        }
+        for (String a : argv) cmd.add(a);
+
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+        pb.redirectErrorStream(true);
+        Map<String, String> host = pb.environment();
+        host.clear();
+        host.put("PATH", "/system/bin");
+        host.put("PROOT_LOADER", paths.nativeLibDir + "/libproot-loader.so");
+        host.put("PROOT_TMP_DIR", paths.prootTmp.getAbsolutePath());
+        host.put("ANDROID_ROOT", "/system");
+        host.put("ANDROID_DATA", "/data");
+        // Socket messages (D-Bus, X, PulseAudio, browser IPC) run without stopping in the tracer
+        // (patches/0002). Test switch: files/run/proot-socket-traps keeps them traced.
+        if (!asRoot && !new File(paths.run, "proot-socket-traps").exists()) {
+            host.put("PROOT_NO_SOCKET_TRAPS", "1");
+        }
+        return pb;
+    }
+
+    private static void bind(List<String> cmd, String host) {
+        cmd.add("--bind=" + host);
+    }
+
+    private static void bind(List<String> cmd, String host, String guest) {
+        cmd.add("--bind=" + host + ":" + guest);
+    }
+
+    /** Test switch: while files/run/proot-fake-ids exists, user sessions fake UID 1000 as before. */
+    boolean fakeIds() {
+        return new File(paths.run, "proot-fake-ids").exists();
+    }
+
+    /**
+     * Gives the distribution's "user" account the app's UID and GID, the IDs user sessions run with.
+     * Files on disk already belong to that UID.
+     */
+    void matchUserToAppUid() throws IOException {
+        int uid = fakeIds() ? 1000 : android.os.Process.myUid();
+        int gid = fakeIds() ? 1000 : android.system.Os.getgid();
+        rewrite(new File(paths.rootfs, "etc/passwd"), "user:x:", parts -> {
+            parts[2] = String.valueOf(uid);
+            parts[3] = String.valueOf(gid);
+        });
+        rewrite(new File(paths.rootfs, "etc/group"), "user:x:", parts -> parts[2] = String.valueOf(gid));
+    }
+
+    private interface Fields {
+        void change(String[] parts);
+    }
+
+    private static void rewrite(File f, String prefix, Fields change) throws IOException {
+        if (!f.isFile()) return;
+        java.util.List<String> lines = java.nio.file.Files.readAllLines(f.toPath(), StandardCharsets.UTF_8);
+        boolean changed = false;
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (!line.startsWith(prefix)) continue;
+            String[] parts = line.split(":", -1);
+            String before = String.join(":", parts);
+            change.change(parts);
+            String after = String.join(":", parts);
+            if (!after.equals(before)) {
+                lines.set(i, after);
+                changed = true;
+            }
+        }
+        if (changed) java.nio.file.Files.write(f.toPath(), lines, StandardCharsets.UTF_8);
+    }
+
+    /** Runs a command to completion, sending each output line to the log. Returns the exit status. */
+    int run(boolean asRoot, Map<String, String> env, String... argv) throws IOException, InterruptedException {
+        Process p = command(asRoot, env, argv).start();
+        pump(p, "");
+        return p.waitFor();
+    }
+
+    /** Copies a process's output to the log on the calling thread until it closes. */
+    static void pump(Process p, String prefix) {
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) Log.line(prefix + line);
+        } catch (IOException ignored) {
+        }
+    }
+
+    static Thread pumpAsync(Process p, String prefix) {
+        Thread t = new Thread(() -> pump(p, prefix), "pump " + prefix);
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+}

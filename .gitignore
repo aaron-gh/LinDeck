@@ -1,0 +1,13 @@
+.gradle/
+build/
+local.properties
+third_party/
+native/proot/out/
+*.iml
+.idea/
+.kotlin/
+CLAUDE.md
+.claude/
+docs/DESIGN.md
+*.jks
+*.keystore

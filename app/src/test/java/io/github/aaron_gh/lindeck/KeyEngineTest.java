@@ -1,0 +1,384 @@
+package io.github.aaron_gh.lindeck;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Before;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+
+public class KeyEngineTest {
+    private static final int A = 30, B = 48, C = 46, E = 18, TAB = 15, ESC = 1;
+
+    private final List<String> out = new ArrayList<>();
+    private final Map<Integer, Character> alt = new HashMap<>();
+    private boolean capture = true;
+    private long now;
+    private final List<Object[]> tasks = new ArrayList<>();
+    private InputConfig config;
+    private KeyEngine engine;
+
+    private final KeyEngine.Sink sink = new KeyEngine.Sink() {
+        @Override public void press(int code) { out.add("+" + code); }
+        @Override public void release(int code) { out.add("-" + code); }
+        @Override public void text(String text) { out.add("t:" + text); }
+        @Override public void run(Action a) {
+            out.add("a:" + a.type);
+            if (a.type == Action.Type.CAPTURE) {
+                if (capture) engine.releaseAll();
+                capture = !capture;
+            }
+        }
+        @Override public char altChar(Object e) { Character c = alt.get((Integer) e); return c == null ? 0 : c; }
+        @Override public boolean replayAndroid(int code) { out.add("r:" + code); return true; }
+        @Override public boolean captureActive() { return capture; }
+        @Override public void cue(boolean on) { }
+    };
+
+    private final KeyEngine.Scheduler scheduler = new KeyEngine.Scheduler() {
+        @Override public void post(Runnable r, long delayMs) { tasks.add(new Object[]{now + delayMs, r}); }
+        @Override public void cancel(Runnable r) { tasks.removeIf(t -> t[1] == r); }
+    };
+
+    @Before
+    public void setUp() {
+        config = new InputConfig();
+        config.defaults();
+        engine = new KeyEngine(sink, config, scheduler);
+        alt.put(E, '2');
+        alt.put(A, '*');
+    }
+
+    private void advance(long ms) {
+        long end = now + ms;
+        while (true) {
+            Object[] next = null;
+            for (Object[] t : tasks) if ((Long) t[0] <= end && (next == null || (Long) t[0] < (Long) next[0])) next = t;
+            if (next == null) break;
+            tasks.remove(next);
+            now = (Long) next[0];
+            ((Runnable) next[1]).run();
+        }
+        now = end;
+    }
+
+    private boolean down(int code) { return engine.onKey(true, 0, code, code); }
+    private boolean up(int code) { return engine.onKey(false, 0, code, code); }
+
+    private void profileMode() {
+        config.direct = false;
+        config.activeKeyboard = "p1";
+    }
+
+    private String log() {
+        String s = String.join(" ", out);
+        out.clear();
+        return s;
+    }
+
+    @Test public void directModeTypesAtOnceInOrder() {
+        down(A); down(B); up(A); up(B);
+        assertEquals("+30 +48 -30 -48", log());
+    }
+
+    @Test public void heldKeyRepeatsAreConsumed() {
+        down(A);
+        assertTrue(engine.onKey(true, 1, A, A));
+        up(A);
+        assertEquals("+30 -30", log());
+    }
+
+    @Test public void letterTapInCompactProfile() {
+        profileMode();
+        down(A);
+        assertEquals("", log());
+        advance(100);
+        up(A);
+        assertEquals("+30 -30", log());
+    }
+
+    @Test public void letterHoldTypesCapital() {
+        profileMode();
+        down(A);
+        advance(400);
+        assertEquals("+42 +30 -30 -42", log());
+        advance(500);
+        up(A);
+        assertEquals("", log());
+    }
+
+    @Test public void rolledTypingKeepsOrder() {
+        profileMode();
+        // A waits for its hold time; B interrupts it, so A goes down first. B, pressed with A
+        // held, gets no letter hold and goes down at once.
+        down(A); down(B); up(A); up(B);
+        assertEquals("+30 +48 -30 -48", log());
+        down(A); up(A); down(B); up(B);
+        assertEquals("+30 -30 +48 -48", log());
+    }
+
+    @Test public void rightShiftTapLatchesControl() {
+        profileMode();
+        down(KeyCodes.RIGHTSHIFT); up(KeyCodes.RIGHTSHIFT);
+        advance(300);
+        assertEquals("", log());
+        down(C); up(C);
+        assertEquals("+29 +46 -46 -29", log());
+        down(C); up(C);
+        assertEquals("+46 -46", log());
+    }
+
+    @Test public void latchThenQuickKeyStillApplies() {
+        profileMode();
+        down(KeyCodes.RIGHTSHIFT); up(KeyCodes.RIGHTSHIFT);
+        advance(50);
+        down(C); up(C);
+        assertEquals("+29 +46 -46 -29", log());
+    }
+
+    @Test public void rightShiftHoldIsControlWhileHeld() {
+        profileMode();
+        down(KeyCodes.RIGHTSHIFT);
+        advance(400);
+        assertEquals("+29", log());
+        down(C); up(C);
+        assertEquals("+46 -46", log());
+        up(KeyCodes.RIGHTSHIFT);
+        assertEquals("-29", log());
+    }
+
+    @Test public void rightShiftDoubleLatchesAlt() {
+        profileMode();
+        down(KeyCodes.RIGHTSHIFT); up(KeyCodes.RIGHTSHIFT);
+        advance(100);
+        down(KeyCodes.RIGHTSHIFT); up(KeyCodes.RIGHTSHIFT);
+        down(KeyCodes.F11 - 87 + 59); up(KeyCodes.F11 - 87 + 59);
+        assertEquals("+56 +59 -59 -56", log());
+    }
+
+    @Test public void rightAltHoldIsInsertForLinda() {
+        profileMode();
+        down(KeyCodes.RIGHTALT);
+        advance(400);
+        down(20); up(20);
+        up(KeyCodes.RIGHTALT);
+        assertEquals("+110 +20 -20 -110", log());
+    }
+
+    @Test public void altTapGivesOneSymbol() {
+        profileMode();
+        down(KeyCodes.LEFTALT); up(KeyCodes.LEFTALT);
+        down(E); up(E);
+        assertEquals("t:2", log());
+        down(E); up(E);
+        assertEquals("+18 -18", log());
+    }
+
+    @Test public void altHeldGivesSymbols() {
+        profileMode();
+        down(KeyCodes.LEFTALT);
+        down(E); up(E);
+        down(A); up(A);
+        up(KeyCodes.LEFTALT);
+        assertEquals("t:2 t:*", log());
+        down(E); up(E);
+        assertEquals("+18 -18", log());
+    }
+
+    @Test public void altDoubleTapLocks() {
+        profileMode();
+        down(KeyCodes.LEFTALT); up(KeyCodes.LEFTALT);
+        down(KeyCodes.LEFTALT); up(KeyCodes.LEFTALT);
+        down(E); up(E); down(E); up(E);
+        assertEquals("t:2 t:2", log());
+        down(KeyCodes.LEFTALT); up(KeyCodes.LEFTALT);
+        down(E); up(E);
+        assertEquals("+18 -18", log());
+    }
+
+    @Test public void spaceHoldSendsTabOnce() {
+        profileMode();
+        down(KeyCodes.SPACE);
+        advance(400);
+        advance(1000);
+        up(KeyCodes.SPACE);
+        assertEquals("+15 -15", log());
+        down(KeyCodes.SPACE); up(KeyCodes.SPACE);
+        assertEquals("+57 -57", log());
+    }
+
+    @Test public void metaEscapeSwitchesCaptureAndReleasesMeta() {
+        down(KeyCodes.LEFTMETA);
+        down(ESC);
+        assertEquals("+125 a:CAPTURE -125", log());
+        assertFalse(capture);
+        up(ESC);
+        up(KeyCodes.LEFTMETA);
+        assertEquals("", log());
+    }
+
+    @Test public void captureOffLeavesKeysToAndroidButGlobalPressWorks() {
+        capture = false;
+        assertFalse(down(A));
+        assertFalse(up(A));
+        assertFalse(down(KeyCodes.LEFTMETA));
+        assertTrue(down(ESC));
+        assertEquals("a:CAPTURE", log());
+        assertTrue(capture);
+        assertTrue(up(ESC));
+        assertFalse(up(KeyCodes.LEFTMETA));
+    }
+
+    @Test public void backTapReplaysAndBackHoldSwitchesCapture() {
+        // Back also has a double press binding, so its tap waits for the double press time.
+        assertTrue(down(KeyCodes.BACK));
+        up(KeyCodes.BACK);
+        advance(300);
+        assertEquals("r:158", log());
+        down(KeyCodes.BACK);
+        advance(400);
+        up(KeyCodes.BACK);
+        assertEquals("a:CAPTURE", log());
+        assertFalse(capture);
+        down(KeyCodes.BACK);
+        up(KeyCodes.BACK);
+        advance(300);
+        assertEquals("r:158", log());
+        down(KeyCodes.BACK);
+        advance(400);
+        assertEquals("a:CAPTURE", log());
+        assertTrue(capture);
+    }
+
+    @Test public void phoneKeysStayWithAndroid() {
+        assertFalse(down(KeyCodes.HOMEPAGE));
+        assertFalse(up(KeyCodes.HOMEPAGE));
+        assertFalse(down(KeyCodes.VOLUMEUP));
+        assertEquals("", log());
+    }
+
+    @Test public void gestureKeysAreTapped() {
+        engine.runGesture(Action.keys(Action.Hold.TAP, KeyCodes.LEFTSHIFT, TAB));
+        assertEquals("+42 +15 -15 -42", log());
+    }
+
+    @Test public void toggleHoldsUntilUsedAgain() {
+        engine.runGesture(Action.keys(Action.Hold.TOGGLE, KeyCodes.LEFTSHIFT));
+        assertEquals("+42", log());
+        down(A); up(A);
+        assertEquals("+30 -30", log());
+        engine.runGesture(Action.keys(Action.Hold.TOGGLE, KeyCodes.LEFTSHIFT));
+        assertEquals("-42", log());
+    }
+
+    @Test public void releaseAllLetsGoAndDropsLaterReleases() {
+        down(A); down(B);
+        engine.releaseAll();
+        String s = log();
+        assertTrue(s, s.contains("-30") && s.contains("-48"));
+        assertTrue(up(A));
+        assertTrue(up(B));
+        assertEquals("", log());
+    }
+
+    @Test public void bindingWithHeldKeyLiftsIt() {
+        profileMode();
+        Profile p = config.active(Profile.Kind.KEYBOARD);
+        p.put(new Binding(C, Binding.Kind.PRESS, new int[]{KeyCodes.LEFTSHIFT}, Action.text("x")));
+        down(KeyCodes.LEFTSHIFT);
+        down(C); up(C);
+        up(KeyCodes.LEFTSHIFT);
+        assertEquals("+42 -42 t:x +42 -42", log());
+    }
+
+    private void use(String profileId) {
+        config.direct = false;
+        config.activeKeyboard = profileId;
+    }
+
+    @Test public void lindaProfileSendsInsertCombos() {
+        use("stock-linda");
+        down(StockProfiles.T); up(StockProfiles.T);
+        assertEquals("+110 +20 -20 -110", log());
+        down(StockProfiles.U); up(StockProfiles.U);
+        assertEquals("+72 -72", log());
+        down(KeyCodes.SPACE); up(KeyCodes.SPACE);
+        assertEquals("+29 -29", log());
+    }
+
+    @Test public void lindaLaptopProfileUsesLaptopCommands() {
+        use("stock-linda-laptop");
+        down(StockProfiles.R); up(StockProfiles.R);
+        assertEquals("+110 +30 -30 -110", log());
+        down(StockProfiles.Y); up(StockProfiles.Y);
+        assertEquals("+110 +103 -103 -110", log());
+    }
+
+    @Test public void navigationProfileHoldsArrows() {
+        use("stock-navigation");
+        down(StockProfiles.I);
+        assertEquals("+103", log());
+        up(StockProfiles.I);
+        assertEquals("-103", log());
+        down(StockProfiles.B); up(StockProfiles.B);
+        assertEquals("+42 +15 -15 -42", log());
+    }
+
+    @Test public void desktopProfileSendsMateShortcuts() {
+        use("stock-desktop");
+        down(StockProfiles.M); up(StockProfiles.M);
+        assertEquals("+56 +59 -59 -56", log());
+        down(StockProfiles.D); up(StockProfiles.D);
+        assertEquals("+29 +56 +32 -32 -56 -29", log());
+    }
+
+    @Test public void backDoublePressSwitchesProfile() {
+        down(KeyCodes.BACK); up(KeyCodes.BACK);
+        advance(100);
+        down(KeyCodes.BACK); up(KeyCodes.BACK);
+        assertEquals("a:NEXT_PROFILE", log());
+        down(KeyCodes.BACK); up(KeyCodes.BACK);
+        assertEquals("", log());
+        advance(300);
+        assertEquals("r:158", log());
+    }
+
+    @Test public void stockProfilesHaveUniqueIdsAndBindingsUseKnownTypes() {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (Profile p : StockProfiles.all()) {
+            assertTrue(p.id, ids.add(p.id));
+            for (Binding b : p.bindings) {
+                if (b.isGesture()) assertTrue(b.gesture, Gestures.INSTANCE.getAll().contains(b.gesture));
+                if (b.action.type == Action.Type.KEYS) assertTrue(b.action.keys.length > 0);
+            }
+        }
+    }
+
+    @Test public void newStockIsAddedWithoutReplacingUserProfiles() {
+        InputConfig old = new InputConfig();
+        old.global = new Profile(InputConfig.GLOBAL_ID, "Global", Profile.Kind.KEYBOARD);
+        old.global.put(new Binding(KeyCodes.BACK, Binding.Kind.DOUBLE, null, Action.of(Action.Type.NONE)));
+        Profile mine = new Profile("p1", "Mine", Profile.Kind.KEYBOARD);
+        old.profiles.add(mine);
+        old.stockVersion = 1;
+        old.addNewStockForTest();
+        assertEquals("Mine", old.profile("p1").name);
+        assertTrue(old.profile("stock-linda") != null);
+        assertTrue(old.profile("stock-web") != null);
+        Binding back = null;
+        for (Binding b : old.global.bindings) if (b.key == KeyCodes.BACK && b.kind == Binding.Kind.DOUBLE) back = b;
+        assertEquals(Action.Type.NONE, back.action.type);
+        assertEquals(InputConfig.STOCK_VERSION, old.stockVersion);
+    }
+
+    @Test public void unusedIteratorGuard() {
+        Iterator<Object[]> it = tasks.iterator();
+        assertFalse(it.hasNext());
+    }
+}

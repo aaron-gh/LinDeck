@@ -1,0 +1,71 @@
+# LinDeck
+
+LinDeck runs Debian Linux on an Android phone, with a desktop, a screen reader, sound and Linux apps. You use it with a keyboard: LinDeck sends the keys of a hardware keyboard to Linux, so a desktop screen reader such as LINDA reads the Linux desktop, apps and web pages the way it does on a computer. LinDeck doesn't need root.
+
+The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature. The same guide is in the app: choose **User Guide** on the main screen.
+
+## Features
+
+- Debian 13 with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma desktop.
+- LINDA, the NVDA screen reader for Linux, or Orca. A console mode runs a shell with the Fenrir screen reader and Speakup keys.
+- Every key of a hardware keyboard goes to Linux, including Alt+Tab and the Windows key. Meta+Escape, or holding Back, switches the keyboard between Linux and Android.
+- Keyboard profiles add commands to keys that are pressed, held or pressed twice. Profiles for phone keyboards add Ctrl, Escape, Tab, numbers and symbols, and other profiles put LINDA commands, navigation keys and desktop shortcuts on single letters.
+- Gesture profiles turn touch gestures into keys, such as the browse mode letters for web pages.
+- **Type Text** sends text typed or dictated with Android to Linux.
+- Linux sound plays through Android.
+- **Desktop View** shows the desktop on the phone's screen, with touch as a touchpad or direct pointing, and a connected mouse.
+- The **Software** screen installs Debian apps, .deb packages and AppImages. `sudo` works in a terminal.
+
+## Requirements
+
+- Android 12 or later on a phone with a 64-bit ARM processor.
+- A hardware keyboard: Bluetooth, USB, or the built-in keyboard of a keyboard phone.
+- About 2.5 GB of storage, and 2.6 GB more while LINDA is being built.
+- An internet connection for the first setup.
+
+## Get started
+
+1. Install the LinDeck APK file on the phone, and open LinDeck.
+2. Follow the welcome guide. It turns on LinDeck Keyboard, the accessibility service that sends keys to Linux, and installs Debian and the desktop.
+3. Choose **Build LINDA** to build LINDA on the phone. Until then, Orca reads the desktop.
+4. Choose **Start Session**.
+
+See [Get started](docs/user-guide/user-guide.md#getting-started) in the user guide.
+
+## Use LinDeck with SandFly
+
+Copy [`sandfly/lindeck-pass-keys.lua`](sandfly/lindeck-pass-keys.lua) to the phone, then in SandFly settings go to **Scripts** > **Import script** and choose the file. While LinDeck is in front, SandFly then leaves every key to Linux. See [Use LinDeck with SandFly](docs/user-guide/user-guide.md#setup-sandfly).
+
+## Licences
+
+LinDeck is licensed under the GNU General Public License, version 3 or later. It includes:
+
+- proot from Termux (GPL-2.0-or-later), with LinDeck's changes in `native/proot`.
+- talloc (LGPL-3.0-or-later).
+- PulseAudio libraries and modules (LGPL-2.1-or-later), built by GameNative, from VoxDeck.
+- The gesture recognizer of VoxDeck, from Portputer (Apache-2.0).
+
+## For developers
+
+To build LinDeck:
+
+```
+native/proot/build.sh        # proot and its loader, from third_party/ (see native/proot/SOURCES.md)
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest
+```
+
+Debug builds accept these commands from adb:
+
+```
+adb shell am start-foreground-service -a start|stop|restart|install|setup|build_linda -n io.github.aaron_gh.lindeck/.SessionService
+adb shell am start-foreground-service -a command --es command 'uname -a' -n io.github.aaron_gh.lindeck/.SessionService
+adb shell am start-foreground-service -a usercommand --es command 'id' -n io.github.aaron_gh.lindeck/.SessionService
+adb shell am start-foreground-service -a text --es text 'ls\n' -n io.github.aaron_gh.lindeck/.SessionService
+adb shell am start-foreground-service -a key --ei key 110 -n io.github.aaron_gh.lindeck/.SessionService
+adb shell am start-foreground-service -a software --es op install --esa args thunderbird -n io.github.aaron_gh.lindeck/.SessionService
+adb shell am start -n io.github.aaron_gh.lindeck/.DesktopViewActivity
+adb shell am start -n io.github.aaron_gh.lindeck/.WelcomeActivity
+adb shell am start -n io.github.aaron_gh.lindeck/.UserGuideActivity
+adb shell run-as io.github.aaron_gh.lindeck tail -f files/logs/lindeck.log
+```

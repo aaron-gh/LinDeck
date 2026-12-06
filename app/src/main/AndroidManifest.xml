@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <application
+        android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.LinDeck">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".RemapActivity"
+            android:exported="false"
+            android:label="@string/key_remapping" />
+
+        <activity
+            android:name=".InputProfilesActivity"
+            android:exported="false"
+            android:label="@string/input_profiles" />
+
+        <activity
+            android:name=".ProfileEditActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".TypeTextActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/type_text"
+            android:launchMode="singleTask"
+            android:taskAffinity=".typetext"
+            android:theme="@style/Theme.LinDeck.Dialog"
+            android:windowSoftInputMode="stateVisible" />
+
+        <activity
+            android:name=".GesturePadActivity"
+            android:exported="false"
+            android:label="@string/open_gesture_pad"
+            android:launchMode="singleTask"
+            android:taskAffinity=".gesturepad"
+            android:theme="@style/Theme.LinDeck.Fullscreen" />
+
+        <activity
+            android:name=".WelcomeActivity"
+            android:exported="false"
+            android:label="@string/welcome_guide" />
+
+        <activity
+            android:name=".UserGuideActivity"
+            android:exported="false"
+            android:label="@string/user_guide" />
+
+        <activity
+            android:name=".DesktopViewActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:exported="false"
+            android:label="@string/desktop_view"
+            android:theme="@style/Theme.LinDeck.Fullscreen" />
+
+        <activity
+            android:name=".SoftwareActivity"
+            android:exported="false"
+            android:label="@string/software" />
+
+        <service
+            android:name=".SessionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs a Linux desktop session (X server, sound server, screen reader) in proot." />
+        </service>
+
+        <service
+            android:name=".KeyForwardService"
+            android:exported="false"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/key_forward_service" />
+        </service>
+    </application>
+</manifest>

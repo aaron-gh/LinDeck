@@ -1,0 +1,257 @@
+package io.github.aaron_gh.lindeck;
+
+import android.Manifest;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings.Secure;
+import android.text.TextUtils;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.RadioGroup;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.textfield.TextInputEditText;
+
+public class MainActivity extends AppCompatActivity implements SessionService.StateListener, Log.Listener {
+    private static final int LOG_LINES = 200;
+
+    private TextView status;
+    private TextView serviceState;
+    private TextView log;
+    private Button session;
+    private Button restart;
+    private Button install;
+    private Button setup;
+    private Button buildLinda;
+    private Button runCommand;
+    private MaterialSwitch capture;
+    private TextInputEditText command;
+    private Paths paths;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+        paths = new Paths(this);
+        Log.open(paths.logs);
+
+        status = findViewById(R.id.status);
+        serviceState = findViewById(R.id.service_state);
+        log = findViewById(R.id.log);
+        session = findViewById(R.id.session);
+        restart = findViewById(R.id.restart);
+        restart.setOnClickListener(v -> SessionService.send(this, SessionService.ACTION_RESTART));
+        findViewById(R.id.user_guide).setOnClickListener(v -> startActivity(new Intent(this, UserGuideActivity.class)));
+        findViewById(R.id.welcome).setOnClickListener(v -> startActivity(new Intent(this, WelcomeActivity.class)));
+        findViewById(R.id.remove_desktop).setOnClickListener(v -> chooseDesktopToRemove());
+        findViewById(R.id.clean_linda).setOnClickListener(v -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setMessage(R.string.clean_linda_build_confirm)
+                .setPositiveButton(R.string.remove, (d, w) -> SessionService.send(this, SessionService.ACTION_CLEAN_LINDA_BUILD))
+                .setNegativeButton(R.string.cancel, null)
+                .show());
+        findViewById(R.id.desktop_view).setOnClickListener(v -> startActivity(new Intent(this, DesktopViewActivity.class)));
+        install = findViewById(R.id.install);
+        setup = findViewById(R.id.setup);
+        buildLinda = findViewById(R.id.build_linda);
+        runCommand = findViewById(R.id.run_command);
+        capture = findViewById(R.id.capture);
+        command = findViewById(R.id.command);
+
+        session.setOnClickListener(v -> SessionService.send(this,
+                SessionService.state() == SessionService.State.IDLE ? SessionService.ACTION_START : SessionService.ACTION_STOP));
+        install.setOnClickListener(v -> SessionService.send(this, SessionService.ACTION_INSTALL));
+        setup.setOnClickListener(v -> SessionService.send(this, SessionService.ACTION_SETUP));
+        buildLinda.setOnClickListener(v -> SessionService.send(this, SessionService.ACTION_BUILD_LINDA));
+        runCommand.setOnClickListener(v -> runCommand());
+        command.setOnEditorActionListener((v, id, e) -> {
+            if (id == EditorInfo.IME_ACTION_GO) {
+                runCommand();
+                return true;
+            }
+            return false;
+        });
+        findViewById(R.id.profiles).setOnClickListener(v -> startActivity(new Intent(this, InputProfilesActivity.class)));
+        findViewById(R.id.gesture_pad).setOnClickListener(v -> startActivity(new Intent(this, GesturePadActivity.class)));
+        findViewById(R.id.type_text).setOnClickListener(v -> startActivity(new Intent(this, TypeTextActivity.class)));
+        findViewById(R.id.software).setOnClickListener(v -> startActivity(new Intent(this, SoftwareActivity.class)));
+        findViewById(R.id.accessibility).setOnClickListener(v ->
+                startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        findViewById(R.id.battery).setOnClickListener(v -> requestBatteryExemption());
+        findViewById(R.id.copy_log).setOnClickListener(v -> {
+            getSystemService(ClipboardManager.class).setPrimaryClip(
+                    ClipData.newPlainText("LinDeck log", TextUtils.join("\n", Log.snapshot())));
+            Toast.makeText(this, R.string.log_copied, Toast.LENGTH_SHORT).show();
+        });
+
+        capture.setChecked(Settings.captureEnabled(this));
+        capture.setOnCheckedChangeListener((b, on) -> {
+            Settings.setCaptureEnabled(this, on);
+            KeyForwardService.onCaptureChanged(on);
+            InputController.get(this).engine.releaseAll();
+        });
+
+        SharedPreferences prefs = Settings.prefs(this);
+        RadioGroup type = findViewById(R.id.session_type);
+        type.check(Settings.console(this) ? R.id.session_console : R.id.session_desktop);
+        type.setOnCheckedChangeListener((g, id) -> prefs.edit().putString("session_type",
+                id == R.id.session_console ? "console" : "desktop").apply());
+        RadioGroup desktops = findViewById(R.id.desktop);
+        String[] desktopNames = getResources().getStringArray(R.array.desktop_names);
+        String current = Settings.desktop(this);
+        for (int i = 0; i < Settings.DESKTOPS.length; i++) {
+            android.widget.RadioButton b = new android.widget.RadioButton(this);
+            b.setId(2000 + i);
+            b.setText(desktopNames[i]);
+            desktops.addView(b);
+            if (Settings.DESKTOPS[i].equals(current)) desktops.check(b.getId());
+        }
+        desktops.setOnCheckedChangeListener((g, id) ->
+                prefs.edit().putString("desktop", Settings.DESKTOPS[id - 2000]).apply());
+        RadioGroup sr = findViewById(R.id.screen_reader);
+        String reader = Settings.screenReader(this);
+        sr.check("orca".equals(reader) ? R.id.sr_orca : "none".equals(reader) ? R.id.sr_none : R.id.sr_linda);
+        sr.setOnCheckedChangeListener((g, id) -> prefs.edit().putString("screen_reader",
+                id == R.id.sr_orca ? "orca" : id == R.id.sr_none ? "none" : "linda").apply());
+        bindText(findViewById(R.id.xkb_layout), "xkb_layout", Settings.xkbLayout(this));
+        bindText(findViewById(R.id.geometry), "geometry", Settings.geometry(this));
+
+        if (!prefs.getBoolean(WelcomeActivity.PREF_DONE, false) && savedInstanceState == null) {
+            startActivity(new Intent(this, WelcomeActivity.class));
+        } else if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
+    }
+
+    /** Shows the stored choices, which the welcome guide can change. */
+    private void refreshChoices() {
+        ((RadioGroup) findViewById(R.id.session_type)).check(Settings.console(this) ? R.id.session_console : R.id.session_desktop);
+        for (int i = 0; i < Settings.DESKTOPS.length; i++) {
+            if (Settings.DESKTOPS[i].equals(Settings.desktop(this))) ((RadioGroup) findViewById(R.id.desktop)).check(2000 + i);
+        }
+        String reader = Settings.screenReader(this);
+        ((RadioGroup) findViewById(R.id.screen_reader)).check("orca".equals(reader) ? R.id.sr_orca
+                : "none".equals(reader) ? R.id.sr_none : R.id.sr_linda);
+    }
+
+    private void bindText(TextInputEditText field, String key, String value) {
+        field.setText(value);
+        field.setOnFocusChangeListener((v, has) -> {
+            if (!has) {
+                String text = field.getText() == null ? "" : field.getText().toString().trim();
+                if (!text.isEmpty()) Settings.prefs(this).edit().putString(key, text).apply();
+            }
+        });
+    }
+
+    /** Installed desktops other than the one chosen for sessions. */
+    private void chooseDesktopToRemove() {
+        String[] names = getResources().getStringArray(R.array.desktop_names);
+        java.util.List<Integer> installed = new java.util.ArrayList<>();
+        for (int i = 0; i < Settings.DESKTOPS.length; i++) {
+            if (Settings.DESKTOPS[i].equals(Settings.desktop(this))) continue;
+            if (new java.io.File(paths.rootfs, "usr/bin/" + Settings.DESKTOP_BINARIES[i]).exists()) installed.add(i);
+        }
+        if (installed.isEmpty()) {
+            Toast.makeText(this, R.string.remove_desktop_none, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] items = new String[installed.size()];
+        for (int i = 0; i < items.length; i++) items[i] = names[installed.get(i)];
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.remove_desktop)
+                .setItems(items, (d, which) -> {
+                    int i = installed.get(which);
+                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                            .setMessage(getString(R.string.remove_desktop_confirm, names[i]))
+                            .setPositiveButton(R.string.remove, (d2, w) -> SessionService.send(this,
+                                    new Intent(this, SessionService.class).setAction(SessionService.ACTION_REMOVE_DESKTOP)
+                                            .putExtra(SessionService.EXTRA_DESKTOP, Settings.DESKTOPS[i])))
+                            .setNegativeButton(R.string.cancel, null)
+                            .show();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void runCommand() {
+        String cmd = command.getText() == null ? "" : command.getText().toString().trim();
+        if (cmd.isEmpty()) return;
+        Log.line("# " + cmd);
+        SessionService.send(this, new Intent(this, SessionService.class)
+                .setAction(SessionService.ACTION_COMMAND).putExtra(SessionService.EXTRA_COMMAND, cmd));
+    }
+
+    private void requestBatteryExemption() {
+        PowerManager pm = getSystemService(PowerManager.class);
+        if (pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        } else {
+            startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        log.setText(TextUtils.join("\n", tail()));
+        Log.addListener(this);
+        SessionService.addListener(this);
+        capture.setChecked(Settings.captureEnabled(this));
+        refreshChoices();
+        serviceState.setText(serviceEnabled() ? R.string.service_on : R.string.service_off);
+    }
+
+    @Override
+    protected void onStop() {
+        Log.removeListener(this);
+        SessionService.removeListener(this);
+        super.onStop();
+    }
+
+    private java.util.List<String> tail() {
+        java.util.List<String> all = Log.snapshot();
+        return all.subList(Math.max(0, all.size() - LOG_LINES), all.size());
+    }
+
+    private boolean serviceEnabled() {
+        String enabled = Secure.getString(getContentResolver(), Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return enabled != null && enabled.contains(getPackageName() + "/");
+    }
+
+    @Override
+    public void onState(SessionService.State state, String detail) {
+        runOnUiThread(() -> {
+            boolean idle = state == SessionService.State.IDLE;
+            String text;
+            if (idle) {
+                text = getString(R.string.status_idle) + (paths.desktopInstalled() ? ""
+                        : paths.rootfsInstalled() ? ". Desktop not installed." : ". Debian not installed.");
+            } else {
+                text = detail;
+            }
+            status.setText(text);
+            session.setText(idle ? R.string.start_session
+                    : state == SessionService.State.RUNNING ? R.string.stop_session : R.string.cancel_task);
+            install.setEnabled(idle);
+            restart.setEnabled(state == SessionService.State.RUNNING);
+            setup.setEnabled(idle && paths.rootfsInstalled());
+            buildLinda.setEnabled(idle && paths.desktopInstalled());
+            runCommand.setEnabled(state != SessionService.State.WORKING && paths.rootfsInstalled());
+        });
+    }
+
+    @Override
+    public void onLine(String line) {
+        runOnUiThread(() -> log.setText(TextUtils.join("\n", tail())));
+    }
+}
