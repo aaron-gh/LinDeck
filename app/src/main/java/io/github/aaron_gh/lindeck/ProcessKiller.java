@@ -12,7 +12,8 @@ import java.util.List;
 
 /**
  * Ends the session's processes. Daemons in the distribution leave proot's process tree, so this
- * signals every process with the app's UID except the app process itself.
+ * signals every process with the app's UID except the app process itself and the Terminal screen's
+ * shell with what it started.
  */
 final class ProcessKiller {
     private ProcessKiller() {
@@ -44,6 +45,7 @@ final class ProcessKiller {
         List<Integer> out = new ArrayList<>();
         int me = android.os.Process.myPid();
         int uid = android.os.Process.myUid();
+        java.util.Set<Integer> terminal = Terminal.processTree();
         File[] entries = new File("/proc").listFiles();
         if (entries == null) return out;
         for (File f : entries) {
@@ -53,7 +55,7 @@ final class ProcessKiller {
             } catch (NumberFormatException e) {
                 continue;
             }
-            if (pid == me) continue;
+            if (pid == me || terminal.contains(pid)) continue;
             try {
                 for (String line : Files.readAllLines(new File(f, "status").toPath())) {
                     if (line.startsWith("Uid:")) {

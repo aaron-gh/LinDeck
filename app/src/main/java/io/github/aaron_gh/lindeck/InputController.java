@@ -180,6 +180,7 @@ final class InputController implements KeyEngine.Sink {
 
     static boolean captureActive(Context c) {
         return Settings.captureEnabled(c) && KeyBridge.connected() && !TypeTextActivity.showing
+                && !TerminalActivity.showing
                 && (LinDeckApp.inFront() || Settings.captureInOtherApps(c));
     }
 

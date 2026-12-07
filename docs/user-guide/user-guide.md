@@ -63,7 +63,7 @@ The tabs:
 - **Session**: **Start Session**, **Restart Session**, **Desktop View**, **Type Text**, **Open Gesture Pad** and **Keyboard Capture**.
 - **Settings**: **Session type**, **Desktop**, **Screen reader in session**, **Keyboard layout** and **Screen size**. Changes take effect the next time a session starts.
 - **Input**: the state of LinDeck Keyboard, **Accessibility Settings**, **Keyboard Capture in Other Apps**, **Keyboard and Gesture Profiles** and **Audio Input**.
-- **Linux**: **Distribution**, **Install**, **Run Desktop Setup Again**, **Remove a Distribution**, **Software**, **Remove a Desktop**, **Build LINDA**, **Remove LINDA Build Files** and **Root command**.
+- **Linux**: **Distribution**, **Install**, **Run Desktop Setup Again**, **Remove a Distribution**, **Software**, **Remove a Desktop**, **Build LINDA**, **Remove LINDA Build Files**, **Terminal** and **Root command**.
 - **App**: **User Guide**, **Welcome Guide**, **Battery Optimization Exemption** and **Updates**.
 - **Log**: the output of sessions, installs and commands. See [](#log).
 
@@ -89,7 +89,7 @@ Under **Distribution** in the **Linux** tab, choose:
 - **Fedora 45**: newer packages, installed with dnf.
 - **Arch Linux ARM**: the newest packages, updated continuously, installed with pacman.
 
-Each distribution is installed in its own folder, with its own desktop, LINDA build and home folder. Installing another distribution doesn't change the ones already installed. To switch, stop the session, choose the other distribution, and start a session. **Install**, **Run Desktop Setup Again**, **Build LINDA**, the **Software** screen and **Root command** apply to the chosen distribution.
+Each distribution is installed in its own folder, with its own desktop, LINDA build and home folder. Installing another distribution doesn't change the ones already installed. To switch, stop the session, choose the other distribution, and start a session. **Install**, **Run Desktop Setup Again**, **Build LINDA**, the **Software** screen, **Terminal** and **Root command** apply to the chosen distribution.
 
 Differences between distributions:
 
@@ -416,6 +416,21 @@ The review keys are on the numeric keypad:
 - Plus: read the screen. Period: the cursor position.
 
 The Fenrir key is Insert, the keypad 0 or Meta. Fenrir key+keypad 9 and Fenrir key+keypad 3 move to the bottom and top of the screen. Ctrl stops speech. On a keyboard without a keypad, use the **Speakup (console)** keyboard profile, which puts the review keys on Y, U and I, H, J and K, and B, N and M.
+
+## Terminal {#terminal}
+
+**Terminal**, in the **Linux** tab under **Commands**, opens a root shell (bash) in the chosen distribution, with or without a session. It works with or without a desktop, for example to repair a distribution whose session doesn't start. Keyboard capture is paused while **Terminal** is open.
+
+- The output is a list of lines, as in the **Log** tab, with the same **Start Selection**, **End Selection** and **Copy** actions. The last line is the prompt, the working directory followed by `#`.
+- **Read New Output**: the Android screen reader reads new output as it arrives.
+- **Command**: Enter runs the command. While a command runs, Enter sends the line to it, such as `y` to a question. Up and Down go through earlier commands.
+- **Send Ctrl+C**, or Ctrl+C in **Command**: stops the running command.
+- **Command History**: the last 500 commands, newest first. Choosing one puts it in **Command**.
+- **End Shell** and **Start Shell**. **Copy Output** copies every line.
+
+A command that ends with an error shows its exit status. The shell keeps running when you leave **Terminal** or stop a session, until you choose **End Shell** or enter `exit`.
+
+The shell doesn't run in a terminal: programs that draw the whole screen, such as `nano` and `top`, don't work. Pagers are turned off: commands such as `git log` print their text. To run a command as the session user, use `su user -c 'COMMAND'`.
 
 ## Update LinDeck {#updates}
 

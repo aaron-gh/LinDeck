@@ -74,5 +74,6 @@ adb shell am start -n io.github.aaron_gh.lindeck/.DesktopViewActivity
 adb shell am start -n io.github.aaron_gh.lindeck/.WelcomeActivity
 adb shell am start -n io.github.aaron_gh.lindeck/.UserGuideActivity
 adb shell am start -n io.github.aaron_gh.lindeck/.AudioInputActivity
+adb shell am start -n io.github.aaron_gh.lindeck/.TerminalActivity
 adb shell run-as io.github.aaron_gh.lindeck tail -f files/logs/lindeck.log
 ```

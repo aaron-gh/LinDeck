@@ -26,13 +26,15 @@ import java.util.List;
 /**
  * The Log tab: one focusable item per log line. Each item has the actions Start Selection, End
  * Selection and Copy. End Selection copies the lines from the selection start to that line,
- * both included, in either direction. Copy copies the one line.
+ * both included, in either direction. Copy copies the one line. Also the Terminal screen's output,
+ * whose last line can change.
  */
 final class LogList extends RecyclerView.Adapter<LogList.Holder> {
     private static final long NONE = -1;
 
     private final Context context;
     private final RecyclerView view;
+    private final java.util.function.Supplier<Log.Tail> source;
     private final List<String> lines = new ArrayList<>();
     /** Sequence number (Log.Tail) of lines.get(0). */
     private long first;
@@ -42,7 +44,12 @@ final class LogList extends RecyclerView.Adapter<LogList.Holder> {
     private long focused = NONE;
 
     LogList(RecyclerView view) {
+        this(view, Log::tail);
+    }
+
+    LogList(RecyclerView view, java.util.function.Supplier<Log.Tail> source) {
         this.view = view;
+        this.source = source;
         this.context = view.getContext();
         view.setLayoutManager(new LinearLayoutManager(context));
         view.setItemAnimator(null);
@@ -51,7 +58,7 @@ final class LogList extends RecyclerView.Adapter<LogList.Holder> {
 
     /** Reads the log again and adds new lines; scrolls to the end if it was there. */
     void refresh() {
-        Log.Tail tail = Log.tail();
+        Log.Tail tail = source.get();
         boolean atEnd = !view.canScrollVertically(1);
         long end = first + lines.size();
         long newEnd = tail.first + tail.lines.size();
@@ -66,6 +73,13 @@ final class LogList extends RecyclerView.Adapter<LogList.Holder> {
                 lines.subList(0, removed).clear();
                 first = tail.first;
                 notifyItemRangeRemoved(0, removed);
+            }
+            // The last line can have changed (the Terminal screen's open line).
+            int last = lines.size() - 1;
+            int same = (int) (end - 1 - tail.first);
+            if (last >= 0 && same >= 0 && same < tail.lines.size() && !lines.get(last).equals(tail.lines.get(same))) {
+                lines.set(last, tail.lines.get(same));
+                notifyItemChanged(last);
             }
             int added = (int) (newEnd - end);
             if (added > 0) {

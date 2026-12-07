@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Terminal screen (TerminalActivity, Terminal). -->
+    <string name="root_commands">Commands</string>
+    <string name="terminal">Terminal</string>
+    <string name="terminal_command">Command</string>
+    <string name="terminal_input">Input</string>
+    <string name="terminal_interrupt">Send Ctrl+C</string>
+    <string name="terminal_history">Command History</string>
+    <string name="terminal_history_empty">No commands</string>
+    <string name="terminal_start">Start Shell</string>
+    <string name="terminal_end">End Shell</string>
+    <string name="terminal_copy">Copy Output</string>
+    <string name="terminal_copied">Output copied</string>
+    <string name="terminal_read_output">Read New Output</string>
+    <string name="terminal_state_stopped">Shell not running</string>
+    <string name="terminal_state_starting">Starting shell</string>
+    <string name="terminal_state_ready">Ready: %1$s</string>
+    <string name="terminal_state_running">Running: %1$s</string>
+    <string name="terminal_state_more">Waiting for the rest of the command</string>
+    <!-- Lines in the output. -->
+    <string name="terminal_started">Root shell in %1$s</string>
+    <string name="terminal_exited">Shell exited with status %1$d</string>
+    <string name="terminal_exit_status">Exit status %1$s</string>
+    <string name="terminal_start_failed">Shell failed to start: %1$s</string>
+    <string name="terminal_not_installed">Install %1$s first.</string>
+</resources>

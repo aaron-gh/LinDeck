@@ -64,6 +64,13 @@
             android:windowSoftInputMode="stateVisible" />
 
         <activity
+            android:name=".TerminalActivity"
+            android:exported="false"
+            android:label="@string/terminal"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".GesturePadActivity"
             android:exported="false"
             android:label="@string/open_gesture_pad"
