@@ -59,10 +59,10 @@ To cancel a task that runs without a session, choose **Cancel** in the **Session
 
 The tabs:
 
-- **Session**: **Start Session**, **Restart Session**, **Desktop View**, **Type Text** and **Open Gesture Pad**.
+- **Session**: **Start Session**, **Restart Session**, **Desktop View**, **Type Text**, **Open Gesture Pad** and **Keyboard Capture**.
 - **Settings**: **Session type**, **Desktop**, **Screen reader in session**, **Keyboard layout** and **Screen size**. Changes take effect the next time a session starts.
-- **Input**: the state of LinDeck Keyboard, **Accessibility Settings**, **Keyboard Capture**, **Keyboard Capture in Other Apps**, **Keyboard and Gesture Profiles** and **Audio Input**.
-- **Linux**: **Distribution**, **Install**, **Run Desktop Setup Again**, **Software**, **Remove a Desktop**, **Build LINDA**, **Remove LINDA Build Files** and **Root command**.
+- **Input**: the state of LinDeck Keyboard, **Accessibility Settings**, **Keyboard Capture in Other Apps**, **Keyboard and Gesture Profiles** and **Audio Input**.
+- **Linux**: **Distribution**, **Install**, **Run Desktop Setup Again**, **Remove a Distribution**, **Software**, **Remove a Desktop**, **Build LINDA**, **Remove LINDA Build Files** and **Root command**.
 - **App**: **User Guide**, **Welcome Guide**, **Battery Optimization Exemption** and **Updates**.
 - **Log**: the output of sessions, installs and commands. See [](#log).
 
@@ -98,6 +98,16 @@ Differences between distributions:
 - x86_64 support isn't available on Arch Linux ARM, which has no box64 package.
 - On Fedora and Arch Linux, LinDeck installs Fenrir from its source, at the release Debian has, into `/opt/fenrir`.
 - The Arch Linux ARM download is checked against the signature of the Arch Linux ARM Build System key.
+
+### Remove a distribution {#setup-remove-distribution}
+
+Removing a distribution deletes its folder: the system, the desktop, the apps, LINDA and the home folder with your files. The files can't be recovered.
+
+1. Stop the session.
+2. In the **Linux** tab, choose **Remove a Distribution**. The list shows the distributions that are installed or partly installed.
+3. Choose a distribution, then choose **Remove**.
+
+The main screen shows the progress. To install the distribution again, choose it under **Distribution** and choose **Install**.
 
 ### Turn on LinDeck Keyboard {#setup-keyboard-service}
 
@@ -246,7 +256,7 @@ LINDA keeps working. **Build LINDA** downloads the build files again when you ne
 
 While a session runs and keyboard capture is on, every key of a hardware keyboard goes to Linux, except the phone keys: Back, Home, Call, App Switch, power and volume. While capture is off, keys go to Android.
 
-To switch keyboard capture, press Meta+Escape, or hold Back. LinDeck plays a rising tone and your Android screen reader says "Keyboard: Linux" when capture turns on, and plays a falling tone and says "Keyboard: Android" when it turns off. The **Keyboard Capture** switch in the **Input** tab does the same.
+To switch keyboard capture, press Meta+Escape, or hold Back. LinDeck plays a rising tone and your Android screen reader says "Keyboard: Linux" when capture turns on, and plays a falling tone and says "Keyboard: Android" when it turns off. The **Keyboard Capture** switch in the **Session** tab does the same.
 
 Keyboard capture also applies while another app is in front. To limit it to LinDeck, turn off **Keyboard Capture in Other Apps** in the **Input** tab. Keys then go to Linux only while LinDeck is in front.
 

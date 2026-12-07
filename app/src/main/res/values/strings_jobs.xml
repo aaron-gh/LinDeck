@@ -18,6 +18,10 @@
     <string name="job_clean_linda_done">LINDA\'s build files are removed.</string>
     <string name="job_remove_desktop">Removing %1$s</string>
     <string name="job_remove_desktop_done">%1$s is removed.</string>
+    <string name="job_remove_distribution">Removing %1$s</string>
+    <string name="job_remove_distribution_done">%1$s is removed.</string>
+    <string name="job_step_count_files">Counting the files</string>
+    <string name="job_step_delete_files">Deleting the files</string>
     <string name="job_command">Running Root Command</string>
     <string name="job_command_done">The root command finished. The Log tab shows its output.</string>
     <string name="job_start_session">Starting Session</string>

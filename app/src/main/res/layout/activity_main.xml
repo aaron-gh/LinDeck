@@ -78,6 +78,19 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/open_gesture_pad" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/capture"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="@string/keyboard_capture" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/capture_hint" />
             </LinearLayout>
         </ScrollView>
 
@@ -216,19 +229,6 @@
                     android:text="@string/accessibility_settings" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/capture"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:minHeight="48dp"
-                    android:text="@string/keyboard_capture" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/capture_hint" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/capture_other_apps"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -296,6 +296,12 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/run_setup" />
+
+                <Button
+                    android:id="@+id/remove_distribution"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/remove_distribution" />
 
                 <Button
                     android:id="@+id/software"

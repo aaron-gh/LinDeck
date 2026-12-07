@@ -43,6 +43,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
     private Button runCommand;
     private Button cleanLinda;
     private Button removeDesktop;
+    private Button removeDistribution;
     private Button checkUpdates;
     private MaterialSwitch capture;
     private MaterialSwitch captureOtherApps;
@@ -94,6 +95,8 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         updateDev.setChecked(Updater.devBuilds(this));
         updateDev.setOnCheckedChangeListener((b, on) ->
                 Settings.prefs(this).edit().putBoolean(Updater.PREF_DEV_BUILDS, on).apply());
+        removeDistribution = findViewById(R.id.remove_distribution);
+        removeDistribution.setOnClickListener(v -> chooseDistributionToRemove());
         removeDesktop = findViewById(R.id.remove_desktop);
         removeDesktop.setOnClickListener(v -> chooseDesktopToRemove());
         cleanLinda = findViewById(R.id.clean_linda);
@@ -240,6 +243,34 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         });
     }
 
+    /** Distributions with a folder in app storage, installed or partly installed. */
+    private void chooseDistributionToRemove() {
+        java.util.List<Distribution> present = new java.util.ArrayList<>();
+        for (Distribution d : Distribution.values()) {
+            if (new java.io.File(getFilesDir(), d.dir).exists()) present.add(d);
+        }
+        if (present.isEmpty()) {
+            Toast.makeText(this, R.string.remove_distribution_none, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] items = new String[present.size()];
+        for (int i = 0; i < items.length; i++) items[i] = present.get(i).label;
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.remove_distribution)
+                .setItems(items, (d, which) -> {
+                    Distribution chosen = present.get(which);
+                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                            .setMessage(getString(R.string.remove_distribution_confirm, chosen.label))
+                            .setPositiveButton(R.string.remove, (d2, w) -> SessionService.request(this,
+                                    new Intent(this, SessionService.class).setAction(SessionService.ACTION_REMOVE_DISTRIBUTION)
+                                            .putExtra(SessionService.EXTRA_DISTRIBUTION, chosen.id)))
+                            .setNegativeButton(R.string.cancel, null)
+                            .show();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
     /** Installed desktops other than the one chosen for sessions. */
     private void chooseDesktopToRemove() {
         String[] names = getResources().getStringArray(R.array.desktop_names);
@@ -354,6 +385,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         Jobs.button(setup, "setup", getString(R.string.run_setup), idle && rootfs);
         Jobs.button(buildLinda, "build-linda", getString(R.string.build_linda), idle && paths.desktopInstalled());
         Jobs.button(cleanLinda, "clean-linda", getString(R.string.clean_linda_build), rootfs);
+        Jobs.button(removeDistribution, "remove-distribution", getString(R.string.remove_distribution), idle);
         Jobs.button(removeDesktop, "remove-desktop", getString(R.string.remove_desktop), rootfs);
         Jobs.button(runCommand, "command", getString(R.string.run_command), !(state == SessionService.State.WORKING) && rootfs);
         Jobs.button(checkUpdates, "update-check", getString(R.string.check_for_updates), true);

@@ -49,6 +49,9 @@
         <item>KDE Plasma (X11 session, large)</item>
     </string-array>
     <string name="status_installing_desktop">Installing desktop %1$s</string>
+    <string name="remove_distribution">Remove a Distribution</string>
+    <string name="remove_distribution_none">No distribution is installed.</string>
+    <string name="remove_distribution_confirm">Remove %1$s, with its desktop, apps, LINDA and home folder? The files can\'t be recovered.</string>
     <string name="remove_desktop">Remove a Desktop</string>
     <string name="remove_desktop_none">No other desktop is installed.</string>
     <string name="remove_desktop_confirm">Remove %1$s and the packages installed only for it?</string>

@@ -371,17 +371,39 @@ final class RootfsInstaller {
         }
     }
 
+    /** The number of files and folders in a tree, without following symlinks. */
+    static long countTree(File f) {
+        long n = 1;
+        if (!Files.isSymbolicLink(f.toPath()) && f.isDirectory()) {
+            f.setReadable(true, true);
+            f.setExecutable(true, true);
+            File[] kids = f.listFiles();
+            if (kids != null) for (File k : kids) n += countTree(k);
+        }
+        return n;
+    }
+
     /** Deletes a tree without following symlinks. */
     static void deleteTree(File f) {
+        deleteTree(f, () -> {
+        });
+    }
+
+    /** As {@link #deleteTree(File)}; perFile runs before each file or folder is deleted. */
+    static void deleteTree(File f, Runnable perFile) {
         if (Files.isSymbolicLink(f.toPath())) {
+            perFile.run();
             f.delete();
             return;
         }
         if (f.isDirectory()) {
+            f.setReadable(true, true);
+            f.setExecutable(true, true);
             f.setWritable(true);
             File[] kids = f.listFiles();
-            if (kids != null) for (File k : kids) deleteTree(k);
+            if (kids != null) for (File k : kids) deleteTree(k, perFile);
         }
+        perFile.run();
         f.delete();
     }
 

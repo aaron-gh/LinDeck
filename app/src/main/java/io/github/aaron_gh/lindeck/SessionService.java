@@ -35,6 +35,9 @@ public class SessionService extends Service {
     static final String ACTION_REMOVE_DESKTOP = "remove_desktop";
     static final String EXTRA_DESKTOP = "desktop";
     static final String ACTION_CLEAN_LINDA_BUILD = "clean_linda_build";
+    /** Deletes the folder of EXTRA_DISTRIBUTION (Distribution.id); only while no session runs. */
+    static final String ACTION_REMOVE_DISTRIBUTION = "remove_distribution";
+    static final String EXTRA_DISTRIBUTION = "distribution";
     static final String ACTION_COMMAND = "command";
     static final String EXTRA_COMMAND = "command";
     /** Debug: press and release one evdev key code through the key bridge. */
@@ -161,6 +164,11 @@ public class SessionService extends Service {
                 return Jobs.add("remove-desktop", c.getString(R.string.job_remove_desktop, name),
                         c.getString(R.string.job_remove_desktop_done, name));
             }
+            case ACTION_REMOVE_DISTRIBUTION: {
+                String name = Distribution.of(intent.getStringExtra(EXTRA_DISTRIBUTION)).label;
+                return Jobs.add("remove-distribution", c.getString(R.string.job_remove_distribution, name),
+                        c.getString(R.string.job_remove_distribution_done, name));
+            }
             case ACTION_COMMAND:
                 return Jobs.add("command", c.getString(R.string.job_command), c.getString(R.string.job_command_done));
             case ACTION_START:
@@ -257,6 +265,12 @@ public class SessionService extends Service {
             case ACTION_REMOVE_DESKTOP: {
                 String desktop = intent.getStringExtra(EXTRA_DESKTOP);
                 if (desktop != null) taskBeside(j, () -> runRoot("/bin/bash", "/run/lindeck/distro/desktops.sh", "remove", desktop));
+                else Jobs.finish(j, false, null);
+                break;
+            }
+            case ACTION_REMOVE_DISTRIBUTION: {
+                String id = intent.getStringExtra(EXTRA_DISTRIBUTION);
+                if (id != null) task(j, () -> removeDistribution(Distribution.of(id)));
                 else Jobs.finish(j, false, null);
                 break;
             }
@@ -503,6 +517,33 @@ public class SessionService extends Service {
             Log.line(paths.distribution.label + " is already extracted");
         }
         return setup();
+    }
+
+    /** Deletes a distribution's folder: step 1 counts its files, step 2 deletes them. */
+    private int removeDistribution(Distribution d) {
+        Jobs.Job job = Jobs.current();
+        File dir = new File(getFilesDir(), d.dir);
+        if (!dir.exists()) return 0;
+        // A partly removed distribution counts as not installed; Install removes the rest.
+        new File(dir, ".lindeck-installed").delete();
+        if (job != null) Jobs.step(job, 1, 2, getString(R.string.job_step_count_files));
+        long total = RootfsInstaller.countTree(dir);
+        if (job != null) Jobs.step(job, 2, 2, getString(R.string.job_step_delete_files));
+        long[] done = {0};
+        try {
+            RootfsInstaller.deleteTree(dir, () -> {
+                if (job != null && job.canceled) throw new java.util.concurrent.CancellationException();
+                if (++done[0] % 200 == 0 && total > 0) Jobs.within(job, (double) done[0] / total);
+            });
+        } catch (java.util.concurrent.CancellationException e) {
+            return 1;
+        }
+        if (dir.exists()) {
+            Log.line("Some files of " + d.label + " could not be deleted: " + dir);
+            return 1;
+        }
+        Log.line(d.label + " removed");
+        return 0;
     }
 
     private int setup() throws Exception {
