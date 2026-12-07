@@ -17,6 +17,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.math.BigInteger;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -30,24 +31,46 @@ import java.util.Locale;
 import java.util.zip.GZIPInputStream;
 
 /**
- * Downloads Debian's official arm64 container image (Docker Hub library/debian) and extracts its
- * layers into the rootfs directory. Each layer is verified against its sha256 digest from the
- * manifest while it is extracted; a mismatch deletes the rootfs.
+ * Installs the chosen distribution into its rootfs directory. Debian, Ubuntu and Fedora: the official
+ * arm64 container image from Docker Hub, each layer verified against its sha256 digest from the
+ * manifest while it is extracted. Arch Linux ARM: its root file system archive, verified against the
+ * OpenPGP signature of the Arch Linux ARM Build System key while it is extracted. A mismatch deletes
+ * the rootfs.
  */
 final class RootfsInstaller {
-    static final String IMAGE = "library/debian";
-    static final String TAG = "trixie";
     private static final String REGISTRY = "https://registry-1.docker.io/v2/";
     private static final String INDEX_TYPES = "application/vnd.oci.image.index.v1+json, "
             + "application/vnd.docker.distribution.manifest.list.v2+json";
     private static final String MANIFEST_TYPES = "application/vnd.oci.image.manifest.v1+json, "
             + "application/vnd.docker.distribution.manifest.v2+json";
 
+    /** Arch Linux ARM mirrors that serve HTTPS; os.archlinuxarm.org redirects to plain HTTP. */
+    private static final String[] ARCH_MIRRORS = {"https://fl.us.mirror.archlinuxarm.org",
+            "https://de3.mirror.archlinuxarm.org", "https://ca.us.mirror.archlinuxarm.org"};
+    private static final String ARCH_ARCHIVE = "/os/ArchLinuxARM-aarch64-latest.tar.gz";
+    /** Arch Linux ARM Build System &lt;builder@archlinuxarm.org&gt;, from the archlinuxarm-keyring package. */
+    private static final String ARCH_KEY_FINGERPRINT = "68B3537F39A313B3E574D06777193F152BDBE6A6";
+    private static final BigInteger ARCH_KEY_MODULUS = new BigInteger(
+            "cd0765c2849429950c1b01c97cc2486c3d93a8cc68715183be055105e6f2a3c5c373791e7b7238f5bde4b0e1a32612fd"
+            + "373240478bd2b2ca4db02949051ee4f1e030396719d3b7ed927047b31057261282ec45889d790df9b5859a163a636432"
+            + "db4786e9d04ba60a2f33bf1c10857975cb899166d0425fccf8a2d7605e4f1d05448926c1e026c991a1bccdac10c612be"
+            + "799cd6d3f3c07155c1b7f627446ff54e3aa4b6e2ba20349be4414751c26bbc0466d2588fc868b07459cddc30431809fe"
+            + "538c4c12f47b12bd43a675613a45689ba67690a7dfc20b63c78cfd509d76f2ddbd6d0389cd9b72243fc1eac29788ad22"
+            + "f785748628c9f7afc0ff4a297591f5355399e5974ca4d6116801f54ae00584bdc5c7ab2dc1c0361ad62ca28aa1b198d4"
+            + "7288aebc11995cdb4b868c6fc6b0d271fbfb40a964ce5bcb0926ba7e6064ffd3bb87da244f8af8d601eb608a1eb19666"
+            + "db92c90a9b885023eb28cd614e6d0ccf7bd47594d2df9dc197c71396924bc695b7595576273d229fe9d17e1fe9592e34"
+            + "af851ce74e5cfe8ccfcebbff5b9b37f492f26de9f388e1a47c65eb1e5c425fc6903405d6f16ab8cf52b3e3f5754bbbbe"
+            + "5b1573337912045b7ccb77d3a21c09f17cb966fd60f0734cd88c923253457f295858c7b2aa98d943e73a60e20221fa7e"
+            + "773a94993ec2c25b1c1aff9cbcc3c1cb384a59441fcdea8726cc84928aa59497", 16);
+    private static final BigInteger ARCH_KEY_EXPONENT = BigInteger.valueOf(65537);
+
     private final Paths paths;
+    private final Distribution distribution;
     private String token;
 
     RootfsInstaller(Paths paths) {
         this.paths = paths;
+        this.distribution = paths.distribution;
     }
 
     void install() throws IOException {
@@ -55,10 +78,26 @@ final class RootfsInstaller {
             Log.line("Removing incomplete rootfs");
             deleteTree(paths.rootfs);
         }
+        String source;
+        if (distribution.image == null) {
+            installArchive();
+            source = ARCH_ARCHIVE.substring(ARCH_ARCHIVE.lastIndexOf('/') + 1);
+        } else {
+            installImage();
+            source = distribution.image + ":" + distribution.tag;
+        }
+        configure();
+        Files.write(new File(paths.rootfs, ".lindeck-installed").toPath(), (source + "\n").getBytes(StandardCharsets.UTF_8));
+        Log.line(distribution.label + " extracted");
+    }
+
+    private void installImage() throws IOException {
+        String image = distribution.image;
+        String tag = distribution.tag;
         try {
             token = new JSONObject(getText("https://auth.docker.io/token?service=registry.docker.io&scope=repository:"
-                    + IMAGE + ":pull", null)).getString("token");
-            JSONObject index = new JSONObject(getText(REGISTRY + IMAGE + "/manifests/" + TAG, INDEX_TYPES));
+                    + image + ":pull", null)).getString("token");
+            JSONObject index = new JSONObject(getText(REGISTRY + image + "/manifests/" + tag, INDEX_TYPES));
             String manifestDigest = null;
             JSONArray manifests = index.getJSONArray("manifests");
             for (int i = 0; i < manifests.length(); i++) {
@@ -69,8 +108,8 @@ final class RootfsInstaller {
                     break;
                 }
             }
-            if (manifestDigest == null) throw new IOException("No linux/arm64 image for debian:" + TAG);
-            JSONObject manifest = new JSONObject(getText(REGISTRY + IMAGE + "/manifests/" + manifestDigest, MANIFEST_TYPES));
+            if (manifestDigest == null) throw new IOException("No linux/arm64 image for " + image + ":" + tag);
+            JSONObject manifest = new JSONObject(getText(REGISTRY + image + "/manifests/" + manifestDigest, MANIFEST_TYPES));
             JSONArray layers = manifest.getJSONArray("layers");
             paths.rootfs.mkdirs();
             for (int i = 0; i < layers.length(); i++) {
@@ -83,9 +122,41 @@ final class RootfsInstaller {
         } catch (JSONException e) {
             throw new IOException("Unexpected registry response: " + e.getMessage(), e);
         }
-        configure();
-        Files.write(new File(paths.rootfs, ".lindeck-installed").toPath(), (IMAGE + ":" + TAG + "\n").getBytes(StandardCharsets.UTF_8));
-        Log.line("Debian " + TAG + " extracted");
+    }
+
+    /** Downloads Arch Linux ARM's archive from the first mirror that answers, checking its signature. */
+    private void installArchive() throws IOException {
+        IOException last = null;
+        for (String mirror : ARCH_MIRRORS) {
+            try {
+                PgpSignature signature = new PgpSignature(getBytes(mirror + ARCH_ARCHIVE + ".sig"),
+                        ARCH_KEY_FINGERPRINT, ARCH_KEY_MODULUS, ARCH_KEY_EXPONENT);
+                HttpURLConnection c = open(mirror + ARCH_ARCHIVE, null);
+                long size = c.getContentLengthLong();
+                Log.line(String.format(Locale.ROOT, "Downloading Arch Linux ARM from %s, %d MB", mirror, size / 1_000_000));
+                paths.rootfs.mkdirs();
+                try (InputStream raw = new BufferedInputStream(c.getInputStream(), 1 << 16)) {
+                    SignedInputStream signed = new SignedInputStream(raw, signature);
+                    extractTar(new TarArchiveInputStream(new GZIPInputStream(new ProgressInputStream(signed, size), 1 << 16)));
+                    byte[] skip = new byte[1 << 16];
+                    while (signed.read(skip) >= 0) {
+                        // Read any remaining bytes so the signature covers the whole archive.
+                    }
+                } finally {
+                    c.disconnect();
+                }
+                if (!signature.verify()) {
+                    deleteTree(paths.rootfs);
+                    throw new IOException("Arch Linux ARM archive: signature mismatch");
+                }
+                return;
+            } catch (IOException e) {
+                Log.line("Arch Linux ARM from " + mirror + " failed: " + e.getMessage());
+                deleteTree(paths.rootfs);
+                last = e;
+            }
+        }
+        throw last;
     }
 
     private void extractLayer(String digest, long size) throws IOException {
@@ -96,7 +167,7 @@ final class RootfsInstaller {
         } catch (NoSuchAlgorithmException e) {
             throw new IOException(e);
         }
-        HttpURLConnection c = open(REGISTRY + IMAGE + "/blobs/" + digest, null);
+        HttpURLConnection c = open(REGISTRY + distribution.image + "/blobs/" + digest, null);
         try (InputStream raw = new BufferedInputStream(c.getInputStream(), 1 << 16)) {
             DigestInputStream counted = new DigestInputStream(raw, sha);
             ProgressInputStream progress = new ProgressInputStream(counted, size);
@@ -165,6 +236,8 @@ final class RootfsInstaller {
                     while ((n = tar.read(buf)) > 0) os.write(buf, 0, n);
                 }
                 chmod(out, mode | 0600);
+                // pacman asks for a newer package database than its own file's time.
+                out.setLastModified(e.getModTime().getTime());
             }
             // Character/block devices and FIFOs: /dev comes from the host.
         }
@@ -199,13 +272,21 @@ final class RootfsInstaller {
     }
 
     private String getText(String url, String accept) throws IOException {
+        return new String(get(url, accept), StandardCharsets.UTF_8);
+    }
+
+    private byte[] getBytes(String url) throws IOException {
+        return get(url, null);
+    }
+
+    private byte[] get(String url, String accept) throws IOException {
         HttpURLConnection c = open(url, accept);
         try (InputStream in = c.getInputStream()) {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] b = new byte[8192];
             int n;
             while ((n = in.read(b)) > 0) bos.write(b, 0, n);
-            return bos.toString(StandardCharsets.UTF_8.name());
+            return bos.toByteArray();
         } finally {
             c.disconnect();
         }
@@ -297,6 +378,37 @@ final class RootfsInstaller {
         StringBuilder sb = new StringBuilder();
         for (byte x : b) sb.append(String.format(Locale.ROOT, "%02x", x));
         return sb.toString();
+    }
+
+    /** Passes what is read to an OpenPGP signature check. */
+    private static final class SignedInputStream extends java.io.FilterInputStream {
+        private final PgpSignature signature;
+
+        SignedInputStream(InputStream in, PgpSignature signature) {
+            super(in);
+            this.signature = signature;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = super.read();
+            if (b >= 0) signature.update(new byte[]{(byte) b}, 0, 1);
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int n = super.read(b, off, len);
+            if (n > 0) signature.update(b, off, n);
+            return n;
+        }
+
+        @Override
+        public long skip(long n) throws IOException {
+            byte[] buf = new byte[(int) Math.min(n, 1 << 16)];
+            int r = read(buf, 0, buf.length);
+            return Math.max(r, 0);
+        }
     }
 
     /** Logs every 10% of the expected size. */

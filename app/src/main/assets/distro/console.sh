@@ -2,9 +2,11 @@
 # Console mode: Fenrir reading a shell, with no X server or desktop. Runs as user inside proot.
 export USER=user LOGNAME=user HOME=/home/user SHELL=/bin/bash
 export XDG_RUNTIME_DIR=/tmp/runtime-user
-# Locale set with update-locale or dpkg-reconfigure locales; LinDeck starts proot with LANG=C.UTF-8.
+# Locale set with update-locale or dpkg-reconfigure locales (/etc/default/locale), or in
+# /etc/locale.conf (Fedora, Arch Linux); LinDeck starts proot with LANG=C.UTF-8.
 unset LANG
 set -a
+[ -r /etc/locale.conf ] && . /etc/locale.conf
 [ -r /etc/default/locale ] && . /etc/default/locale
 set +a
 export LANG=${LANG:-en_US.UTF-8}

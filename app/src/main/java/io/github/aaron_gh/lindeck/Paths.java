@@ -7,6 +7,8 @@ import java.io.File;
 /** File locations in LinDeck's private storage. */
 final class Paths {
     final File files;
+    /** The chosen distribution, when this object was made. */
+    final Distribution distribution;
     final File rootfs;
     /** Bound to /run/lindeck in the distribution: sockets and the scripts from the assets. */
     final File run;
@@ -27,7 +29,8 @@ final class Paths {
 
     Paths(Context context) {
         files = context.getFilesDir();
-        rootfs = new File(files, "rootfs");
+        distribution = Settings.distribution(context);
+        rootfs = new File(files, distribution.dir);
         run = new File(files, "run");
         distroScripts = new File(run, "distro");
         prootTmp = new File(files, "proot-tmp");

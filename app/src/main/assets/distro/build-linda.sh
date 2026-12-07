@@ -1,21 +1,55 @@
 #!/bin/bash
 # Builds LINDA (NVDA for Linux) from source for aarch64 into /opt/linda. Runs as root inside proot.
-# LINDA upstream supports x86_64 through Nix only; this build uses Debian's packages instead.
+# LINDA upstream supports x86_64 through Nix only; this build uses the distribution's packages instead.
+# LINDA runs on Python 3.13 only (NVDA pins it), with wxPython and PyGObject. Debian 13 has all three
+# as packages. Ubuntu, Fedora and Arch Linux have a later Python: there LINDA gets Python 3.13
+# (Fedora's python3.13 package, otherwise python-build-standalone through uv), PyGObject is built for
+# it, and wxPython comes from LinDeck's wheel (tools/wxpython-wheel), since PyPI has no wxPython for
+# aarch64 Linux.
 set -euo pipefail
-export DEBIAN_FRONTEND=noninteractive
+. /run/lindeck/distro/distro.sh
 step() { echo "== $*"; }
 SRC=/opt/linda-src
 VENV=/opt/linda-venv
 REPO=${LINDA_REPO:-https://github.com/getlinda/linda}
+WXPYTHON_VERSION=4.2.5
+WXPYTHON_WHEEL=wxpython-$WXPYTHON_VERSION-cp313-cp313-linux_aarch64.whl
+WXPYTHON_WHEEL_URL=https://github.com/aaron-gh/LinDeck/releases/download/wxpython-$WXPYTHON_VERSION-1/$WXPYTHON_WHEEL
+WXPYTHON_WHEEL_SHA256=0e15eceb1086421536086598b1003357b432eb004a2625af64141b25c95ebc25
+# A wheel built with tools/wxpython-wheel/build.sh, instead of the download: LINDECK_WXPYTHON_WHEEL=PATH.
 
 step "Install build dependencies"
-apt-get install -y build-essential git meson ninja-build pkg-config gettext \
-	libpipewire-0.3-dev libgtk-3-dev librsvg2-dev libicu-dev liblouis-dev liblouis-data \
-	libespeak-ng-dev libgirepository-2.0-dev libcairo2-dev libdbus-1-dev libffi-dev \
-	libxkbcommon-dev unicode-cldr-core libclang-dev
+case "$DISTRO" in
+debian | ubuntu)
+	pkg_install build-essential git meson ninja-build pkg-config gettext \
+		libpipewire-0.3-dev libgtk-3-dev librsvg2-dev libicu-dev liblouis-dev liblouis-data \
+		libespeak-ng-dev libgirepository-2.0-dev libcairo2-dev libdbus-1-dev libffi-dev \
+		libxkbcommon-dev unicode-cldr-core libclang-dev
+	# The libraries LinDeck's wxPython wheel links against.
+	[ "$DISTRO" = ubuntu ] && pkg_install python3-venv python3-louis libwebkit2gtk-4.1-0 libgstreamer1.0-0 \
+		libgstreamer-plugins-base1.0-0 libnotify4 libsecret-1-0 libcurl4t64 libsm6 libxtst6 libegl1 libgl1
+	;;
+fedora)
+	pkg_install gcc gcc-c++ make git-core meson ninja-build pkgconf-pkg-config gettext \
+		pipewire-devel gtk3-devel librsvg2-devel libicu-devel liblouis-devel liblouis \
+		espeak-ng-devel gobject-introspection-devel cairo-devel cairo-gobject-devel dbus-devel \
+		libffi-devel libxkbcommon-devel at-spi2-core-devel cldr-emoji-annotation clang-devel \
+		python3.13 python3.13-devel python3-louis \
+		webkit2gtk4.1 gstreamer1 gstreamer1-plugins-base libnotify libsecret libcurl libSM libXtst \
+		libglvnd-egl libglvnd-glx
+	;;
+arch)
+	pkg_install base-devel git meson ninja pkgconf gettext \
+		libpipewire gtk3 librsvg icu liblouis espeak-ng gobject-introspection cairo dbus libffi \
+		libxkbcommon at-spi2-core unicode-cldr clang \
+		webkit2gtk-4.1 gstreamer gst-plugins-base-libs libnotify libsecret curl libsm libxtst libglvnd
+	;;
+esac
+# Python modules with C code build with the system compiler, whatever compiler Python was built with.
+export CC=gcc CXX=g++
 
 step "Install Rust"
-# LINDA's crates need a newer rustc than Debian ships.
+# LINDA's crates need a newer rustc than the distributions ship.
 export RUSTUP_HOME=/opt/rust/rustup CARGO_HOME=/opt/rust/cargo
 if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
 	curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup-init.sh
@@ -35,26 +69,79 @@ else
 fi
 
 step "Create Python environment"
-# wxPython comes from Debian (python3-wxgtk4.0); PyPI has no aarch64 Linux wheel.
-python3 -m venv --system-site-packages "$VENV"
+case "$DISTRO" in
+debian)
+	# wxPython and PyGObject come from Debian (python3-wxgtk4.0, python3-gi).
+	PYTHON=python3
+	SYSTEM_SITE=--system-site-packages
+	;;
+fedora)
+	PYTHON=python3.13
+	SYSTEM_SITE=
+	;;
+*)
+	# python-build-standalone's Python 3.13, which uv checks against its own hashes.
+	python3 -m venv /opt/uv-tool
+	/opt/uv-tool/bin/pip install --upgrade uv
+	/opt/uv-tool/bin/uv python install 3.13 --install-dir /opt/python
+	PYTHON=$(ls -d /opt/python/cpython-3.13*/bin/python3.13 | head -1)
+	SYSTEM_SITE=
+	;;
+esac
+"$PYTHON" --version
+# An environment of another Python version can't be reused.
+if [ -x "$VENV/bin/python3" ] && ! "$VENV/bin/python3" -c 'import sys; sys.exit(sys.version_info[:2] != (3, 13))'; then
+	rm -rf "$VENV"
+fi
+"$PYTHON" -m venv $SYSTEM_SITE "$VENV"
 "$VENV/bin/pip" install --upgrade pip
-python3 - "$SRC/pyproject.toml" >/tmp/linda-requirements.txt <<'PY'
+if [ "$DISTRO" != debian ]; then
+	"$VENV/bin/pip" install PyGObject pycairo
+	if ! "$VENV/bin/python3" -c "import wx, sys; sys.exit(wx.__version__ != '$WXPYTHON_VERSION')" 2>/dev/null; then
+		step "Install wxPython $WXPYTHON_VERSION"
+		if [ -n "${LINDECK_WXPYTHON_WHEEL:-}" ]; then
+			"$VENV/bin/pip" install "$LINDECK_WXPYTHON_WHEEL"
+		else
+			curl -fL --retry 3 -o "/tmp/$WXPYTHON_WHEEL" "$WXPYTHON_WHEEL_URL"
+			echo "$WXPYTHON_WHEEL_SHA256  /tmp/$WXPYTHON_WHEEL" | sha256sum -c -
+			"$VENV/bin/pip" install "/tmp/$WXPYTHON_WHEEL"
+			rm -f "/tmp/$WXPYTHON_WHEEL"
+		fi
+	fi
+fi
+"$VENV/bin/python3" - "$SRC/pyproject.toml" >/tmp/linda-requirements.txt <<'PY'
 import sys, tomllib
 deps = tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"]
 print("\n".join(d for d in deps if not d.lower().startswith("wxpython")))
 PY
 "$VENV/bin/pip" install -r /tmp/linda-requirements.txt xkbcommon python-xlib
 SITE=$("$VENV/bin/python3" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+if [ "$DISTRO" != debian ]; then
+	# liblouis's Python module (ctypes, no compiled code) from the distribution's Python, so it
+	# matches the installed liblouis.
+	LOUIS=$(python3 -c 'import louis, os; print(os.path.dirname(louis.__file__))')
+	rm -rf "$SITE/louis"
+	cp -r "$LOUIS" "$SITE/louis"
+fi
 install -m 644 /run/lindeck/distro/lindeck_glib_compat.py "$SITE/"
 echo "import lindeck_glib_compat" >"$SITE/lindeck_glib_compat.pth"
 
 step "Build"
+# eSpeak NG: Debian and Ubuntu use a multiarch folder, Fedora lib64, Arch Linux lib.
+ESPEAK_LIB= ESPEAK_DATA=
+for d in /usr/lib/aarch64-linux-gnu /usr/lib64 /usr/lib; do
+	[ -e "$d/libespeak-ng.so.1" ] && { ESPEAK_LIB=$d/libespeak-ng.so.1; break; }
+done
+for d in /usr/lib/aarch64-linux-gnu/espeak-ng-data /usr/share/espeak-ng-data /usr/lib/espeak-ng-data; do
+	[ -d "$d" ] && { ESPEAK_DATA=$d; break; }
+done
+[ -n "$ESPEAK_LIB" ] && [ -n "$ESPEAK_DATA" ] || { echo "eSpeak NG not found"; exit 1; }
 cd "$SRC"
 rm -rf build-lindeck
 PATH="$VENV/bin:$PATH" meson setup build-lindeck --prefix=/opt/linda \
 	-Ddoc_languages=en \
-	-Despeak_library=/usr/lib/aarch64-linux-gnu/libespeak-ng.so.1 \
-	-Despeak_data=/usr/lib/aarch64-linux-gnu/espeak-ng-data \
+	-Despeak_library="$ESPEAK_LIB" \
+	-Despeak_data="$ESPEAK_DATA" \
 	-Dlouis_tables=/usr/share/liblouis/tables
 PATH="$VENV/bin:$PATH" meson compile -C build-lindeck
 PATH="$VENV/bin:$PATH" meson install -C build-lindeck

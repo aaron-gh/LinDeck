@@ -80,8 +80,18 @@ final class Settings {
     static final String[] DESKTOP_BINARIES = {"mate-session", "startxfce4", "startlxqt", "i3", "gnome-session",
             "startplasma-x11"};
 
+    static Distribution distribution(Context c) {
+        return Distribution.of(prefs(c).getString("distribution", Distribution.DEBIAN.id));
+    }
+
+    static void setDistribution(Context c, Distribution d) {
+        prefs(c).edit().putString("distribution", d.id).apply();
+    }
+
+    /** The chosen desktop; MATE when the chosen distribution doesn't have it. */
     static String desktop(Context c) {
-        return prefs(c).getString("desktop", "mate");
+        String desktop = prefs(c).getString("desktop", "mate");
+        return distribution(c).hasDesktop(desktop) ? desktop : "mate";
     }
 
     static String screenReader(Context c) {

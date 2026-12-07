@@ -148,9 +148,55 @@ final class Proot {
 
     /** Runs a command to completion, sending each output line to the log. Returns the exit status. */
     int run(boolean asRoot, Map<String, String> env, String... argv) throws IOException, InterruptedException {
-        Process p = command(asRoot, env, argv).start();
+        return run(asRoot, false, env, argv);
+    }
+
+    /**
+     * As {@link #run(boolean, Map, String...)}; [fastCpus]: on the fast CPUs only. For one-at-a-time
+     * work such as package installs, where the program and proot's tracer take turns.
+     */
+    int run(boolean asRoot, boolean fastCpus, Map<String, String> env, String... argv)
+            throws IOException, InterruptedException {
+        ProcessBuilder pb = command(asRoot, env, argv);
+        String mask = fastCpus ? fastCpuMask() : null;
+        if (mask != null) {
+            pb.command().add(0, mask);
+            pb.command().add(0, "/system/bin/taskset");
+        }
+        Process p = pb.start();
         pump(p, "");
         return p.waitFor();
+    }
+
+    /**
+     * The CPUs with at least 70% of the highest capacity, as a taskset mask in hex, when that is not
+     * every CPU, as fast-cpus.sh finds them; null otherwise.
+     */
+    static String fastCpuMask() {
+        File[] cpus = new File("/sys/devices/system/cpu").listFiles((d, n) -> n.matches("cpu[0-9]+"));
+        if (cpus == null || cpus.length == 0 || cpus.length > 63) return null;
+        long[] capacity = new long[cpus.length];
+        int[] index = new int[cpus.length];
+        long max = 0;
+        try {
+            for (int i = 0; i < cpus.length; i++) {
+                index[i] = Integer.parseInt(cpus[i].getName().substring(3));
+                capacity[i] = Long.parseLong(new String(java.nio.file.Files.readAllBytes(
+                        new File(cpus[i], "cpu_capacity").toPath()), StandardCharsets.US_ASCII).trim());
+                max = Math.max(max, capacity[i]);
+            }
+        } catch (IOException | NumberFormatException e) {
+            return null;
+        }
+        long mask = 0;
+        int fast = 0;
+        for (int i = 0; i < cpus.length; i++) {
+            if (capacity[i] * 10 >= max * 7) {
+                mask |= 1L << index[i];
+                fast++;
+            }
+        }
+        return fast == cpus.length ? null : Long.toHexString(mask);
     }
 
     /** Copies a process's output to the log on the calling thread until it closes. */

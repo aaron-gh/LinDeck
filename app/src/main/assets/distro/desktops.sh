@@ -2,16 +2,30 @@
 # The desktops LinDeck can start, under its X server (Xvnc, software rendering, no systemd).
 #   desktops.sh install ID   installs the packages (as root)
 #   . desktops.sh; desktop_prepare ID; desktop_start ID   (desktop.sh, as user)
-# IDs: mate xfce lxqt i3 gnome (GNOME Flashback with Metacity) kde (Plasma, X11 session).
+# IDs: mate xfce lxqt i3 gnome (GNOME Flashback with Metacity) kde (Plasma, X11 session; Debian and
+# Ubuntu only).
+. /run/lindeck/distro/distro.sh
 
 desktop_packages() {
-	case "$1" in
-	mate) echo mate-desktop-environment-core mate-terminal pluma mate-utils ;;
-	xfce) echo xfce4 xfce4-terminal ;;
-	lxqt) echo lxqt-core qterminal ;;
-	i3) echo i3-wm i3status suckless-tools xterm ;;
-	gnome) echo gnome-session-flashback gnome-terminal metacity ;;
-	kde) echo plasma-desktop plasma-workspace konsole ;;
+	case "$DISTRO:$1" in
+	debian:mate | ubuntu:mate) echo mate-desktop-environment-core mate-terminal pluma mate-utils ;;
+	fedora:mate | arch:mate)
+		echo mate-session-manager mate-panel marco caja mate-control-center mate-settings-daemon mate-desktop \
+			mate-menus mate-notification-daemon mate-polkit mate-themes mate-icon-theme mate-terminal pluma mate-utils
+		;;
+	debian:xfce | ubuntu:xfce) echo xfce4 xfce4-terminal ;;
+	fedora:xfce) echo xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings Thunar xfce4-appfinder xfce4-terminal ;;
+	arch:xfce) echo xfce4 ;;
+	debian:lxqt | ubuntu:lxqt) echo lxqt-core qterminal ;;
+	fedora:lxqt) echo lxqt-x11-session lxqt-panel lxqt-config lxqt-runner lxqt-policykit lxqt-themes pcmanfm-qt openbox qterminal ;;
+	arch:lxqt) echo lxqt-session lxqt-panel lxqt-config lxqt-runner lxqt-policykit lxqt-themes pcmanfm-qt openbox qterminal ;;
+	debian:i3 | ubuntu:i3) echo i3-wm i3status suckless-tools xterm ;;
+	fedora:i3) echo i3 i3status dmenu xterm ;;
+	arch:i3) echo i3-wm i3status dmenu xterm ;;
+	debian:gnome | ubuntu:gnome) echo gnome-session-flashback gnome-terminal metacity ;;
+	fedora:gnome | arch:gnome) echo gnome-session gnome-flashback gnome-panel metacity gnome-terminal ;;
+	# Plasma 6.8 has no X11 session; Debian and Ubuntu have an earlier Plasma.
+	debian:kde | ubuntu:kde) echo plasma-desktop plasma-workspace konsole ;;
 	esac
 }
 
@@ -76,16 +90,17 @@ desktop_start() {
 
 if [ "${1:-}" = remove ]; then
 	pkgs=$(desktop_packages "$2")
-	[ -n "$pkgs" ] || { echo "Unknown desktop $2"; exit 1; }
+	[ -n "$pkgs" ] || { echo "Desktop $2 is not available on $DISTRO"; exit 1; }
 	echo "== Remove desktop $2"
 	# Only the desktop's packages and what was installed for them alone.
-	DEBIAN_FRONTEND=noninteractive apt-get purge -y --autoremove $pkgs
+	pkg_remove $pkgs
 	exit
 fi
 
 if [ "${1:-}" = install ]; then
 	pkgs=$(desktop_packages "$2")
-	[ -n "$pkgs" ] || { echo "Unknown desktop $2"; exit 1; }
+	[ -n "$pkgs" ] || { echo "Desktop $2 is not available on $DISTRO"; exit 1; }
 	echo "== Install desktop $2"
-	DEBIAN_FRONTEND=noninteractive apt-get install -y $pkgs
+	pkg_install $pkgs
+	command -v "$(desktop_binary "$2")" >/dev/null || { echo "$(desktop_binary "$2") is not installed"; exit 1; }
 fi

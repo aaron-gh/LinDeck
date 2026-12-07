@@ -2,10 +2,10 @@
 <resources>
     <string name="software">Software</string>
     <string name="status_software">Software: %1$s</string>
-    <string name="software_search_hint">Search Debian packages</string>
+    <string name="software_search_hint">Search packages</string>
     <string name="software_search">Search</string>
     <string name="software_update_all">Update All Packages</string>
-    <string name="software_install_deb">Install .deb File</string>
+    <string name="software_install_file">Install .%1$s File</string>
     <string name="software_install_appimage">Install AppImage</string>
     <string name="software_install_x86">Install x86_64 Support</string>
     <string name="software_install_braille">Install Braille Display Support</string>
@@ -17,7 +17,6 @@
     <string name="software_loading">Loading.</string>
     <string name="software_searching">Searching for %1$s.</string>
     <string name="software_ready">%1$d packages, %2$d applications.</string>
-    <string name="software_not_installed_debian">Debian isn\'t installed.</string>
     <string name="software_row_installed">%1$s, installed</string>
     <string name="software_install">Install</string>
     <string name="software_remove">Remove</string>

@@ -6,14 +6,18 @@
     <string name="accessibility_service_description">Sends the keys of hardware keyboards to the LinDeck Linux session while keyboard capture is on. To switch keyboard capture, press Meta+Escape or hold Back.</string>
 
     <string name="status_idle">Session stopped</string>
-    <string name="status_installing">Installing Debian and the desktop</string>
+    <string name="status_installing">Installing %1$s and the desktop</string>
     <string name="status_setup">Running desktop setup</string>
     <string name="status_building_linda">Building LINDA</string>
     <string name="status_command">Running command</string>
     <string name="status_starting">Starting session</string>
     <string name="status_running">Session running</string>
 
-    <string name="install">Install Debian and Desktop</string>
+    <string name="install">Install %1$s and Desktop</string>
+    <string name="distribution">Distribution</string>
+    <string name="distribution_hint">Each distribution is installed separately and keeps its own files. Sessions, setup and the Software screen use the chosen distribution.</string>
+    <string name="status_not_installed">%1$s not installed.</string>
+    <string name="status_desktop_not_installed">%1$s: desktop not installed.</string>
     <string name="run_setup">Run Desktop Setup Again</string>
     <string name="build_linda">Build LINDA</string>
     <string name="start_session">Start Session</string>

@@ -129,8 +129,26 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
             desktops.addView(b);
             if (Settings.DESKTOPS[i].equals(current)) desktops.check(b.getId());
         }
-        desktops.setOnCheckedChangeListener((g, id) ->
-                prefs.edit().putString("desktop", Settings.DESKTOPS[id - 2000]).apply());
+        desktops.setOnCheckedChangeListener((g, id) -> {
+            if (id >= 2000) prefs.edit().putString("desktop", Settings.DESKTOPS[id - 2000]).apply();
+        });
+        RadioGroup distributions = findViewById(R.id.distribution);
+        for (Distribution d : Distribution.values()) {
+            android.widget.RadioButton b = new android.widget.RadioButton(this);
+            b.setId(3000 + d.ordinal());
+            b.setText(d.label);
+            distributions.addView(b);
+        }
+        distributions.check(3000 + Settings.distribution(this).ordinal());
+        distributions.setOnCheckedChangeListener((g, id) -> {
+            if (id < 3000) return;
+            Distribution d = Distribution.values()[id - 3000];
+            if (d == Settings.distribution(this)) return;
+            Settings.setDistribution(this, d);
+            paths = new Paths(this);
+            refreshChoices();
+            onState(SessionService.state(), "");
+        });
         RadioGroup sr = findViewById(R.id.screen_reader);
         String reader = Settings.screenReader(this);
         sr.check("orca".equals(reader) ? R.id.sr_orca : "none".equals(reader) ? R.id.sr_none : R.id.sr_linda);
@@ -146,11 +164,18 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         }
     }
 
-    /** Shows the stored choices, which the welcome guide can change. */
+    /** Shows the stored choices, which the welcome guide can change, and the chosen distribution's desktops. */
     private void refreshChoices() {
+        Distribution distribution = Settings.distribution(this);
+        if (paths.distribution != distribution) paths = new Paths(this);
+        ((RadioGroup) findViewById(R.id.distribution)).check(3000 + distribution.ordinal());
+        install.setText(getString(R.string.install, distribution.label));
         ((RadioGroup) findViewById(R.id.session_type)).check(Settings.console(this) ? R.id.session_console : R.id.session_desktop);
+        RadioGroup desktops = findViewById(R.id.desktop);
         for (int i = 0; i < Settings.DESKTOPS.length; i++) {
-            if (Settings.DESKTOPS[i].equals(Settings.desktop(this))) ((RadioGroup) findViewById(R.id.desktop)).check(2000 + i);
+            desktops.findViewById(2000 + i).setVisibility(distribution.hasDesktop(Settings.DESKTOPS[i]) ? android.view.View.VISIBLE
+                    : android.view.View.GONE);
+            if (Settings.DESKTOPS[i].equals(Settings.desktop(this))) desktops.check(2000 + i);
         }
         String reader = Settings.screenReader(this);
         ((RadioGroup) findViewById(R.id.screen_reader)).check("orca".equals(reader) ? R.id.sr_orca
@@ -252,8 +277,10 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
             boolean idle = state == SessionService.State.IDLE;
             String text;
             if (idle) {
-                text = getString(R.string.status_idle) + (paths.desktopInstalled() ? ""
-                        : paths.rootfsInstalled() ? ". Desktop not installed." : ". Debian not installed.");
+                String label = paths.distribution.label;
+                text = getString(R.string.status_idle) + ". " + (paths.desktopInstalled() ? label + "."
+                        : paths.rootfsInstalled() ? getString(R.string.status_desktop_not_installed, label)
+                        : getString(R.string.status_not_installed, label));
             } else {
                 text = detail;
             }
@@ -261,6 +288,8 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
             session.setText(idle ? R.string.start_session
                     : state == SessionService.State.RUNNING ? R.string.stop_session : R.string.cancel_task);
             install.setEnabled(idle);
+            RadioGroup distributions = findViewById(R.id.distribution);
+            for (int i = 0; i < distributions.getChildCount(); i++) distributions.getChildAt(i).setEnabled(idle);
             restart.setEnabled(state == SessionService.State.RUNNING);
             setup.setEnabled(idle && paths.rootfsInstalled());
             buildLinda.setEnabled(idle && paths.desktopInstalled());

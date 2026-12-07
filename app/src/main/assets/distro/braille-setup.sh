@@ -6,15 +6,30 @@
 # HID braille standard; LinDeck adds SandFly's (brltty-hid.c). Runs as root inside proot; safe to
 # run again.
 set -euo pipefail
-export DEBIAN_FRONTEND=noninteractive
+. /run/lindeck/distro/distro.sh
 step() { echo "== $*"; }
-# The version of Debian's libbrlapi, which Orca and LINDA use to reach BRLTTY.
-VERSION=6.7
 SRC=/opt/brltty-src
 
 step "Install build dependencies"
-apt-get install -y --no-install-recommends build-essential pkg-config libudev-dev libncurses-dev \
-	curl xz-utils ca-certificates libbrlapi0.8 python3-brlapi
+case "$DISTRO" in
+debian | ubuntu)
+	pkg_install --no-install-recommends build-essential pkg-config libudev-dev libncurses-dev \
+		curl xz-utils ca-certificates libbrlapi0.8 python3-brlapi
+	BRLAPI_VERSION=$(dpkg-query -W -f='${Version}' libbrlapi0.8)
+	;;
+fedora)
+	pkg_install gcc make pkgconf-pkg-config systemd-devel ncurses-devel curl xz tar brlapi python3-brlapi
+	# brlapi is built from the brltty source package: brltty-6.9.1-9.fc45.src.rpm.
+	BRLAPI_VERSION=$(rpm -q --qf '%{SOURCERPM}' brlapi | sed 's/^brltty-//')
+	;;
+arch)
+	pkg_install base-devel pkgconf systemd-libs ncurses curl xz brltty python-brltty
+	BRLAPI_VERSION=$(pacman -Q brltty | cut -d' ' -f2)
+	;;
+esac
+# The BRLTTY release of the distribution's libbrlapi, which Orca and LINDA use to reach BRLTTY.
+VERSION=${BRLAPI_VERSION%%-*}
+VERSION=${VERSION#*:}
 
 step "Download BRLTTY $VERSION"
 rm -rf "$SRC"
@@ -40,7 +55,12 @@ sed -e 's/^DRIVER_CODE = hw$/DRIVER_CODE = hid/' -e 's/^DRIVER_NAME = HumanWare$
 	-e 's/^DRIVER_USAGE = .*/DRIVER_USAGE = USB HID braille standard/' -e 's/^DRIVER_DEVELOPERS = .*/DRIVER_DEVELOPERS =/' \
 	-e 's#Drivers/Braille/HumanWare#Drivers/Braille/HID#' Drivers/Braille/HumanWare/Makefile >"$HID/Makefile"
 : >"$HID/reldeps.mk"
-make -C "$HID" braille-driver
+# The driver's make target: braille-driver up to BRLTTY 6.8, module from 6.9.
+if grep -q '^braille-driver:' braille.mk; then
+	make -C "$HID" braille-driver
+else
+	make -C "$HID" module
+fi
 make install
 install -m 755 lib/libbrlttybhid.so /usr/local/lib/brltty/
 install -d /etc/brltty/Input/hid

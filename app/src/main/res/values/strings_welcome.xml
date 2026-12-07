@@ -9,10 +9,10 @@
     <string name="welcome_page">Page %1$d of %2$d</string>
 
     <string name="welcome_1_title">Welcome to LinDeck</string>
-    <string name="welcome_1_text">LinDeck runs Debian Linux on this phone, with a desktop, a screen reader, sound and Linux apps.\n\nYou use it with a keyboard. LinDeck sends the keys of a hardware keyboard to Linux, and a Linux screen reader such as LINDA reads the desktop, apps and web pages the way it does on a computer. Your Android screen reader keeps reading Android.\n\nThis guide sets up LinDeck. Every setting in it is also on the main screen.</string>
+    <string name="welcome_1_text">LinDeck runs Linux on this phone (Debian, Ubuntu, Fedora or Arch Linux ARM), with a desktop, a screen reader, sound and Linux apps.\n\nYou use it with a keyboard. LinDeck sends the keys of a hardware keyboard to Linux, and a Linux screen reader such as LINDA reads the desktop, apps and web pages the way it does on a computer. Your Android screen reader keeps reading Android.\n\nThis guide sets up LinDeck. Every setting in it is also on the main screen.</string>
 
     <string name="welcome_2_title">What LinDeck needs</string>
-    <string name="welcome_2_text">• A hardware keyboard: a Bluetooth or USB keyboard, or the built-in keyboard of the phone.\n• About 2.5 GB of storage for Debian with the MATE desktop, LINDA and Firefox. Building LINDA needs about 2.6 GB more until you remove its build files.\n• An internet connection. The first setup downloads about 1.5 GB.</string>
+    <string name="welcome_2_text">• A hardware keyboard: a Bluetooth or USB keyboard, or the built-in keyboard of the phone.\n• About 2.5 GB of storage for Linux with the MATE desktop, LINDA and Firefox. Building LINDA needs about 2.6 GB more until you remove its build files.\n• An internet connection. The first setup downloads about 1.5 GB.</string>
     <string name="welcome_storage">Free storage on this phone: %1$s.</string>
 
     <string name="welcome_3_title">Notifications and battery</string>
@@ -41,8 +41,8 @@
     <string name="welcome_7_builtin">This phone has a built-in keyboard, so profile mode with the Compact Keyboard profile is chosen.</string>
 
     <string name="welcome_8_title">Install</string>
-    <string name="welcome_8_text">Install Debian and Desktop downloads Debian and installs the desktop, the screen readers and Firefox. It takes 15 to 30 minutes. You can turn off the screen; a notification shows that LinDeck is working.\n\nBuild LINDA builds LINDA on the phone. It takes about an hour and a half. Until LINDA is built, Orca reads the desktop.</string>
-    <string name="welcome_debian_installed">Debian and the desktop are installed.</string>
+    <string name="welcome_8_text">Choose a distribution. Debian is the one LinDeck is tested with most. Ubuntu, Fedora and Arch Linux ARM have newer packages. Each distribution is installed separately; you can install another later and switch between them on the main screen.\n\nThe Install button downloads the distribution and installs the desktop, the screen readers and Firefox. It takes 15 to 30 minutes. You can turn off the screen; a notification shows that LinDeck is working.\n\nBuild LINDA builds LINDA on the phone. It takes about an hour and a half. Until LINDA is built, Orca reads the desktop.</string>
+    <string name="welcome_distribution_installed">%1$s and the desktop are installed.</string>
     <string name="welcome_linda_built">LINDA is built.</string>
 
     <string name="welcome_9_title">Start Linux</string>

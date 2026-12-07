@@ -24,7 +24,7 @@ import java.util.List;
 final class SoftwareSupport {
     static final String SCRIPT = "/run/lindeck/distro/software.py";
     /** Assets software.py and the session launcher use. */
-    private static final String[] ASSETS = {"software.py", "app-compat.sh", "launch.sh", "launcher.py",
+    private static final String[] ASSETS = {"software.py", "distro.sh", "app-compat.sh", "launch.sh", "launcher.py",
             "braille-setup.sh", "lindeck-brl.c", "brltty-hid.c", "brltty-hid.h", "brltty-hid.ktb"};
 
     static final class Package {

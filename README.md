@@ -1,12 +1,12 @@
 # LinDeck
 
-LinDeck runs Debian Linux on an Android phone, with a desktop, a screen reader, sound and Linux apps. You use it with a keyboard: LinDeck sends the keys of a hardware keyboard to Linux, so a desktop screen reader such as LINDA reads the Linux desktop, apps and web pages the way it does on a computer. LinDeck doesn't need root.
+LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora or Arch Linux ARM), with a desktop, a screen reader, sound and Linux apps. You use it with a keyboard: LinDeck sends the keys of a hardware keyboard to Linux, so a desktop screen reader such as LINDA reads the Linux desktop, apps and web pages the way it does on a computer. LinDeck doesn't need root.
 
 The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature. The same guide is in the app: choose **User Guide** on the main screen.
 
 ## Features
 
-- Debian 13 with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma desktop.
+- Debian 13, Ubuntu 26.04 LTS, Fedora 45 or Arch Linux ARM, each installed separately, with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma desktop (Plasma on Debian and Ubuntu only).
 - LINDA, the NVDA screen reader for Linux, or Orca. A console mode runs a shell with the Fenrir screen reader and Speakup keys.
 - Every key of a hardware keyboard goes to Linux, including Alt+Tab and the Windows key. Meta+Escape, or holding Back, switches the keyboard between Linux and Android.
 - Keyboard profiles add commands to keys that are pressed, held or pressed twice. Profiles for phone keyboards add Ctrl, Escape, Tab, numbers and symbols, and other profiles put LINDA commands, navigation keys and desktop shortcuts on single letters.
@@ -14,8 +14,8 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 - **Type Text** sends text typed or dictated with Android to Linux.
 - Linux sound plays through Android, and Linux programs record from Android audio input devices, with a choice of device and audio source (Microphone, Camcorder, Unprocessed and others).
 - **Desktop View** shows the desktop on the phone's screen, with touch as a touchpad or direct pointing, and a connected mouse.
-- The **Software** screen installs Debian apps, .deb packages and AppImages. `sudo` works in a terminal.
-- x86_64 Linux programs and AppImages run through box64, after **Install x86_64 Support** on the **Software** screen.
+- The **Software** screen installs the distribution's apps, package files and AppImages. `sudo` works in a terminal.
+- x86_64 Linux programs and AppImages run through box64, after **Install x86_64 Support** on the **Software** screen (not on Arch Linux ARM).
 - LinDeck updates itself from GitHub releases, with a choice of stable releases or development builds.
 
 ## Requirements
@@ -28,7 +28,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 ## Get started
 
 1. Download `lindeck.apk` from the [latest release](https://github.com/aaron-gh/LinDeck/releases/latest), install it, and open LinDeck.
-2. Follow the welcome guide. It turns on LinDeck Keyboard, the accessibility service that sends keys to Linux, and installs Debian and the desktop.
+2. Follow the welcome guide. It turns on LinDeck Keyboard, the accessibility service that sends keys to Linux, and installs the distribution you choose and the desktop.
 3. Choose **Build LINDA** to build LINDA on the phone. Until then, Orca reads the desktop.
 4. Choose **Start Session**.
 

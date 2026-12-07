@@ -2,7 +2,7 @@
 
 ## Get started {#getting-started}
 
-LinDeck runs Debian Linux on an Android phone, with a desktop, a screen reader, sound and Linux apps. You use it with a keyboard: LinDeck sends the keys of a hardware keyboard to Linux, so a desktop screen reader such as LINDA reads the Linux desktop, apps and web pages the way it does on a computer. If you prefer a command line, LinDeck can run a shell with the Fenrir console screen reader instead of a desktop.
+LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora or Arch Linux ARM), with a desktop, a screen reader, sound and Linux apps. You use it with a keyboard: LinDeck sends the keys of a hardware keyboard to Linux, so a desktop screen reader such as LINDA reads the Linux desktop, apps and web pages the way it does on a computer. If you prefer a command line, LinDeck can run a shell with the Fenrir console screen reader instead of a desktop.
 
 LinDeck doesn't need root. It runs Linux with proot, which redirects the files and system calls of Linux programs into the app's own storage.
 
@@ -10,7 +10,7 @@ LinDeck doesn't need root. It runs Linux with proot, which redirects the files a
 
 - A phone with Android 12 or later and a 64-bit ARM processor. Nearly every phone sold since 2019 qualifies.
 - A hardware keyboard: a Bluetooth or USB keyboard, or the built-in keyboard of a keyboard phone such as the Zinwa Q25.
-- Storage: about 2.5 GB for Debian with the MATE desktop, LINDA and Firefox. Building LINDA needs about 2.6 GB more until you remove its build files. See [](#screen-readers-clean).
+- Storage: about 2.5 GB for Debian, Ubuntu or Fedora with the MATE desktop, LINDA and Firefox, and about 3.5 GB for Arch Linux ARM. Each distribution you install takes its own storage. Building LINDA needs about 2.6 GB more until you remove its build files. See [](#screen-readers-clean).
 - An internet connection for the first setup, which downloads about 1.5 GB.
 
 Note: Android 12 and later stop apps that run more than 32 child processes. A Linux desktop runs more than that. See [](#setup-child-processes).
@@ -35,19 +35,42 @@ The welcome guide explains what LinDeck does and takes you through the first set
 5. LinDeck Keyboard, the accessibility service that sends keys to Linux.
 6. The session type, desktop and screen reader.
 7. The keyboard mode.
-8. Installing Debian, and building LINDA.
+8. Choosing a distribution, installing it, and building LINDA.
 
 Choose **Next** and **Back** to move between pages, and **Skip** to close the guide. Every setting in the guide is also on the main screen. To open the guide again, choose **Welcome Guide** on the main screen.
 
 ## Set up {#setup}
 
-### Install Debian and the desktop {#setup-install}
+### Install Linux and the desktop {#setup-install}
 
-On the main screen, choose **Install Debian and Desktop**. LinDeck downloads Debian (about 50 MB), then installs the desktop, the accessibility packages, Orca, Fenrir and Firefox (about 1.5 GB). This takes 15 to 30 minutes, depending on the connection and the phone. The status at the top of the main screen says what is happening, and the log at the bottom shows each step.
+1. On the main screen, under **Distribution**, choose a distribution. See [](#setup-distribution).
+2. Choose **Install** followed by the distribution's name, such as **Install Debian 13 and Desktop**.
+
+LinDeck downloads the distribution (about 50 MB, or 830 MB for Arch Linux ARM), then installs the desktop, the accessibility packages, Orca, Fenrir and Firefox (about 1.5 GB). This takes 15 to 30 minutes, depending on the connection and the phone. The status at the top of the main screen says what is happening, and the log at the bottom shows each step.
 
 You can turn off the screen while LinDeck installs. A notification shows that LinDeck is working.
 
 If an installation stops, such as when the connection drops, choose **Run Desktop Setup Again**. It continues where it stopped.
+
+### Choose a distribution {#setup-distribution}
+
+Under **Distribution** on the main screen, choose:
+
+- **Debian 13**: the distribution LinDeck is tested with most.
+- **Ubuntu 26.04 LTS**: Debian-based, with newer packages. Firefox comes from Mozilla's package repository; Ubuntu's own Firefox, Thunderbird and Chromium packages install Snaps, which don't run in LinDeck.
+- **Fedora 45**: newer packages, installed with dnf.
+- **Arch Linux ARM**: the newest packages, updated continuously, installed with pacman.
+
+Each distribution is installed in its own folder, with its own desktop, LINDA build and home folder. Installing another distribution doesn't change the ones already installed. To switch, stop the session, choose the other distribution, and start a session. **Install**, **Run Desktop Setup Again**, **Build LINDA**, the **Software** screen and **Root command** apply to the chosen distribution.
+
+Differences between distributions:
+
+- LINDA runs on Python 3.13. Debian 13 has it, with wxPython and PyGObject. Ubuntu 26.04 and Arch Linux have Python 3.14 and Fedora 45 has 3.15, so there **Build LINDA** also installs Python 3.13 (Fedora's python3.13 package, otherwise a standalone Python 3.13 in `/opt/python`), builds PyGObject for it, and downloads LinDeck's wxPython for Python 3.13 (about 20 MB) from LinDeck's releases.
+
+- KDE Plasma is available on Debian and Ubuntu only. Fedora 45 and Arch Linux have Plasma 6.8, which has no X11 session.
+- x86_64 support isn't available on Arch Linux ARM, which has no box64 package.
+- On Fedora and Arch Linux, LinDeck installs Fenrir from its source, at the release Debian has, into `/opt/fenrir`.
+- The Arch Linux ARM download is checked against the signature of the Arch Linux ARM Build System key.
 
 ### Turn on LinDeck Keyboard {#setup-keyboard-service}
 
@@ -100,10 +123,10 @@ adb shell device_config put activity_manager max_phantom_processes 2147483647
 
 The setting stays off after a restart. To run the commands from a computer, connect the phone with USB debugging or Wireless debugging, both in Developer options.
 
-To run them without a computer, use adb in LinDeck's Debian, connected to the phone's Wireless debugging:
+To run them without a computer, use adb in LinDeck's Linux, connected to the phone's Wireless debugging:
 
 1. Connect the phone to Wi-Fi. In Developer options, turn on **Wireless debugging**.
-2. On the LinDeck main screen, in **Root command**, enter `apt-get install -y adb`, and choose **Run as Root**.
+2. On the LinDeck main screen, in **Root command**, enter the command for your distribution, and choose **Run as Root**: `apt-get install -y adb` on Debian and Ubuntu, `dnf -y install android-tools` on Fedora, or `pacman -S --noconfirm android-tools` on Arch Linux ARM.
 3. In Developer options, choose **Wireless debugging** > **Pair device with pairing code**. Note the pairing code, and the IP address and port. Keep the pairing dialog open: use split screen or a pop-up window to go to LinDeck, since leaving the dialog cancels pairing.
 4. In **Root command**, enter `adb pair ADDRESS CODE`, with the IP address and port as shown, such as `adb pair 192.168.1.20:37099 482913`, and choose **Run as Root**. The log shows "Successfully paired".
 5. On the **Wireless debugging** screen, note the address under **IP address & Port**. It has a different port from the pairing dialog.
@@ -149,7 +172,7 @@ Under **Desktop** on the main screen, choose one of these desktops. LinDeck inst
 - **LXQt**: a light desktop built with Qt.
 - **i3**: a tiling window manager controlled from the keyboard.
 - **GNOME Flashback**: the GNOME panels and apps with the Metacity window manager.
-- **KDE Plasma**: the Plasma desktop. It needs more storage and memory than the others.
+- **KDE Plasma**: the Plasma desktop. It needs more storage and memory than the others. Debian and Ubuntu only.
 
 GNOME Shell, the standard GNOME desktop, isn't available: it needs Wayland or graphics acceleration, and a system service manager, which LinDeck doesn't have.
 
@@ -174,7 +197,7 @@ The screen reader speaks through Linux, with eSpeak NG. Your Android screen read
 
 LINDA is built from its source on the phone.
 
-1. Install Debian and the desktop first. See [](#setup-install).
+1. Install Linux and the desktop first. See [](#setup-install).
 2. On the main screen, choose **Build LINDA**.
 
 The build downloads LINDA, the Rust compiler and the build packages, and takes about an hour and a half on a phone such as the Zinwa Q25. When it ends, start or restart a session.
@@ -251,11 +274,11 @@ A remap changes which key a key sends, such as Right Alt sending Insert, the LIN
 
 ## Braille displays {#braille}
 
-With SandFly, Linux uses the braille display that SandFly is connected to, through Bluetooth or USB. While keyboard capture is active, the display is Linux's: BRLTTY in Debian runs the display's own driver and key tables, as on a Linux computer, and Orca and LINDA use their own braille key bindings. While capture is off, the display is SandFly's.
+With SandFly, Linux uses the braille display that SandFly is connected to, through Bluetooth or USB. While keyboard capture is active, the display is Linux's: BRLTTY in Linux runs the display's own driver and key tables, as on a Linux computer, and Orca and LINDA use their own braille key bindings. While capture is off, the display is SandFly's.
 
 To set it up:
 
-1. On the **Software** screen, choose **Install Braille Display Support**. It builds BRLTTY with support for HID braille displays, which Debian's brltty package lacks, and takes a few minutes.
+1. On the **Software** screen, choose **Install Braille Display Support**. It builds BRLTTY, at the release of the distribution's BrlAPI library, with support for HID braille displays, which the distributions' brltty packages lack, and takes a few minutes.
 2. Restart the session.
 3. Turn keyboard capture on. The first time, SandFly shows a notification that asks whether LinDeck may use the braille display. Open it and choose **Allow**.
 4. In Orca, turn braille on in **Preferences** > **Braille**.
@@ -293,23 +316,23 @@ Linux apps receive touch as a mouse. Gestures for touch screens, such as pinch t
 
 ## Software {#software}
 
-Debian has thousands of apps. To install and remove them, choose **Software** on the main screen.
+Each distribution has thousands of apps. To install and remove them, choose **Software** on the main screen. It uses the package manager of the chosen distribution: apt on Debian and Ubuntu, dnf on Fedora, pacman on Arch Linux ARM.
 
 - To find an app, type a word in the search field and choose **Search**. With no search, the list shows suggested apps such as Firefox, Thunderbird and LibreOffice.
 - To install or remove an app, choose it in the list.
 - **Installed Applications** lists the apps with a menu entry. Choose one to open it in the running session.
-- **Install .deb File** installs a Debian package from the phone's storage.
+- **Install .deb File** (Debian and Ubuntu), **Install .rpm File** (Fedora) or **Install .pkg.tar.zst File** (Arch Linux ARM) installs a package file from the phone's storage.
 - **Install AppImage** installs an AppImage for 64-bit ARM or x86_64. An x86_64 AppImage installs x86_64 support first if it isn't installed.
-- **Install x86_64 Support** installs box64 and adds amd64 packages to apt. The button is hidden once box64 is installed.
-- **Update All Packages** updates Debian and every app.
+- **Install x86_64 Support** installs box64, and on Debian and Ubuntu adds amd64 packages to apt. The button is hidden once box64 is installed, and on Arch Linux ARM.
+- **Update All Packages** updates the distribution and every app.
 
-You can also install apps in a terminal: `sudo apt install` followed by the package name. `sudo` doesn't ask for a password.
+You can also install apps in a terminal: `sudo apt install`, `sudo dnf install` or `sudo pacman -S` followed by the package name. `sudo` doesn't ask for a password.
 
 ### x86_64 programs {#x86-64}
 
 With x86_64 support installed, programs for 64-bit x86 computers run through box64, which translates x86_64 code to ARM. They start like other programs: from a terminal, a menu entry or a script.
 
-- `sudo apt install <package>:amd64` installs a Debian package for x86_64, usually a library a program needs.
+- On Debian and Ubuntu, `sudo apt install <package>:amd64` installs a package for x86_64, usually a library a program needs. Fedora has no x86_64 packages for ARM computers; x86_64 programs there need to bring their libraries, as AppImages do.
 - x86_64 programs run slower than ARM programs. Large programs, such as Electron apps, can be slow or fail.
 - Programs for 32-bit x86 don't run.
 - With x86_64 support, `apt update` also downloads the amd64 package lists, about 10 MB.
@@ -359,7 +382,7 @@ LinDeck checks GitHub for updates once a day when you open it, and shows the new
 - **Check for Updates Automatically**: turns the daily check on or off.
 - **Development Builds**: also offers development builds, which include each change before it's in a stable release. Development builds are tested less than stable releases.
 
-To install an update, choose **Install**. If Android shows a message about installing unknown apps, allow LinDeck to install apps, go back, and choose **Install** again. Installing an update stops a running session. Debian, LINDA and your files stay installed.
+To install an update, choose **Install**. If Android shows a message about installing unknown apps, allow LinDeck to install apps, go back, and choose **Install** again. Installing an update stops a running session. Linux, LINDA and your files stay installed.
 
 ## Troubleshooting {#troubleshooting}
 

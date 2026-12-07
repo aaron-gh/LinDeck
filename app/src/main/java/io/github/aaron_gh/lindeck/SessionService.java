@@ -62,7 +62,7 @@ public class SessionService extends Service {
     }
 
     private static final List<SoftwareListener> softwareListeners = new CopyOnWriteArrayList<>();
-    /** Package operations run one at a time: apt and dpkg hold a lock. */
+    /** Package operations run one at a time: package managers hold a lock. */
     private final ExecutorService softwareWorker = Executors.newSingleThreadExecutor(r -> new Thread(r, "software"));
 
     enum State { IDLE, WORKING, RUNNING }
@@ -137,6 +137,7 @@ public class SessionService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForeground();
+        if (state == State.IDLE && session == null) usePathsOfChosenDistribution();
         String action = intent != null ? intent.getAction() : null;
         if (action == null) action = "";
         switch (action) {
@@ -163,13 +164,14 @@ public class SessionService extends Service {
                 }
                 return START_NOT_STICKY;
             case ACTION_INSTALL:
-                task(getString(R.string.status_installing), this::install);
+                task(getString(R.string.status_installing, paths.distribution.label), this::install);
                 break;
             case ACTION_SETUP:
                 task(getString(R.string.status_setup), this::setup);
                 break;
             case ACTION_BUILD_LINDA:
-                task(getString(R.string.status_building_linda), () -> runScript("/run/lindeck/distro/build-linda.sh"));
+                // Builds compile in parallel: every CPU.
+                task(getString(R.string.status_building_linda), () -> runRoot(false, "/bin/bash", "/run/lindeck/distro/build-linda.sh"));
                 break;
             case ACTION_COMMAND: {
                 String cmd = intent.getStringExtra(EXTRA_COMMAND);
@@ -235,6 +237,14 @@ public class SessionService extends Service {
                 if (state == State.IDLE) stopSelfIfIdle();
         }
         return START_NOT_STICKY;
+    }
+
+    /** After the Distribution setting changed: setup, sessions and software use the chosen one. */
+    private void usePathsOfChosenDistribution() {
+        if (paths.distribution == Settings.distribution(this)) return;
+        paths = new Paths(this);
+        proot = new Proot(paths);
+        Log.line("Distribution: " + paths.distribution.label);
     }
 
     /**
@@ -342,7 +352,7 @@ public class SessionService extends Service {
                 // AppImages extract into the user's home directory and run as the user.
                 boolean asRoot = !"appimage-install".equals(op);
                 Log.line("== " + label);
-                status = proot.run(asRoot, null, argv);
+                status = proot.run(asRoot, state != State.RUNNING, null, argv);
                 Log.line("Exit status " + status);
             } finally {
                 for (SoftwareListener l : softwareListeners) l.onSoftwareFinished(op, args, status);
@@ -365,13 +375,13 @@ public class SessionService extends Service {
         if (!paths.rootfsInstalled()) {
             new RootfsInstaller(paths).install();
         } else {
-            Log.line("Debian is already extracted");
+            Log.line(paths.distribution.label + " is already extracted");
         }
         setup();
     }
 
     private void setup() throws Exception {
-        if (!paths.rootfsInstalled()) throw new IOException("Install Debian first");
+        if (!paths.rootfsInstalled()) throw new IOException("Install " + paths.distribution.label + " first");
         if (runScript("/run/lindeck/distro/setup.sh") != 0) throw new IOException("setup.sh failed");
     }
 
@@ -379,9 +389,14 @@ public class SessionService extends Service {
         return runRoot("/bin/bash", script);
     }
 
+    /** Package installs and other one-at-a-time work: on the fast CPUs, unless a session uses them. */
     private int runRoot(String... argv) throws Exception {
+        return runRoot(state != State.RUNNING, argv);
+    }
+
+    private int runRoot(boolean fastCpus, String... argv) throws Exception {
         prepare();
-        int status = proot.run(true, null, argv);
+        int status = proot.run(true, fastCpus, null, argv);
         Log.line("Exit status " + status);
         return status;
     }
@@ -436,8 +451,9 @@ public class SessionService extends Service {
         }
         try {
             prepare();
-            // Installs from before app-compat.sh existed: add its settings once.
-            if (!new java.io.File(paths.rootfs, "etc/profile.d/lindeck-apps.sh").isFile()) {
+            // Installs from before app-compat.sh or its bwrap replacement existed: add them once.
+            if (!new java.io.File(paths.rootfs, "etc/profile.d/lindeck-apps.sh").isFile()
+                    || !new java.io.File(paths.rootfs, "usr/local/bin/bwrap").isFile()) {
                 proot.run(true, null, "/bin/bash", "/run/lindeck/distro/app-compat.sh");
             }
             // LINDA builds from before the wrapper: put it in place, and keep it current.
@@ -456,9 +472,10 @@ public class SessionService extends Service {
             env.put("LINDECK_DESKTOP", desktop);
             boolean console = Settings.console(this);
             if (!console) installDesktopIfMissing(desktop);
-            if (console && !new File(paths.rootfs, "usr/bin/fenrir").exists()) {
+            if (console && !new File(paths.rootfs, "usr/bin/fenrir").exists()
+                    && !new File(paths.rootfs, "usr/local/bin/fenrir").exists()) {
                 Log.line("Installing Fenrir for console mode");
-                proot.run(true, null, "/bin/bash", "-c", "DEBIAN_FRONTEND=noninteractive apt-get install -y fenrir");
+                proot.run(true, true, null, "/bin/bash", "/run/lindeck/distro/fenrir-setup.sh");
             }
             clearTemporaryFiles();
             Process p = proot.command(false, env, "/bin/bash",
@@ -490,7 +507,7 @@ public class SessionService extends Service {
             if (new File(paths.rootfs, "usr/bin/" + Settings.DESKTOP_BINARIES[i]).exists()) return;
             setState(State.WORKING, getString(R.string.status_installing_desktop, desktop));
             Log.line("Installing desktop " + desktop);
-            proot.run(true, null, "/bin/bash", "/run/lindeck/distro/desktops.sh", "install", desktop);
+            proot.run(true, true, null, "/bin/bash", "/run/lindeck/distro/desktops.sh", "install", desktop);
             setState(State.WORKING, getString(R.string.status_starting));
         }
     }

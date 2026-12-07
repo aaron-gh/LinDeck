@@ -154,6 +154,12 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         content.addView(button(label, r));
     }
 
+    private void action(CharSequence label, Runnable r) {
+        Button b = button(R.string.welcome_next, r);
+        b.setText(label);
+        content.addView(b);
+    }
+
     private void needs() {
         page(R.string.welcome_2_title, R.string.welcome_2_text);
         StatFs fs = new StatFs(getFilesDir().getAbsolutePath());
@@ -294,13 +300,32 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
 
     private void install() {
         page(R.string.welcome_8_title, R.string.welcome_8_text);
+        RadioGroup distributions = new RadioGroup(this);
+        for (Distribution d : Distribution.values()) {
+            RadioButton b = new RadioButton(this);
+            b.setId(View.generateViewId());
+            b.setText(d.label);
+            b.setTag(d);
+            b.setEnabled(SessionService.state() == SessionService.State.IDLE);
+            distributions.addView(b);
+            if (d == Settings.distribution(this)) distributions.check(b.getId());
+        }
+        distributions.setOnCheckedChangeListener((g, id) -> {
+            Distribution d = (Distribution) g.findViewById(id).getTag();
+            if (d == Settings.distribution(this)) return;
+            Settings.setDistribution(this, d);
+            paths = new Paths(this);
+            show(page);
+        });
+        content.addView(distributions);
         installStatus = text("");
         installStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         updateInstallStatus(SessionService.state(), "");
+        String label = paths.distribution.label;
         if (paths.desktopInstalled()) {
-            text(getString(R.string.welcome_debian_installed));
+            text(getString(R.string.welcome_distribution_installed, label));
         } else {
-            action(R.string.install, () -> SessionService.send(this, SessionService.ACTION_INSTALL));
+            action(getString(R.string.install, label), () -> SessionService.send(this, SessionService.ACTION_INSTALL));
         }
         if (paths.lindaInstalled()) {
             text(getString(R.string.welcome_linda_built));

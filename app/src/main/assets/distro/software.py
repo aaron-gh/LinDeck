@@ -18,18 +18,40 @@ COMPAT = "/run/lindeck/distro/app-compat.sh"
 BOX64 = "/usr/bin/box64"
 
 
+def distro():
+	"""debian, ubuntu, fedora or arch, as in distro.sh."""
+	ids = {}
+	with open("/etc/os-release", encoding="utf-8") as f:
+		for line in f:
+			key, _, value = line.strip().partition("=")
+			ids[key] = value.strip('"')
+	d = ids.get("ID", "")
+	return "arch" if d == "archarm" else d
+
+
+DISTRO = distro()
+APT = DISTRO in ("debian", "ubuntu")
+
+
+def run(*argv, **kw):
+	return subprocess.run(argv, capture_output=True, text=True, **kw)
+
+
 def installed(packages):
 	if not packages:
 		return set()
-	r = subprocess.run(
-		["dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\n", *packages],
-		capture_output=True, text=True,
-	)
 	out = set()
-	for line in r.stdout.splitlines():
-		name, _, status = line.partition("\t")
-		if status.startswith("ii"):
-			out.add(name)
+	if APT:
+		r = run("dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\n", *packages)
+		for line in r.stdout.splitlines():
+			name, _, status = line.partition("\t")
+			if status.startswith("ii"):
+				out.add(name)
+	elif DISTRO == "fedora":
+		r = run("rpm", "-q", "--qf", "%{NAME}\n", *packages)
+		out = {line.strip() for line in r.stdout.splitlines() if line.strip() in packages}
+	elif DISTRO == "arch":
+		out = set(run("pacman", "-Qq", *packages).stdout.split())
 	return out
 
 
@@ -37,13 +59,39 @@ def clean(text):
 	return text.replace("\t", " ").replace("\n", " ").strip()
 
 
-def search(query):
-	r = subprocess.run(["apt-cache", "search", "--", query], capture_output=True, text=True)
+def search_rows(query):
+	"""(name, description) of the packages whose name or description has query."""
 	rows = []
-	for line in r.stdout.splitlines():
-		name, sep, desc = line.partition(" - ")
-		if sep:
-			rows.append((name.strip(), desc.strip()))
+	if APT:
+		for line in run("apt-cache", "search", "--", query).stdout.splitlines():
+			name, sep, desc = line.partition(" - ")
+			if sep:
+				rows.append((name.strip(), desc.strip()))
+	elif DISTRO == "fedora":
+		seen = set()
+		for line in run("dnf", "-q", "search", "--", query).stdout.splitlines():
+			# " name.arch<TAB>summary"; headings ("Matched fields: ...") have no leading space.
+			if not line.startswith(" ") or "\t" not in line:
+				continue
+			name, _, desc = line.strip().partition("\t")
+			name = name.rsplit(".", 1)[0]
+			if name not in seen:
+				seen.add(name)
+				rows.append((name, desc.strip()))
+	elif DISTRO == "arch":
+		name = None
+		for line in run("pacman", "-Ss", "--", query).stdout.splitlines():
+			if not line.startswith(" "):
+				# "repo/name version [installed]"
+				name = line.split(" ", 1)[0].split("/", 1)[-1]
+			elif name:
+				rows.append((name, line.strip()))
+				name = None
+	return rows
+
+
+def search(query):
+	rows = search_rows(query)
 	q = query.lower()
 	# Name matches first, then the rest, each alphabetical.
 	rows.sort(key=lambda row: (0 if row[0] == q else 1 if q in row[0] else 2, row[0]))
@@ -53,19 +101,42 @@ def search(query):
 		print(f"{name}\t{1 if name in have else 0}\t{clean(desc)}")
 
 
+def descriptions(packages):
+	"""Package name to description, for the packages the repositories have."""
+	out = {}
+	if APT:
+		r = run("apt-cache", "show", "--no-all-versions", *packages)
+		name = None
+		for line in r.stdout.splitlines():
+			if line.startswith("Package: "):
+				name = line[9:].strip()
+			elif name and (line.startswith("Description: ") or line.startswith("Description-en: ")):
+				out.setdefault(name, line.split(": ", 1)[1])
+	elif DISTRO == "fedora":
+		r = run("dnf", "-q", "repoquery", "--latest-limit", "1", "--qf", "%{name}\t%{summary}\n", *packages)
+		for line in r.stdout.splitlines():
+			name, _, desc = line.partition("\t")
+			if name in packages:
+				out.setdefault(name, desc)
+	elif DISTRO == "arch":
+		r = run("pacman", "-Si", *packages)
+		name = None
+		for line in r.stdout.splitlines():
+			key, _, value = line.partition(":")
+			key, value = key.strip(), value.strip()
+			if key == "Name":
+				name = value
+			elif key == "Description" and name:
+				out.setdefault(name, value)
+	return out
+
+
 def status(packages):
-	r = subprocess.run(["apt-cache", "show", "--no-all-versions", *packages], capture_output=True, text=True)
-	descriptions = {}
-	name = None
-	for line in r.stdout.splitlines():
-		if line.startswith("Package: "):
-			name = line[9:].strip()
-		elif name and (line.startswith("Description: ") or line.startswith("Description-en: ")):
-			descriptions.setdefault(name, line.split(": ", 1)[1])
-	have = installed([p for p in packages if p in descriptions])
+	descs = descriptions(packages)
+	have = installed([p for p in packages if p in descs])
 	for p in packages:
-		if p in descriptions:
-			print(f"{p}\t{1 if p in have else 0}\t{clean(descriptions[p])}")
+		if p in descs:
+			print(f"{p}\t{1 if p in have else 0}\t{clean(descs[p])}")
 
 
 def apps():
@@ -103,11 +174,45 @@ def read_entry(path):
 	return dict(parser.items("Desktop Entry"))
 
 
-def apt(*args):
-	r = subprocess.run(["apt-get", *args], env=APT_ENV)
+def after_change(status):
 	if os.path.exists(COMPAT):
 		subprocess.run(["/bin/bash", COMPAT])
-	return r.returncode
+	return status
+
+
+def apt(*args):
+	return after_change(subprocess.run(["apt-get", *args], env=APT_ENV).returncode)
+
+
+def pkg(op, *args):
+	"""install, remove, upgrade or install-file, with the distribution's package manager."""
+	if APT:
+		argv = {
+			"install": ["apt-get", "install", "-y"],
+			"remove": ["apt-get", "remove", "-y"],
+			"install-file": ["apt-get", "install", "-y"],
+		}.get(op)
+		if op == "upgrade":
+			r = subprocess.run(["apt-get", "update"], env=APT_ENV).returncode
+			return r or apt("full-upgrade", "-y")
+	elif DISTRO == "fedora":
+		argv = {
+			"install": ["dnf", "-y", "install"],
+			"remove": ["dnf", "-y", "remove"],
+			"upgrade": ["dnf", "-y", "upgrade", "--refresh"],
+			"install-file": ["dnf", "-y", "install"],
+		}.get(op)
+	elif DISTRO == "arch":
+		argv = {
+			"install": ["pacman", "-S", "--needed", "--noconfirm"],
+			"remove": ["pacman", "-Rs", "--noconfirm"],
+			"upgrade": ["pacman", "-Syu", "--noconfirm"],
+			"install-file": ["pacman", "-U", "--noconfirm"],
+		}.get(op)
+	else:
+		print(f"Unsupported distribution {DISTRO}", flush=True)
+		return 1
+	return after_change(subprocess.run([*argv, *args], env=APT_ENV).returncode)
 
 
 def braille_support():
@@ -116,9 +221,15 @@ def braille_support():
 
 
 def x86_support():
-	"""Installs box64 and adds amd64 as a dpkg architecture, for x86_64 libraries from Debian."""
+	"""Installs box64; on Debian and Ubuntu also adds amd64 as a dpkg architecture, for x86_64 libraries."""
+	if DISTRO == "fedora":
+		return pkg("install", "box64", "squashfs-tools")
+	if not APT:
+		print(f"box64 is not available for {DISTRO}", flush=True)
+		return 1
 	archs = subprocess.run(["dpkg", "--print-foreign-architectures"], capture_output=True, text=True).stdout.split()
 	if "amd64" not in archs:
+		# Debian, and Ubuntu from 26.04, have arm64 and amd64 packages in the same archive.
 		subprocess.run(["dpkg", "--add-architecture", "amd64"], check=True)
 	r = subprocess.run(["apt-get", "update"], env=APT_ENV).returncode
 	# squashfs-tools extracts x86_64 AppImages without running their runtime.
@@ -228,15 +339,10 @@ def main(argv):
 		status(args)
 	elif op == "apps":
 		apps()
-	elif op == "install":
-		return apt("install", "-y", *args)
-	elif op == "remove":
-		return apt("remove", "-y", *args)
-	elif op == "upgrade":
-		r = subprocess.run(["apt-get", "update"], env=APT_ENV).returncode
-		return r or apt("full-upgrade", "-y")
-	elif op == "install-deb":
-		return apt("install", "-y", *args)
+	elif op in ("install", "remove", "upgrade"):
+		return pkg(op, *args)
+	elif op in ("install-file", "install-deb"):
+		return pkg("install-file", *args)
 	elif op == "x86-support":
 		return x86_support()
 	elif op == "braille-support":

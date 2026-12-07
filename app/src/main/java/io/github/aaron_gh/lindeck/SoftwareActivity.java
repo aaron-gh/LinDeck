@@ -33,15 +33,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Debian packages (search, install, remove, update), .deb files, AppImages, x86_64 support (box64),
+ * The distribution's packages (search, install, remove, update), package files, AppImages, x86_64 support (box64),
  * and the desktop's applications, which start in the running session.
  */
 public class SoftwareActivity extends AppCompatActivity implements SessionService.SoftwareListener {
-    /** Shown while the search field is empty. Debian trixie arm64 package names. */
-    private static final String[] SUGGESTED = {"firefox-esr", "chromium", "thunderbird", "libreoffice",
-            "libreoffice-gtk3", "vlc", "audacity", "gimp", "pidgin", "hexchat", "transmission-gtk", "geany",
-            "gedit", "evince", "calibre", "claws-mail", "mousepad"};
-
     private final ExecutorService loader = Executors.newSingleThreadExecutor(r -> new Thread(r, "software loader"));
     private final List<Object> rows = new ArrayList<>();
     private Paths paths;
@@ -51,8 +46,8 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
     private String lastQuery = "";
     private int generation;
 
-    private final ActivityResultLauncher<String[]> pickDeb =
-            registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onDebPicked);
+    private final ActivityResultLauncher<String[]> pickPackageFile =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onPackageFilePicked);
     private final ActivityResultLauncher<String[]> pickAppImage =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onAppImagePicked);
 
@@ -79,15 +74,21 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
             return false;
         });
         findViewById(R.id.update_all).setOnClickListener(v -> run("upgrade"));
-        findViewById(R.id.install_deb).setOnClickListener(v -> pickDeb.launch(new String[]{
-                "application/vnd.debian.binary-package", "application/x-debian-package", "application/octet-stream"}));
+        Distribution distribution = paths.distribution;
+        ((android.widget.Button) findViewById(R.id.install_deb)).setText(
+                getString(R.string.software_install_file, distribution.packageExtension));
+        findViewById(R.id.install_deb).setOnClickListener(v -> {
+            String[] types = java.util.Arrays.copyOf(distribution.packageMimeTypes, distribution.packageMimeTypes.length + 1);
+            types[types.length - 1] = "application/octet-stream";
+            pickPackageFile.launch(types);
+        });
         findViewById(R.id.install_appimage).setOnClickListener(v -> pickAppImage.launch(new String[]{"*/*"}));
         findViewById(R.id.install_x86).setOnClickListener(v -> run("x86-support"));
         findViewById(R.id.install_braille).setOnClickListener(v -> run("braille-support"));
         showSupportButtons();
 
         if (!paths.rootfsInstalled()) {
-            status.setText(R.string.software_not_installed_debian);
+            status.setText(getString(R.string.status_not_installed, paths.distribution.label));
             return;
         }
         reload();
@@ -125,7 +126,7 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         loader.execute(() -> {
             try {
                 List<SoftwareSupport.Package> packages = q.isEmpty()
-                        ? SoftwareSupport.status(this, SUGGESTED) : SoftwareSupport.search(this, q);
+                        ? SoftwareSupport.status(this, paths.distribution.suggested) : SoftwareSupport.search(this, q);
                 List<SoftwareSupport.App> apps = SoftwareSupport.apps(this);
                 runOnUiThread(() -> {
                     if (gen != generation || isFinishing()) return;
@@ -139,7 +140,8 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
 
     /** Each support button is shown until what it installs is installed. */
     private void showSupportButtons() {
-        findViewById(R.id.install_x86).setVisibility(box64Installed() ? View.GONE : View.VISIBLE);
+        findViewById(R.id.install_x86).setVisibility(box64Installed() || !paths.distribution.hasX86Support()
+                ? View.GONE : View.VISIBLE);
         findViewById(R.id.install_braille).setVisibility(Braille.installed(paths) ? View.GONE : View.VISIBLE);
     }
 
@@ -193,7 +195,7 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
     public void onSoftwareFinished(String op, String[] args, int exit) {
         runOnUiThread(() -> {
             String what = String.join(" ", args);
-            if (op.equals("install-deb") || op.equals("appimage-install")) what = new File(what).getName();
+            if (op.equals("install-file") || op.equals("appimage-install")) what = new File(what).getName();
             status.setText(exit == 0 ? getString(R.string.software_finished, op, what)
                     : getString(R.string.software_failed, op, what, exit));
             showSupportButtons();
@@ -201,16 +203,20 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         });
     }
 
-    private void onDebPicked(Uri uri) {
+    private void onPackageFilePicked(Uri uri) {
         if (uri == null) return;
         File tmp = new File(paths.rootfs, "tmp");
-        String name = "lindeck-" + safeName(uri, "package.deb");
-        if (!name.endsWith(".deb")) name += ".deb";
+        String extension = paths.distribution.packageExtension;
+        String name = "lindeck-" + safeName(uri, "package." + extension);
+        // pacman also takes .pkg.tar.xz and other compressions.
+        boolean known = name.endsWith("." + extension)
+                || (paths.distribution == Distribution.ARCH && name.matches(".*\\.pkg\\.tar(\\.[a-z0-9]+)?"));
+        if (!known) name += "." + extension;
         String finalName = name;
         loader.execute(() -> {
             try {
                 copy(uri, new File(tmp, finalName));
-                runOnUiThread(() -> run("install-deb", "/tmp/" + finalName));
+                runOnUiThread(() -> run("install-file", "/tmp/" + finalName));
             } catch (IOException e) {
                 runOnUiThread(() -> status.setText(getString(R.string.software_copy_failed, e.getMessage())));
             }
