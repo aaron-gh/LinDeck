@@ -78,7 +78,10 @@ android {
                 signingConfig = signingConfigs.lindeck
             }
         }
+        // Development builds are debuggable, so that adb can read their files (run-as);
+        // stable releases are not.
         release {
+            debuggable = !isRelease
             if (signWithLindeckKey) {
                 signingConfig = signingConfigs.lindeck
             }
