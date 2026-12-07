@@ -425,12 +425,13 @@ The Fenrir key is Insert, the keypad 0 or Meta. Fenrir key+keypad 9 and Fenrir k
 - **Read New Output**: the Android screen reader reads new output as it arrives.
 - **Command**: Enter runs the command. While a command runs, Enter sends the line to it, such as `y` to a question. Up and Down go through earlier commands.
 - **Send Ctrl+C**, or Ctrl+C in **Command**: stops the running command.
+- Ctrl+D in an empty **Command**: ends the input of the running command, such as `cat` or `python3`.
 - **Command History**: the last 500 commands, newest first. Choosing one puts it in **Command**.
 - **End Shell** and **Start Shell**. **Copy Output** copies every line.
 
 A command that ends with an error shows its exit status. The shell keeps running when you leave **Terminal** or stop a session, until you choose **End Shell** or enter `exit`.
 
-The shell doesn't run in a terminal: programs that draw the whole screen, such as `nano` and `top`, don't work. Pagers are turned off: commands such as `git log` print their text. To run a command as the session user, use `su user -c 'COMMAND'`.
+The shell runs on a terminal with the type `dumb`, 80 columns wide. Questions such as those of `dpkg-reconfigure` are asked as lines of text (the Readline frontend of debconf). Programs that draw the whole screen, such as `nano` and `top`, don't work. Pagers are turned off: commands such as `git log` print their text. Without Python in the distribution, the shell reads a pipe instead of a terminal, and programs that need a terminal don't work. To run a command as the session user, use `su user -c 'COMMAND'`.
 
 ## Update LinDeck {#updates}
 

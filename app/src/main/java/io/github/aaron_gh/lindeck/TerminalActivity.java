@@ -24,7 +24,8 @@ import java.util.List;
 
 /**
  * A root shell in the chosen distribution (Terminal) with its output as a list of lines. Enter runs
- * the command or sends the line to the running command; Up and Down go through the command history.
+ * the command or sends the line to the running command; Up and Down go through the command history;
+ * Ctrl+C interrupts and Ctrl+D in the empty field ends the command's input.
  * New output is read by the Android screen reader. Keyboard capture pauses while it is open.
  */
 public class TerminalActivity extends AppCompatActivity implements Terminal.Listener {
@@ -209,6 +210,10 @@ public class TerminalActivity extends AppCompatActivity implements Terminal.List
                 if (down && e.getRepeatCount() == 0) interrupt();
                 return true;
             }
+            if (code == KeyEvent.KEYCODE_D && e.isCtrlPressed() && field.length() == 0 && terminal.onTerminal()) {
+                if (down && e.getRepeatCount() == 0) terminal.endOfInput();
+                return true;
+            }
         }
         return super.dispatchKeyEvent(e);
     }
@@ -225,7 +230,8 @@ public class TerminalActivity extends AppCompatActivity implements Terminal.List
     private void interrupt() {
         historyIndex = -1;
         field.setText("");
-        if (terminal.state() == Terminal.State.RUNNING) terminal.interrupt();
+        Terminal.State s = terminal.state();
+        if (s == Terminal.State.RUNNING || s == Terminal.State.MORE) terminal.interrupt();
     }
 
     private void browseHistory(int step) {

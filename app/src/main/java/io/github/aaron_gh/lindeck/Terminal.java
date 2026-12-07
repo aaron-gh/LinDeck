@@ -26,8 +26,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The Terminal screen's shell: an interactive root bash in the chosen distribution that reads lines
- * through a pipe (terminal-rc.sh). Its output is kept as lines; the last line can be open (no line
+ * The Terminal screen's shell: an interactive root bash in the chosen distribution on a
+ * pseudo-terminal (terminal-pty.py), or reading a pipe when the distribution has no Python
+ * (terminal-rc.sh). Its output is kept as lines; the last line can be open (no line
  * end yet), such as the prompt or a question. The shell runs until it exits or is ended, also while
  * the screen is closed. Stopping a session doesn't end it (ProcessKiller leaves {@link #processTree}).
  */
@@ -68,6 +69,12 @@ final class Terminal {
     private boolean commandSent;
     private Process process;
     private volatile int shellPid;
+    /** The shell runs on a terminal: Ctrl+C and Ctrl+D are sent as characters. */
+    private volatile boolean tty;
+    /** The line last sent, with its line end, while output can still be its echo; or null. */
+    private String echo;
+    /** Characters of echo matched so far; held back until it is clear whether they are the echo. */
+    private int echoMatched;
     /** Input typed before the shell started. */
     private final StringBuilder pending = new StringBuilder();
     private boolean notifyPosted;
@@ -179,8 +186,15 @@ final class Terminal {
                 env.put("DISPLAY", ":1");
                 env.put("XAUTHORITY", "/home/user/.Xauthority");
             }
-            p = new Proot(paths).command(true, env, "/bin/bash", "--noediting", "--rcfile", "/run/lindeck/distro/terminal-rc.sh", "-i")
-                    .start();
+            String[] shell = {"/bin/bash", "--noediting", "--rcfile", "/run/lindeck/distro/terminal-rc.sh", "-i"};
+            if (hasPython(paths)) {
+                String[] argv = new String[shell.length + 2];
+                argv[0] = "/usr/bin/python3";
+                argv[1] = "/run/lindeck/distro/terminal-pty.py";
+                System.arraycopy(shell, 0, argv, 2, shell.length);
+                shell = argv;
+            }
+            p = new Proot(paths).command(true, env, shell).start();
         } catch (IOException e) {
             synchronized (this) {
                 addLine(app.getString(R.string.terminal_start_failed, e.getMessage()), false);
@@ -221,6 +235,9 @@ final class Terminal {
             addLine(app.getString(R.string.terminal_exited, status), false);
             process = null;
             shellPid = 0;
+            tty = false;
+            echo = null;
+            echoMatched = 0;
             state = State.STOPPED;
             running = "";
             marker = null;
@@ -256,19 +273,28 @@ final class Terminal {
             state = State.RUNNING;
             commandSent = true;
         }
-        String echo = open + text;
+        String line = open + text;
         open.setLength(0);
-        addLine(echo, true);
+        addLine(line, true);
+        // Programs that read lines with readline write them again.
+        echo = text.isEmpty() ? null : text + "\n";
+        echoMatched = 0;
         if (process != null) write(text + "\n");
         else pending.append(text).append('\n');
         changed();
     }
 
     /**
-     * Sends SIGINT to the shell and the processes it started, as Ctrl+C in a terminal does to the
-     * foreground process group: the command and the rest of its command line end.
+     * Ctrl+C. Without a terminal, sends SIGINT to the shell and the processes it started, as a
+     * terminal does to the foreground process group: the command and the rest of its command line end.
      */
     void interrupt() {
+        if (tty) {
+            synchronized (this) {
+                write("\u0003");
+            }
+            return;
+        }
         int pid = shellPid;
         if (pid == 0) return;
         List<Integer> pids = descendants(pid);
@@ -279,6 +305,23 @@ final class Terminal {
             } catch (ErrnoException ignored) {
             }
         }
+    }
+
+    /** Ctrl+D: on a terminal, ends the input of the running command. */
+    void endOfInput() {
+        if (!tty) return;
+        synchronized (this) {
+            write("\u0004");
+        }
+    }
+
+    synchronized boolean onTerminal() {
+        return tty;
+    }
+
+    /** /usr/bin/python3, often a link to a path that only exists in the distribution. */
+    private static boolean hasPython(Paths paths) {
+        return Files.exists(new File(paths.rootfs, "usr/bin/python3").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS);
     }
 
     /** Ends the shell and the processes it started. */
@@ -301,7 +344,10 @@ final class Terminal {
         p.destroy();
     }
 
-    /** The shell's processes, its proot and what the shell started, for ProcessKiller to leave running. */
+    /**
+     * The shell's processes: what the shell started, the shell, and its parents up to LinDeck (the
+     * terminal helper and proot), for ProcessKiller to leave running.
+     */
     static Set<Integer> processTree() {
         Terminal t;
         synchronized (Terminal.class) {
@@ -312,8 +358,9 @@ final class Terminal {
         Map<Integer, Integer> parents = parents();
         Set<Integer> out = new HashSet<>(descendants(pid, parents));
         out.add(pid);
-        Integer proot = parents.get(pid);
-        if (proot != null) out.add(proot);
+        int me = android.os.Process.myPid();
+        Integer parent = parents.get(pid);
+        while (parent != null && parent > 1 && parent != me && out.add(parent)) parent = parents.get(parent);
         return out;
     }
 
@@ -364,7 +411,19 @@ final class Terminal {
     private void feed(char[] buf, int n) {
         for (int i = 0; i < n; i++) {
             char c = buf[i];
+            if (echo != null) {
+                // A terminal ends lines with \r\n.
+                if (c == '\r' && echo.charAt(echoMatched) == '\n') continue;
+                if (c == echo.charAt(echoMatched)) {
+                    if (++echoMatched == echo.length()) echo = null;
+                    continue;
+                }
+                String held = echo.substring(0, echoMatched);
+                echo = null;
+                feed(held.toCharArray(), held.length());
+            }
             if (marker != null) {
+                if (c == '\r') continue;
                 if (c == '\n') {
                     String m = marker.toString();
                     marker = null;
@@ -433,7 +492,9 @@ final class Terminal {
     private void onMarker(String m) {
         if (m.startsWith("pid ")) {
             try {
-                shellPid = Integer.parseInt(m.substring(4).trim());
+                String[] parts = m.split(" ");
+                shellPid = Integer.parseInt(parts[1]);
+                tty = parts.length > 2 && parts[2].equals("tty");
             } catch (NumberFormatException ignored) {
             }
         } else if (m.startsWith("prompt ")) {
