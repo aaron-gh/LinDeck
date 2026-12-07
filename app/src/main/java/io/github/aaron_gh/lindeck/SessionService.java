@@ -56,6 +56,8 @@ public class SessionService extends Service {
     static final String EXTRA_DESKTOP_FILE = "desktop_file";
     /** Applies changed audio input settings to the running session. */
     static final String ACTION_AUDIO_INPUT = "audio_input";
+    /** The Jobs.Job id of a task action, from {@link #request}. */
+    static final String EXTRA_JOB = "job";
 
     interface SoftwareListener {
         void onSoftwareFinished(String op, String[] args, int status);
@@ -91,6 +93,13 @@ public class SessionService extends Service {
     private ScreenReaderRunner screenReader;
     private Process rootHelper;
     private PowerManager.WakeLock wakeLock;
+    /** The job of the WORKING state: a task, or the session starting. Stop cancels it. */
+    private volatile Jobs.Job workingJob;
+    private volatile Jobs.Job restartJob;
+    private final Jobs.Listener jobsListener = this::updateNotification;
+    private String notifiedText;
+    private int notifiedProgress = -2;
+    private long notifiedAt;
 
     static void addListener(StateListener l) {
         listeners.add(l);
@@ -121,6 +130,102 @@ public class SessionService extends Service {
         c.startForegroundService(intent);
     }
 
+    /** Sends a task action with a new job, which shows on its button and in JobsView from now on. */
+    static Jobs.Job request(Context c, String action) {
+        return request(c, new Intent(c, SessionService.class).setAction(action));
+    }
+
+    static Jobs.Job request(Context c, Intent intent) {
+        Jobs.Job j = newJob(c, intent);
+        if (j != null) intent.putExtra(EXTRA_JOB, j.id);
+        send(c, intent);
+        return j;
+    }
+
+    /** The job of a task action, or null for other actions. */
+    static Jobs.Job newJob(Context c, Intent intent) {
+        String action = intent.getAction();
+        if (action == null) return null;
+        String label = Settings.distribution(c).label;
+        switch (action) {
+            case ACTION_INSTALL:
+                return Jobs.add("install", c.getString(R.string.job_install, label), c.getString(R.string.job_install_done, label));
+            case ACTION_SETUP:
+                return Jobs.add("setup", c.getString(R.string.job_setup), c.getString(R.string.job_setup_done));
+            case ACTION_BUILD_LINDA:
+                return Jobs.add("build-linda", c.getString(R.string.job_build_linda), c.getString(R.string.job_build_linda_done));
+            case ACTION_CLEAN_LINDA_BUILD:
+                return Jobs.add("clean-linda", c.getString(R.string.job_clean_linda), c.getString(R.string.job_clean_linda_done));
+            case ACTION_REMOVE_DESKTOP: {
+                String name = desktopName(c, intent.getStringExtra(EXTRA_DESKTOP));
+                return Jobs.add("remove-desktop", c.getString(R.string.job_remove_desktop, name),
+                        c.getString(R.string.job_remove_desktop_done, name));
+            }
+            case ACTION_COMMAND:
+                return Jobs.add("command", c.getString(R.string.job_command), c.getString(R.string.job_command_done));
+            case ACTION_START:
+                return Jobs.add("session", c.getString(R.string.job_start_session), "");
+            case ACTION_RESTART:
+                return Jobs.add("session", c.getString(R.string.job_restart_session), "");
+            case ACTION_SOFTWARE: {
+                String op = intent.getStringExtra(EXTRA_SOFTWARE_OP);
+                String[] args = intent.getStringArrayExtra(EXTRA_SOFTWARE_ARGS);
+                return op == null ? null : softwareJob(c, op, args != null ? args : new String[0]);
+            }
+            default:
+                return null;
+        }
+    }
+
+    /** The key of a software.py operation's job; install and remove are per package. */
+    static String softwareKey(String op, String... args) {
+        if ("install".equals(op) || "remove".equals(op)) return "software:" + op + ":" + String.join(" ", args);
+        if ("install-deb".equals(op)) op = "install-file";
+        return "software:" + op;
+    }
+
+    private static Jobs.Job softwareJob(Context c, String op, String[] args) {
+        String what = String.join(" ", args);
+        String key = softwareKey(op, args);
+        switch (op) {
+            case "install":
+                return Jobs.add(key, c.getString(R.string.job_software_install, what), c.getString(R.string.job_software_install_done, what));
+            case "remove":
+                return Jobs.add(key, c.getString(R.string.job_software_remove, what), c.getString(R.string.job_software_remove_done, what));
+            case "upgrade":
+                return Jobs.add(key, c.getString(R.string.job_software_upgrade), c.getString(R.string.job_software_upgrade_done));
+            case "x86-support":
+                return Jobs.add(key, c.getString(R.string.job_software_x86), c.getString(R.string.job_software_x86_done));
+            case "braille-support":
+                return Jobs.add(key, c.getString(R.string.job_software_braille), c.getString(R.string.job_software_braille_done));
+            default: {
+                // install-file and appimage-install: a path; the Software screen's copies start with "lindeck-".
+                String name = new File(what).getName();
+                if (name.startsWith("lindeck-")) name = name.substring("lindeck-".length());
+                return Jobs.add(key, c.getString(R.string.job_software_install, name), c.getString(R.string.job_software_install_done, name));
+            }
+        }
+    }
+
+    static String desktopName(Context c, String desktop) {
+        String[] names = c.getResources().getStringArray(R.array.desktop_names);
+        for (int i = 0; i < Settings.DESKTOPS.length; i++) {
+            if (Settings.DESKTOPS[i].equals(desktop)) return names[i].replaceAll(" \\(.*\\)$", "");
+        }
+        return String.valueOf(desktop);
+    }
+
+    /** The number of steps a script in assets/distro declares with "steps N"; 0 when none. */
+    private int scriptSteps(String name) {
+        try (java.io.InputStream in = getAssets().open("distro/" + name)) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^steps (\\d+)")
+                    .matcher(new String(SoftwareSupport.readAll(in), java.nio.charset.StandardCharsets.UTF_8));
+            return m.find() ? Integer.parseInt(m.group(1)) : 0;
+        } catch (IOException | NumberFormatException e) {
+            return 0;
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -132,6 +237,7 @@ public class SessionService extends Service {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, getString(R.string.channel_session),
                 NotificationManager.IMPORTANCE_LOW));
+        Jobs.addListener(jobsListener);
     }
 
     @Override
@@ -140,6 +246,9 @@ public class SessionService extends Service {
         if (state == State.IDLE && session == null) usePathsOfChosenDistribution();
         String action = intent != null ? intent.getAction() : null;
         if (action == null) action = "";
+        Jobs.Job job = intent != null ? Jobs.get(intent.getIntExtra(EXTRA_JOB, 0)) : null;
+        if (job == null && intent != null) job = newJob(this, intent);
+        Jobs.Job j = job;
         switch (action) {
             case ACTION_STOP:
                 restartPending = false;
@@ -147,35 +256,43 @@ public class SessionService extends Service {
                 return START_NOT_STICKY;
             case ACTION_REMOVE_DESKTOP: {
                 String desktop = intent.getStringExtra(EXTRA_DESKTOP);
-                if (desktop != null) taskBeside(getString(R.string.status_removing_desktop, desktop),
-                        () -> runRoot("/bin/bash", "/run/lindeck/distro/desktops.sh", "remove", desktop));
+                if (desktop != null) taskBeside(j, () -> runRoot("/bin/bash", "/run/lindeck/distro/desktops.sh", "remove", desktop));
+                else Jobs.finish(j, false, null);
                 break;
             }
             case ACTION_CLEAN_LINDA_BUILD:
-                taskBeside(getString(R.string.status_cleaning_linda), () -> runRoot("/bin/bash", "/run/lindeck/distro/clean-linda-build.sh"));
+                taskBeside(j, () -> runRoot("/bin/bash", "/run/lindeck/distro/clean-linda-build.sh"));
                 break;
             case ACTION_RESTART:
                 if (session != null) {
+                    restartJob = j;
+                    if (j != null) {
+                        j.queued = false;
+                        Jobs.step(j, getString(R.string.job_step_stop));
+                    }
                     restartPending = true;
                     stopSession();
                 } else if (state == State.IDLE) {
                     setState(State.WORKING, getString(R.string.status_starting));
-                    new Thread(this::startSession, "session").start();
+                    new Thread(() -> startSession(j), "session").start();
+                } else {
+                    Jobs.finish(j, false, getString(R.string.job_session_busy));
                 }
                 return START_NOT_STICKY;
             case ACTION_INSTALL:
-                task(getString(R.string.status_installing, paths.distribution.label), this::install);
+                task(j, this::install);
                 break;
             case ACTION_SETUP:
-                task(getString(R.string.status_setup), this::setup);
+                task(j, this::setup);
                 break;
             case ACTION_BUILD_LINDA:
                 // Builds compile in parallel: every CPU.
-                task(getString(R.string.status_building_linda), () -> runRoot(false, "/bin/bash", "/run/lindeck/distro/build-linda.sh"));
+                task(j, () -> runRoot(false, "/bin/bash", "/run/lindeck/distro/build-linda.sh"));
                 break;
             case ACTION_COMMAND: {
                 String cmd = intent.getStringExtra(EXTRA_COMMAND);
-                if (cmd != null) command(cmd);
+                if (cmd != null) command(j, cmd);
+                else Jobs.finish(j, false, null);
                 break;
             }
             case ACTION_USER_COMMAND: {
@@ -211,7 +328,7 @@ public class SessionService extends Service {
             case ACTION_SOFTWARE: {
                 String op = intent.getStringExtra(EXTRA_SOFTWARE_OP);
                 String[] args = intent.getStringArrayExtra(EXTRA_SOFTWARE_ARGS);
-                if (op != null) software(op, args != null ? args : new String[0]);
+                if (op != null) software(j, op, args != null ? args : new String[0]);
                 break;
             }
             case ACTION_LAUNCH: {
@@ -229,9 +346,11 @@ public class SessionService extends Service {
             case ACTION_START:
                 if (state == State.IDLE) {
                     setState(State.WORKING, getString(R.string.status_starting));
-                    new Thread(this::startSession, "session").start();
+                    new Thread(() -> startSession(j), "session").start();
+                } else {
+                    Log.line("Busy: " + detail);
+                    Jobs.finish(j, false, getString(R.string.job_session_busy));
                 }
-                else Log.line("Busy: " + detail);
                 break;
             default:
                 if (state == State.IDLE) stopSelfIfIdle();
@@ -278,68 +397,73 @@ public class SessionService extends Service {
         }
     }
 
+    /** A task's work; it succeeded when it returns 0. */
     interface Task {
-        void run() throws Exception;
+        int run() throws Exception;
+    }
+
+    /** Runs a task's work as its job on the calling thread, and ends the job. */
+    private static void runJob(Jobs.Job job, Task t) {
+        if (job != null) {
+            Jobs.begin(job);
+            Log.line("== " + job.title);
+        }
+        boolean ok = false;
+        try {
+            ok = t.run() == 0;
+        } catch (Exception e) {
+            Log.line("Failed: " + e.getMessage());
+        }
+        Jobs.finish(job, ok, null);
     }
 
     /** As {@link #task}, and during a session beside it, without changing the session's state. */
-    private void taskBeside(String label, Task t) {
+    private void taskBeside(Jobs.Job job, Task t) {
         if (state != State.RUNNING) {
-            task(label, t);
+            task(job, t);
             return;
         }
-        new Thread(() -> {
-            Log.line(label);
-            try {
-                t.run();
-            } catch (Exception e) {
-                Log.line("Failed: " + e.getMessage());
-            }
-        }, "task beside session").start();
+        new Thread(() -> runJob(job, t), "task beside session").start();
     }
 
-    private void task(String label, Task t) {
+    private void task(Jobs.Job job, Task t) {
         worker.execute(() -> {
             if (state == State.RUNNING) {
                 Log.line("Stop the session first.");
+                if (job != null) Jobs.finish(job, false, getString(R.string.job_stop_session_first, job.title));
                 return;
             }
-            setState(State.WORKING, label);
-            try {
-                t.run();
-            } catch (Exception e) {
-                Log.line("Failed: " + e.getMessage());
-            }
+            workingJob = job;
+            setState(State.WORKING, job != null ? job.title : "");
+            runJob(job, t);
+            workingJob = null;
             setState(State.IDLE, "");
             stopSelfIfIdle();
         });
     }
 
     /** Runs a root command; during a session it runs beside it without changing the state. */
-    private void command(String cmd) {
+    private void command(Jobs.Job job, String cmd) {
         if (state != State.RUNNING) {
-            task(getString(R.string.status_command), () -> runRoot("/bin/bash", "-lc", cmd));
+            task(job, () -> runRoot("/bin/bash", "-lc", cmd));
             return;
         }
-        new Thread(() -> {
-            try {
-                Map<String, String> env = new HashMap<>();
-                env.put("DISPLAY", ":1");
-                env.put("XAUTHORITY", "/home/user/.Xauthority");
-                int status = proot.run(true, env, "/bin/bash", "-lc", cmd);
-                Log.line("Exit status " + status);
-            } catch (Exception e) {
-                Log.line("Failed: " + e.getMessage());
-            }
-        }, "command").start();
+        new Thread(() -> runJob(job, () -> {
+            Map<String, String> env = new HashMap<>();
+            env.put("DISPLAY", ":1");
+            env.put("XAUTHORITY", "/home/user/.Xauthority");
+            int status = proot.run(true, env, "/bin/bash", "-lc", cmd);
+            Log.line("Exit status " + status);
+            return status;
+        }), "command").start();
     }
 
     /**
      * Runs a software.py operation. Without a session it runs as a task (WORKING state); during a
      * session it runs beside it, so packages can be installed while the desktop is in use.
      */
-    private void software(String op, String[] args) {
-        String label = getString(R.string.status_software, op + (args.length > 0 ? " " + String.join(" ", args) : ""));
+    private void software(Jobs.Job job, String op, String[] args) {
+        String label = op + (args.length > 0 ? " " + String.join(" ", args) : "");
         Task t = () -> {
             int status = -1;
             try {
@@ -354,35 +478,36 @@ public class SessionService extends Service {
                 Log.line("== " + label);
                 status = proot.run(asRoot, state != State.RUNNING, null, argv);
                 Log.line("Exit status " + status);
+                return status;
             } finally {
                 for (SoftwareListener l : softwareListeners) l.onSoftwareFinished(op, args, status);
             }
         };
         if (state == State.RUNNING) {
-            softwareWorker.execute(() -> {
-                try {
-                    t.run();
-                } catch (Exception e) {
-                    Log.line("Failed: " + e.getMessage());
-                }
-            });
+            softwareWorker.execute(() -> runJob(job, t));
         } else {
-            task(label, t);
+            task(job, t);
         }
     }
 
-    private void install() throws Exception {
+    /** Downloads the distribution (step 1), then runs setup.sh (its steps follow). */
+    private int install() throws Exception {
+        Jobs.Job job = Jobs.current();
         if (!paths.rootfsInstalled()) {
-            new RootfsInstaller(paths).install();
+            if (job != null) {
+                Jobs.step(job, 1, 1 + scriptSteps("setup.sh"), getString(R.string.job_download, paths.distribution.label));
+                job.stepOffset = 1;
+            }
+            new RootfsInstaller(paths, f -> Jobs.within(job, f)).install();
         } else {
             Log.line(paths.distribution.label + " is already extracted");
         }
-        setup();
+        return setup();
     }
 
-    private void setup() throws Exception {
+    private int setup() throws Exception {
         if (!paths.rootfsInstalled()) throw new IOException("Install " + paths.distribution.label + " first");
-        if (runScript("/run/lindeck/distro/setup.sh") != 0) throw new IOException("setup.sh failed");
+        return runScript("/run/lindeck/distro/setup.sh");
     }
 
     private int runScript(String script) throws Exception {
@@ -443,13 +568,18 @@ public class SessionService extends Service {
         }
     }
 
-    private void startSession() {
+    private void startSession(Jobs.Job job) {
+        if (job != null) Jobs.begin(job);
         if (!paths.desktopInstalled()) {
             Log.line("Install the desktop first.");
+            Jobs.finish(job, false, getString(R.string.job_session_not_installed, paths.distribution.label));
+            setState(State.IDLE, "");
             stopSelfIfIdle();
             return;
         }
+        workingJob = job;
         try {
+            if (job != null) Jobs.step(job, getString(R.string.job_step_prepare));
             prepare();
             // Installs from before app-compat.sh or its bwrap replacement existed: add them once.
             if (!new java.io.File(paths.rootfs, "etc/profile.d/lindeck-apps.sh").isFile()
@@ -471,12 +601,14 @@ public class SessionService extends Service {
             String desktop = Settings.desktop(this);
             env.put("LINDECK_DESKTOP", desktop);
             boolean console = Settings.console(this);
-            if (!console) installDesktopIfMissing(desktop);
+            if (!console) installDesktopIfMissing(job, desktop);
             if (console && !new File(paths.rootfs, "usr/bin/fenrir").exists()
                     && !new File(paths.rootfs, "usr/local/bin/fenrir").exists()) {
                 Log.line("Installing Fenrir for console mode");
+                if (job != null) Jobs.step(job, getString(R.string.job_step_fenrir));
                 proot.run(true, true, null, "/bin/bash", "/run/lindeck/distro/fenrir-setup.sh");
             }
+            if (job != null) Jobs.step(job, getString(console ? R.string.job_step_start_console : R.string.job_step_start));
             clearTemporaryFiles();
             Process p = proot.command(false, env, "/bin/bash",
                     console ? "/run/lindeck/distro/console.sh" : "/run/lindeck/distro/session.sh").start();
@@ -487,6 +619,8 @@ public class SessionService extends Service {
                 screenReader.start(Settings.screenReader(this));
             }
             acquireWakeLock();
+            workingJob = null;
+            Jobs.finish(job, true, null);
             setState(State.RUNNING, getString(R.string.status_running));
             Proot.pump(p, "");
             int status = p.waitFor();
@@ -494,6 +628,8 @@ public class SessionService extends Service {
         } catch (Exception e) {
             Log.line("Session failed: " + e.getMessage());
         }
+        workingJob = null;
+        Jobs.finish(job, false, getString(R.string.job_session_failed));
         cleanUp();
     }
 
@@ -501,10 +637,11 @@ public class SessionService extends Service {
      * What a reboot clears: /tmp (also /dev/shm) with the session's runtime directory, X and ICE
      * sockets and locks, D-Bus and speech-dispatcher sockets; and LinDeck's own sockets in /run/lindeck.
      */
-    private void installDesktopIfMissing(String desktop) throws Exception {
+    private void installDesktopIfMissing(Jobs.Job job, String desktop) throws Exception {
         for (int i = 0; i < Settings.DESKTOPS.length; i++) {
             if (!Settings.DESKTOPS[i].equals(desktop)) continue;
             if (new File(paths.rootfs, "usr/bin/" + Settings.DESKTOP_BINARIES[i]).exists()) return;
+            if (job != null) Jobs.step(job, getString(R.string.job_step_desktop, desktopName(this, desktop)));
             setState(State.WORKING, getString(R.string.status_installing_desktop, desktop));
             Log.line("Installing desktop " + desktop);
             proot.run(true, true, null, "/bin/bash", "/run/lindeck/distro/desktops.sh", "install", desktop);
@@ -530,6 +667,7 @@ public class SessionService extends Service {
             killer.start();
         } else if (state == State.WORKING) {
             Log.line("Cancelling: " + detail);
+            Jobs.cancel(workingJob);
             new Thread(ProcessKiller::killAll, "cancel task").start();
         } else {
             stopSelfIfIdle();
@@ -565,7 +703,9 @@ public class SessionService extends Service {
             restartPending = false;
             Log.line("Restarting session");
             setState(State.WORKING, getString(R.string.status_starting));
-            new Thread(this::startSession, "session").start();
+            Jobs.Job job = restartJob;
+            restartJob = null;
+            new Thread(() -> startSession(job), "session").start();
             return;
         }
         setState(State.IDLE, "");
@@ -594,12 +734,45 @@ public class SessionService extends Service {
         state = s;
         detail = d;
         if (s != State.IDLE) {
-            getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(d));
+            notifiedText = null;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(this::updateNotification);
         }
         for (StateListener l : listeners) l.onState(s, d);
     }
 
+    /** The first running job, or null. */
+    private static Jobs.Job runningJob() {
+        for (Jobs.Job j : Jobs.all()) if (!j.finished() && !j.queued) return j;
+        return null;
+    }
+
+    /** The notification shows the running job, its step and its progress; on the main thread. */
+    private void updateNotification() {
+        if (state == State.IDLE) return;
+        Jobs.Job job = runningJob();
+        String text = state == State.RUNNING ? getString(R.string.status_running) : detail;
+        int progress = -2;
+        if (job != null) {
+            text = job.step.isEmpty() ? job.title : job.title + ": " + job.step;
+            double f = job.fraction();
+            progress = f < 0 ? -1 : (int) (f * 100);
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean textChanged = !text.equals(notifiedText);
+        if (!textChanged && (progress == notifiedProgress || now - notifiedAt < 1000)) return;
+        notifiedText = text;
+        notifiedProgress = progress;
+        notifiedAt = now;
+        Notification.Builder b = notificationBuilder(text);
+        if (progress >= -1) b.setProgress(100, Math.max(progress, 0), progress == -1);
+        getSystemService(NotificationManager.class).notify(NOTIFICATION, b.build());
+    }
+
     private Notification notification(String text) {
+        return notificationBuilder(text).build();
+    }
+
+    private Notification.Builder notificationBuilder(String text) {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1,
@@ -613,12 +786,12 @@ public class SessionService extends Service {
                 .addAction(new Notification.Action.Builder(null, getString(R.string.restart_session),
                         PendingIntent.getService(this, 2, new Intent(this, SessionService.class).setAction(ACTION_RESTART),
                                 PendingIntent.FLAG_IMMUTABLE)).build())
-                .setOngoing(true)
-                .build();
+                .setOngoing(true);
     }
 
     @Override
     public void onDestroy() {
+        Jobs.removeListener(jobsListener);
         if (session != null || state == State.WORKING) ProcessKiller.killAll();
         worker.shutdownNow();
         softwareWorker.shutdownNow();

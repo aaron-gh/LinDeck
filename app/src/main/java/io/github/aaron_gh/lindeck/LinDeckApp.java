@@ -25,6 +25,7 @@ public class LinDeckApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        Jobs.init(this);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override
             public void onActivityResumed(Activity a) {

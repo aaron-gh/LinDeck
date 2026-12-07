@@ -2,7 +2,7 @@
 
 LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora or Arch Linux ARM), with a desktop, a screen reader, sound and Linux apps. You use it with a keyboard: LinDeck sends the keys of a hardware keyboard to Linux, so a desktop screen reader such as LINDA reads the Linux desktop, apps and web pages the way it does on a computer. LinDeck doesn't need root.
 
-The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature. The same guide is in the app: choose **User Guide** on the main screen.
+The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature. The same guide is in the app: choose **User Guide** in the **App** tab.
 
 ## Features
 

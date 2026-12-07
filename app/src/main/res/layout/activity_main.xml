@@ -1,351 +1,470 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true">
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
 
-    <LinearLayout
+    <TextView
+        android:id="@+id/status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="16dp">
+        android:accessibilityHeading="true"
+        android:accessibilityLiveRegion="polite"
+        android:paddingStart="16dp"
+        android:paddingTop="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:textAppearance="?attr/textAppearanceTitleLarge" />
 
-        <TextView
-            android:id="@+id/status"
+    <io.github.aaron_gh.lindeck.JobsView
+        android:id="@+id/jobs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp" />
+
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/tabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:tabMode="auto" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <!-- Session -->
+        <ScrollView
+            android:id="@+id/page_session"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:accessibilityHeading="true"
-            android:accessibilityLiveRegion="polite"
-            android:textAppearance="?attr/textAppearanceTitleLarge" />
+            android:layout_height="match_parent">
 
-        <Button
-            android:id="@+id/user_guide"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/user_guide" />
-
-        <Button
-            android:id="@+id/welcome"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/welcome_guide" />
-
-        <Button
-            android:id="@+id/session"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/start_session" />
-
-        <Button
-            android:id="@+id/restart"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/restart_session" />
-
-        <Button
-            android:id="@+id/desktop_view"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/desktop_view" />
-
-        <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/capture"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/keyboard_capture" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/capture_hint" />
-
-        <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/capture_other_apps"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/keyboard_capture_other_apps" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/capture_other_apps_hint" />
-
-        <TextView
-            android:id="@+id/service_state"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" />
-
-        <Button
-            android:id="@+id/accessibility"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/accessibility_settings" />
-
-        <Button
-            android:id="@+id/profiles"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/input_profiles" />
-
-        <Button
-            android:id="@+id/gesture_pad"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/open_gesture_pad" />
-
-        <Button
-            android:id="@+id/type_text"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/type_text" />
-
-        <Button
-            android:id="@+id/software"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/software" />
-
-        <Button
-            android:id="@+id/audio_input"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/audio_input" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:accessibilityHeading="true"
-            android:text="@string/session_type"
-            android:textAppearance="?attr/textAppearanceTitleMedium" />
-
-        <RadioGroup
-            android:id="@+id/session_type"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content">
-
-            <RadioButton
-                android:id="@+id/session_desktop"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/session_desktop" />
+                android:orientation="vertical"
+                android:padding="16dp">
 
-            <RadioButton
-                android:id="@+id/session_console"
+                <Button
+                    android:id="@+id/session"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/start_session" />
+
+                <Button
+                    android:id="@+id/restart"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/restart_session" />
+
+                <Button
+                    android:id="@+id/desktop_view"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/desktop_view" />
+
+                <Button
+                    android:id="@+id/type_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/type_text" />
+
+                <Button
+                    android:id="@+id/gesture_pad"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/open_gesture_pad" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- Settings -->
+        <ScrollView
+            android:id="@+id/page_settings"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/session_console" />
-        </RadioGroup>
+                android:orientation="vertical"
+                android:padding="16dp">
 
-        <TextView
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:accessibilityHeading="true"
+                    android:text="@string/session_type"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                <RadioGroup
+                    android:id="@+id/session_type"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <RadioButton
+                        android:id="@+id/session_desktop"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/session_desktop" />
+
+                    <RadioButton
+                        android:id="@+id/session_console"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/session_console" />
+                </RadioGroup>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:accessibilityHeading="true"
+                    android:text="@string/desktop"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                <RadioGroup
+                    android:id="@+id/desktop"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:accessibilityHeading="true"
+                    android:text="@string/screen_reader"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                <RadioGroup
+                    android:id="@+id/screen_reader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <RadioButton
+                        android:id="@+id/sr_linda"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/sr_linda" />
+
+                    <RadioButton
+                        android:id="@+id/sr_orca"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/sr_orca" />
+
+                    <RadioButton
+                        android:id="@+id/sr_none"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/sr_none" />
+                </RadioGroup>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:hint="@string/xkb_layout">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/xkb_layout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="text" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/geometry">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/geometry"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="text" />
+                </com.google.android.material.textfield.TextInputLayout>
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- Input -->
+        <ScrollView
+            android:id="@+id/page_input"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:accessibilityHeading="true"
-            android:text="@string/desktop"
-            android:textAppearance="?attr/textAppearanceTitleMedium" />
+            android:layout_height="match_parent"
+            android:visibility="gone">
 
-        <RadioGroup
-            android:id="@+id/desktop"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:accessibilityHeading="true"
-            android:text="@string/screen_reader"
-            android:textAppearance="?attr/textAppearanceTitleMedium" />
-
-        <RadioGroup
-            android:id="@+id/screen_reader"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content">
-
-            <RadioButton
-                android:id="@+id/sr_linda"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/sr_linda" />
+                android:orientation="vertical"
+                android:padding="16dp">
 
-            <RadioButton
-                android:id="@+id/sr_orca"
+                <TextView
+                    android:id="@+id/service_state"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <Button
+                    android:id="@+id/accessibility"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/accessibility_settings" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/capture"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="@string/keyboard_capture" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/capture_hint" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/capture_other_apps"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="@string/keyboard_capture_other_apps" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/capture_other_apps_hint" />
+
+                <Button
+                    android:id="@+id/profiles"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/input_profiles" />
+
+                <Button
+                    android:id="@+id/audio_input"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/audio_input" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- Linux -->
+        <ScrollView
+            android:id="@+id/page_linux"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/sr_orca" />
+                android:orientation="vertical"
+                android:padding="16dp">
 
-            <RadioButton
-                android:id="@+id/sr_none"
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:accessibilityHeading="true"
+                    android:text="@string/distribution"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                <RadioGroup
+                    android:id="@+id/distribution"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/distribution_hint" />
+
+                <Button
+                    android:id="@+id/install"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <Button
+                    android:id="@+id/setup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/run_setup" />
+
+                <Button
+                    android:id="@+id/software"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/software" />
+
+                <Button
+                    android:id="@+id/remove_desktop"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/remove_desktop" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:accessibilityHeading="true"
+                    android:text="@string/linda"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                <Button
+                    android:id="@+id/build_linda"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/build_linda" />
+
+                <Button
+                    android:id="@+id/clean_linda"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/clean_linda_build" />
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:hint="@string/command">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/command"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:imeOptions="actionGo"
+                        android:inputType="text" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <Button
+                    android:id="@+id/run_command"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/run_command" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/run_command_hint" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- App -->
+        <ScrollView
+            android:id="@+id/page_app"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/sr_none" />
-        </RadioGroup>
+                android:orientation="vertical"
+                android:padding="16dp">
 
-        <com.google.android.material.textfield.TextInputLayout
+                <Button
+                    android:id="@+id/user_guide"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/user_guide" />
+
+                <Button
+                    android:id="@+id/welcome"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/welcome_guide" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:accessibilityHeading="true"
+                    android:text="@string/background_running"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                <Button
+                    android:id="@+id/battery"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/battery" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/phantom_hint" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:accessibilityHeading="true"
+                    android:text="@string/updates"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                <TextView
+                    android:id="@+id/version"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textIsSelectable="true" />
+
+                <Button
+                    android:id="@+id/check_updates"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/check_for_updates" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/update_auto"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/update_auto_check" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/update_dev"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/update_dev_builds" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/update_dev_builds_hint" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- Log -->
+        <LinearLayout
+            android:id="@+id/page_log"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/xkb_layout">
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
 
-            <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/xkb_layout"
+            <Button
+                android:id="@+id/copy_log"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:inputType="text" />
-        </com.google.android.material.textfield.TextInputLayout>
+                android:layout_marginStart="16dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginEnd="16dp"
+                android:text="@string/copy_log" />
 
-        <com.google.android.material.textfield.TextInputLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/geometry">
-
-            <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/geometry"
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/log"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="text" />
-        </com.google.android.material.textfield.TextInputLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:accessibilityHeading="true"
-            android:text="@string/distribution"
-            android:textAppearance="?attr/textAppearanceTitleMedium" />
-
-        <RadioGroup
-            android:id="@+id/distribution"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/distribution_hint" />
-
-        <Button
-            android:id="@+id/install"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <Button
-            android:id="@+id/setup"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/run_setup" />
-
-        <Button
-            android:id="@+id/build_linda"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/build_linda" />
-
-        <Button
-            android:id="@+id/clean_linda"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/clean_linda_build" />
-
-        <Button
-            android:id="@+id/remove_desktop"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/remove_desktop" />
-
-        <Button
-            android:id="@+id/battery"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/battery" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/phantom_hint" />
-
-        <com.google.android.material.textfield.TextInputLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:hint="@string/command">
-
-            <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/command"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:imeOptions="actionGo"
-                android:inputType="text" />
-        </com.google.android.material.textfield.TextInputLayout>
-
-        <Button
-            android:id="@+id/run_command"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/run_command" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:accessibilityHeading="true"
-            android:text="@string/updates"
-            android:textAppearance="?attr/textAppearanceTitleMedium" />
-
-        <TextView
-            android:id="@+id/version"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textIsSelectable="true" />
-
-        <Button
-            android:id="@+id/check_updates"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/check_for_updates" />
-
-        <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/update_auto"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/update_auto_check" />
-
-        <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/update_dev"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/update_dev_builds" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/update_dev_builds_hint" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:accessibilityHeading="true"
-            android:text="@string/log"
-            android:textAppearance="?attr/textAppearanceTitleMedium" />
-
-        <Button
-            android:id="@+id/copy_log"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/copy_log" />
-
-        <TextView
-            android:id="@+id/log"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:textIsSelectable="true"
-            android:textSize="12sp" />
-    </LinearLayout>
-</ScrollView>
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:paddingBottom="16dp" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

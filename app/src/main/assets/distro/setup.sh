@@ -5,9 +5,10 @@ set -euo pipefail
 . /run/lindeck/distro/distro.sh
 # desktop_packages, for MATE.
 . /run/lindeck/distro/desktops.sh
-step() { echo "== $*"; }
+# The app reads this number before the script runs (SessionService.scriptSteps).
+steps 9
 
-step "Configure package manager"
+step "Configuring the package manager"
 case "$DISTRO" in
 debian | ubuntu)
 	cat >/etc/apt/apt.conf.d/90lindeck <<'CONF'
@@ -47,7 +48,7 @@ arch)
 	;;
 esac
 
-step "Update packages"
+step "Updating the installed packages"
 case "$DISTRO" in
 debian | ubuntu)
 	# Finishes an installation that was stopped part-way.
@@ -56,7 +57,7 @@ debian | ubuntu)
 esac
 pkg_upgrade
 
-step "Install desktop and accessibility packages"
+step "Installing the desktop and the accessibility packages"
 case "$DISTRO" in
 debian | ubuntu)
 	pkg_install \
@@ -100,7 +101,7 @@ arch)
 	;;
 esac
 
-step "Install Firefox"
+step "Installing Firefox"
 case "$DISTRO" in
 debian) pkg_install firefox-esr ;;
 ubuntu)
@@ -128,13 +129,13 @@ Package: *
 Pin: origin packages.mozilla.org
 Pin-Priority: 1000
 CONF
-	apt-get update
+	pkg_refresh
 	pkg_install firefox
 	;;
 *) pkg_install firefox ;;
 esac
 
-step "Configure locale"
+step "Setting up the language"
 case "$DISTRO" in
 debian | ubuntu | arch)
 	sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
@@ -142,10 +143,10 @@ debian | ubuntu | arch)
 	;;
 esac
 
-step "Install Fenrir"
+step "Installing Fenrir"
 bash /run/lindeck/distro/fenrir-setup.sh
 
-step "Create user"
+step "Creating the Linux user"
 # The Ubuntu and Arch Linux ARM images have their own user with UID 1000.
 OTHER=$(getent passwd 1000 | cut -d: -f1 || true)
 if [ -n "$OTHER" ] && [ "$OTHER" != user ]; then
@@ -166,10 +167,9 @@ install -d -m 750 /etc/sudoers.d
 echo 'user ALL=(ALL) NOPASSWD:ALL' >/etc/sudoers.d/lindeck
 chmod 440 /etc/sudoers.d/lindeck
 
-step "Configure X"
+step "Setting up the display and sound"
 install -d -m 1777 /tmp/.X11-unix /tmp/.ICE-unix
 
-step "Configure sound"
 mkdir -p /etc/pulse/client.conf.d
 cat >/etc/pulse/client.conf.d/lindeck.conf <<'CONF'
 default-server = unix:/run/lindeck/pulse.sock
@@ -183,7 +183,7 @@ pcm.!default { type pulse }
 ctl.!default { type pulse }
 CONF
 
-step "Install LinDeck helpers"
+step "Installing the LinDeck helpers"
 bash /run/lindeck/distro/app-compat.sh
 install -d /usr/local/lib/lindeck
 install -m 755 /run/lindeck/distro/session.sh /run/lindeck/distro/desktop.sh \
@@ -191,5 +191,4 @@ install -m 755 /run/lindeck/distro/session.sh /run/lindeck/distro/desktop.sh \
 
 pkg_clean
 
-step "Done"
 echo "Desktop installed. LINDA: run build-linda.sh (Build LINDA in the app)."

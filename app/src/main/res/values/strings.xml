@@ -6,10 +6,6 @@
     <string name="accessibility_service_description">Sends the keys of hardware keyboards to the LinDeck Linux session while keyboard capture is on. To switch keyboard capture, press Meta+Escape or hold Back.</string>
 
     <string name="status_idle">Session stopped</string>
-    <string name="status_installing">Installing %1$s and the desktop</string>
-    <string name="status_setup">Running desktop setup</string>
-    <string name="status_building_linda">Building LINDA</string>
-    <string name="status_command">Running command</string>
     <string name="status_starting">Starting session</string>
     <string name="status_running">Session running</string>
 
@@ -53,8 +49,6 @@
         <item>KDE Plasma (X11 session, large)</item>
     </string-array>
     <string name="status_installing_desktop">Installing desktop %1$s</string>
-    <string name="status_removing_desktop">Removing desktop %1$s</string>
-    <string name="status_cleaning_linda">Removing LINDA build files</string>
     <string name="remove_desktop">Remove a Desktop</string>
     <string name="remove_desktop_none">No other desktop is installed.</string>
     <string name="remove_desktop_confirm">Remove %1$s and the packages installed only for it?</string>
@@ -70,9 +64,30 @@
     <string name="geometry">Screen size</string>
     <string name="command">Root command</string>
     <string name="run_command">Run as Root</string>
-    <string name="log">Log</string>
+    <string name="run_command_hint">Runs the command as root in the chosen distribution. The output is in the Log tab.</string>
+    <string name="linda">LINDA</string>
+    <string name="background_running">Background running</string>
+
+    <string name="tab_session">Session</string>
+    <string name="tab_settings">Settings</string>
+    <string name="tab_input">Input</string>
+    <string name="tab_linux">Linux</string>
+    <string name="tab_app">App</string>
+    <string name="tab_log">Log</string>
+
     <string name="copy_log">Copy Log</string>
     <string name="log_copied">Log copied.</string>
+    <string name="log_start_selection">Start Selection</string>
+    <string name="log_end_selection">End Selection</string>
+    <string name="log_copy">Copy</string>
+    <string name="log_selection_started">Selection started.</string>
+    <string name="log_selection_start_state">Selection start</string>
+    <string name="log_no_selection_start">No selection start.</string>
+    <string name="log_line_copied">Line copied.</string>
+    <plurals name="log_lines_copied">
+        <item quantity="one">%d line copied.</item>
+        <item quantity="other">%d lines copied.</item>
+    </plurals>
 
     <string name="add_remap">Add Remap</string>
     <string name="add_preset_insert">Right Alt to Insert</string>

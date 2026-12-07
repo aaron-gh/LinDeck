@@ -203,7 +203,9 @@ final class Proot {
     static void pump(Process p, String prefix) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
-            while ((line = r.readLine()) != null) Log.line(prefix + line);
+            while ((line = r.readLine()) != null) {
+                if (!Jobs.consume(line)) Log.line(prefix + line);
+            }
         } catch (IOException ignored) {
         }
     }

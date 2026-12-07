@@ -24,9 +24,9 @@ import androidx.appcompat.app.AppCompatActivity;
 
 /**
  * First-start guide: what LinDeck is, what it needs, and the first setup, one page at a time.
- * Opened at the first start of the app and from the main screen.
+ * Opened at the first start of the app and from the App tab.
  */
-public class WelcomeActivity extends AppCompatActivity implements SessionService.StateListener {
+public class WelcomeActivity extends AppCompatActivity implements SessionService.StateListener, Jobs.Listener {
     static final String PREF_DONE = "welcome_done";
     private static final int PAGES = 9;
 
@@ -38,15 +38,16 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
     private Button next;
     private Paths paths;
     private SharedPreferences prefs;
-    /** Status line of the install page, updated from the session service. */
-    private TextView installStatus;
+    /** The install page's buttons, which show their task while it runs. */
+    private Button installButton;
+    private Button buildButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         paths = new Paths(this);
         prefs = Settings.prefs(this);
-        // Opens automatically once; Welcome Guide on the main screen opens it again.
+        // Opens automatically once; Welcome Guide in the App tab opens it again.
         prefs.edit().putBoolean(PREF_DONE, true).apply();
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -91,11 +92,13 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         // Settings changed in other screens (accessibility, battery) show their new state.
         show(page);
         SessionService.addListener(this);
+        Jobs.addListener(this);
     }
 
     @Override
     protected void onPause() {
         SessionService.removeListener(this);
+        Jobs.removeListener(this);
         super.onPause();
     }
 
@@ -107,7 +110,8 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         boolean moved = p != page;
         page = Math.max(0, Math.min(PAGES - 1, p));
         content.removeAllViews();
-        installStatus = null;
+        installButton = null;
+        buildButton = null;
         back.setEnabled(page > 0);
         next.setText(page == PAGES - 1 ? R.string.welcome_finish : R.string.welcome_next);
         position.setText(getString(R.string.welcome_page, page + 1, PAGES));
@@ -150,14 +154,17 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         return b;
     }
 
-    private void action(int label, Runnable r) {
-        content.addView(button(label, r));
+    private Button action(int label, Runnable r) {
+        Button b = button(label, r);
+        content.addView(b);
+        return b;
     }
 
-    private void action(CharSequence label, Runnable r) {
+    private Button action(CharSequence label, Runnable r) {
         Button b = button(R.string.welcome_next, r);
         b.setText(label);
         content.addView(b);
+        return b;
     }
 
     private void needs() {
@@ -318,32 +325,47 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
             show(page);
         });
         content.addView(distributions);
-        installStatus = text("");
-        installStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        updateInstallStatus(SessionService.state(), "");
         String label = paths.distribution.label;
         if (paths.desktopInstalled()) {
             text(getString(R.string.welcome_distribution_installed, label));
         } else {
-            action(getString(R.string.install, label), () -> SessionService.send(this, SessionService.ACTION_INSTALL));
+            installButton = action(getString(R.string.install, label), () -> SessionService.request(this, SessionService.ACTION_INSTALL));
         }
         if (paths.lindaInstalled()) {
             text(getString(R.string.welcome_linda_built));
         } else if (!Settings.console(this) && "linda".equals(Settings.screenReader(this))) {
-            action(R.string.build_linda, () -> SessionService.send(this, SessionService.ACTION_BUILD_LINDA));
+            buildButton = action(R.string.build_linda, () -> SessionService.request(this, SessionService.ACTION_BUILD_LINDA));
+        }
+        content.addView(new JobsView(this));
+        updateInstallButtons();
+    }
+
+    private void updateInstallButtons() {
+        boolean idle = SessionService.state() == SessionService.State.IDLE;
+        if (installButton != null) {
+            Jobs.button(installButton, "install", getString(R.string.install, paths.distribution.label), idle);
+        }
+        if (buildButton != null) {
+            Jobs.button(buildButton, "build-linda", getString(R.string.build_linda), idle && paths.desktopInstalled());
         }
     }
 
-    private void updateInstallStatus(SessionService.State state, String detail) {
-        if (installStatus == null) return;
-        installStatus.setText(state == SessionService.State.IDLE ? getString(R.string.status_idle) : detail);
+    @Override
+    public void onJobsChanged() {
+        updateInstallButtons();
     }
 
     @Override
     public void onState(SessionService.State state, String detail) {
         runOnUiThread(() -> {
-            if (page == 7 && state == SessionService.State.IDLE) show(page);
-            else updateInstallStatus(state, detail);
+            // After a task: the page shows what is installed now.
+            if (page == 7 && state == SessionService.State.IDLE && Jobs.active("install") == null
+                    && Jobs.active("build-linda") == null && (installButton != null && paths.desktopInstalled()
+                    || buildButton != null && paths.lindaInstalled())) {
+                show(page);
+            } else {
+                updateInstallButtons();
+            }
         });
     }
 

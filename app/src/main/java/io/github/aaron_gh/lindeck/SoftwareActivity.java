@@ -9,8 +9,8 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -36,12 +36,16 @@ import java.util.concurrent.Executors;
  * The distribution's packages (search, install, remove, update), package files, AppImages, x86_64 support (box64),
  * and the desktop's applications, which start in the running session.
  */
-public class SoftwareActivity extends AppCompatActivity implements SessionService.SoftwareListener {
+public class SoftwareActivity extends AppCompatActivity implements SessionService.SoftwareListener, Jobs.Listener {
     private final ExecutorService loader = Executors.newSingleThreadExecutor(r -> new Thread(r, "software loader"));
     private final List<Object> rows = new ArrayList<>();
     private Paths paths;
     private TextView status;
+    private View loading;
+    private Button searchButton;
     private TextInputEditText query;
+    /** The keys of the package jobs that ran at the last update of the list. */
+    private String activePackageJobs = "";
     private Adapter adapter;
     private String lastQuery = "";
     private int generation;
@@ -59,13 +63,15 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         paths = new Paths(this);
         Log.open(paths.logs);
         status = findViewById(R.id.status);
+        loading = findViewById(R.id.loading);
         query = findViewById(R.id.query);
         RecyclerView list = findViewById(R.id.list);
         list.setLayoutManager(new LinearLayoutManager(this));
         adapter = new Adapter();
         list.setAdapter(adapter);
 
-        findViewById(R.id.search).setOnClickListener(v -> search());
+        searchButton = findViewById(R.id.search);
+        searchButton.setOnClickListener(v -> search());
         query.setOnEditorActionListener((v, id, e) -> {
             if (id == EditorInfo.IME_ACTION_SEARCH) {
                 search();
@@ -78,6 +84,7 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         ((android.widget.Button) findViewById(R.id.install_deb)).setText(
                 getString(R.string.software_install_file, distribution.packageExtension));
         findViewById(R.id.install_deb).setOnClickListener(v -> {
+            if (Jobs.active(SessionService.softwareKey("install-file")) != null) return;
             String[] types = java.util.Arrays.copyOf(distribution.packageMimeTypes, distribution.packageMimeTypes.length + 1);
             types[types.length - 1] = "application/octet-stream";
             pickPackageFile.launch(types);
@@ -86,6 +93,7 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         findViewById(R.id.install_x86).setOnClickListener(v -> run("x86-support"));
         findViewById(R.id.install_braille).setOnClickListener(v -> run("braille-support"));
         showSupportButtons();
+        updateButtons();
 
         if (!paths.rootfsInstalled()) {
             status.setText(getString(R.string.status_not_installed, paths.distribution.label));
@@ -98,11 +106,14 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
     protected void onStart() {
         super.onStart();
         SessionService.addSoftwareListener(this);
+        Jobs.addListener(this);
+        onJobsChanged();
     }
 
     @Override
     protected void onStop() {
         SessionService.removeSoftwareListener(this);
+        Jobs.removeListener(this);
         super.onStop();
     }
 
@@ -123,6 +134,7 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         int gen = ++generation;
         String q = lastQuery;
         status.setText(q.isEmpty() ? getString(R.string.software_loading) : getString(R.string.software_searching, q));
+        setLoading(true);
         loader.execute(() -> {
             try {
                 List<SoftwareSupport.Package> packages = q.isEmpty()
@@ -130,12 +142,50 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
                 List<SoftwareSupport.App> apps = SoftwareSupport.apps(this);
                 runOnUiThread(() -> {
                     if (gen != generation || isFinishing()) return;
+                    setLoading(false);
                     show(q, packages, apps);
                 });
             } catch (IOException | InterruptedException e) {
-                runOnUiThread(() -> status.setText(getString(R.string.software_load_failed, e.getMessage())));
+                runOnUiThread(() -> {
+                    if (gen != generation) return;
+                    setLoading(false);
+                    status.setText(getString(R.string.software_load_failed, e.getMessage()));
+                });
             }
         });
+    }
+
+    private void setLoading(boolean on) {
+        loading.setVisibility(on ? View.VISIBLE : View.GONE);
+        searchButton.setEnabled(!on);
+    }
+
+    @Override
+    public void onJobsChanged() {
+        updateButtons();
+        // Package rows show their job; the list is redrawn only when the running jobs change.
+        StringBuilder keys = new StringBuilder();
+        for (Jobs.Job j : Jobs.all()) {
+            if (!j.finished() && j.key.startsWith("software:")) keys.append(j.key).append('\n');
+        }
+        if (!keys.toString().equals(activePackageJobs)) {
+            activePackageJobs = keys.toString();
+            adapter.notifyDataSetChanged();
+        }
+    }
+
+    /** A button whose task runs shows the task and is disabled until it ends. */
+    private void updateButtons() {
+        Jobs.button(findViewById(R.id.update_all), SessionService.softwareKey("upgrade"),
+                getString(R.string.software_update_all), true);
+        Jobs.button(findViewById(R.id.install_deb), SessionService.softwareKey("install-file"),
+                getString(R.string.software_install_file, paths.distribution.packageExtension), true);
+        Jobs.button(findViewById(R.id.install_appimage), SessionService.softwareKey("appimage-install"),
+                getString(R.string.software_install_appimage), true);
+        Jobs.button(findViewById(R.id.install_x86), SessionService.softwareKey("x86-support"),
+                getString(R.string.software_install_x86), true);
+        Jobs.button(findViewById(R.id.install_braille), SessionService.softwareKey("braille-support"),
+                getString(R.string.software_install_braille), true);
     }
 
     /** Each support button is shown until what it installs is installed. */
@@ -161,7 +211,14 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         status.setText(getString(R.string.software_ready, packages.size(), apps.size()));
     }
 
+    /** The running install or remove job of a package, or null. */
+    private static Jobs.Job packageJob(SoftwareSupport.Package p) {
+        Jobs.Job j = Jobs.active(SessionService.softwareKey("install", p.name));
+        return j != null ? j : Jobs.active(SessionService.softwareKey("remove", p.name));
+    }
+
     private void onPackage(SoftwareSupport.Package p) {
+        if (packageJob(p) != null) return;
         MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this)
                 .setTitle(p.name)
                 .setMessage(p.description)
@@ -183,21 +240,33 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         });
     }
 
-    private void run(String op, String... args) {
-        status.setText(getString(R.string.software_started, op, String.join(" ", args)));
-        SessionService.send(this, new Intent(this, SessionService.class)
+    private Intent softwareIntent(String op, String... args) {
+        return new Intent(this, SessionService.class)
                 .setAction(SessionService.ACTION_SOFTWARE)
                 .putExtra(SessionService.EXTRA_SOFTWARE_OP, op)
-                .putExtra(SessionService.EXTRA_SOFTWARE_ARGS, args));
+                .putExtra(SessionService.EXTRA_SOFTWARE_ARGS, args);
+    }
+
+    private void run(String op, String... args) {
+        if (Jobs.active(SessionService.softwareKey(op, args)) != null) return;
+        SessionService.request(this, softwareIntent(op, args));
+    }
+
+    /** A job that starts here with copying a file, and continues in the session service. */
+    private Jobs.Job copyJob(String op, String path) {
+        Jobs.Job j = SessionService.newJob(this, softwareIntent(op, path));
+        j.queued = false;
+        Jobs.step(j, getString(R.string.job_step_copy));
+        return j;
+    }
+
+    private void send(Jobs.Job j, String op, String path) {
+        SessionService.send(this, softwareIntent(op, path).putExtra(SessionService.EXTRA_JOB, j.id));
     }
 
     @Override
     public void onSoftwareFinished(String op, String[] args, int exit) {
         runOnUiThread(() -> {
-            String what = String.join(" ", args);
-            if (op.equals("install-file") || op.equals("appimage-install")) what = new File(what).getName();
-            status.setText(exit == 0 ? getString(R.string.software_finished, op, what)
-                    : getString(R.string.software_failed, op, what, exit));
             showSupportButtons();
             reload();
         });
@@ -205,20 +274,20 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
 
     private void onPackageFilePicked(Uri uri) {
         if (uri == null) return;
-        File tmp = new File(paths.rootfs, "tmp");
         String extension = paths.distribution.packageExtension;
         String name = "lindeck-" + safeName(uri, "package." + extension);
         // pacman also takes .pkg.tar.xz and other compressions.
         boolean known = name.endsWith("." + extension)
                 || (paths.distribution == Distribution.ARCH && name.matches(".*\\.pkg\\.tar(\\.[a-z0-9]+)?"));
         if (!known) name += "." + extension;
-        String finalName = name;
+        String path = "/tmp/" + name;
+        Jobs.Job job = copyJob("install-file", path);
         loader.execute(() -> {
             try {
-                copy(uri, new File(tmp, finalName));
-                runOnUiThread(() -> run("install-file", "/tmp/" + finalName));
+                copy(uri, new File(paths.rootfs, path.substring(1)));
+                runOnUiThread(() -> send(job, "install-file", path));
             } catch (IOException e) {
-                runOnUiThread(() -> status.setText(getString(R.string.software_copy_failed, e.getMessage())));
+                Jobs.finish(job, false, getString(R.string.software_copy_failed, e.getMessage()));
             }
         });
     }
@@ -227,19 +296,21 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         if (uri == null) return;
         File dir = new File(paths.rootfs, "home/user/Applications");
         String name = safeName(uri, "application.AppImage");
+        String path = "/home/user/Applications/" + name;
+        Jobs.Job job = copyJob("appimage-install", path);
         loader.execute(() -> {
             File target = new File(dir, name);
             try {
                 dir.mkdirs();
                 copy(uri, target);
             } catch (IOException e) {
-                runOnUiThread(() -> status.setText(getString(R.string.software_copy_failed, e.getMessage())));
+                Jobs.finish(job, false, getString(R.string.software_copy_failed, e.getMessage()));
                 return;
             }
             int machine = SoftwareSupport.elfMachine(target);
             if (machine != SoftwareSupport.EM_AARCH64 && machine != SoftwareSupport.EM_X86_64) {
                 target.delete();
-                runOnUiThread(() -> status.setText(machine == SoftwareSupport.EM_386
+                Jobs.finish(job, false, getString(machine == SoftwareSupport.EM_386
                         ? R.string.software_appimage_x86_32 : R.string.software_appimage_not_elf));
                 return;
             }
@@ -248,7 +319,8 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
             boolean needsBox64 = machine == SoftwareSupport.EM_X86_64 && !box64Installed();
             runOnUiThread(() -> {
                 if (needsBox64) run("x86-support");
-                run("appimage-install", "/home/user/Applications/" + name);
+                job.queued = true;
+                send(job, "appimage-install", path);
             });
         });
     }
@@ -312,7 +384,10 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
             v.setClickable(false);
             if (row instanceof SoftwareSupport.Package) {
                 SoftwareSupport.Package p = (SoftwareSupport.Package) row;
-                title.setText(p.installed ? getString(R.string.software_row_installed, p.name) : p.name);
+                Jobs.Job job = packageJob(p);
+                title.setText(job != null ? getString(job.key.startsWith("software:install:")
+                        ? R.string.software_row_installing : R.string.software_row_removing, p.name)
+                        : p.installed ? getString(R.string.software_row_installed, p.name) : p.name);
                 detail.setText(p.description);
                 v.setOnClickListener(x -> onPackage(p));
             } else if (row instanceof SoftwareSupport.App) {

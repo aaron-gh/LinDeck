@@ -66,11 +66,17 @@ final class RootfsInstaller {
 
     private final Paths paths;
     private final Distribution distribution;
+    private final java.util.function.DoubleConsumer progress;
+    /** Bytes of the download, and bytes read so far, for progress. */
+    private long downloadSize;
+    private long downloaded;
     private String token;
 
-    RootfsInstaller(Paths paths) {
+    /** progress: the share of the download read, 0 to 1. */
+    RootfsInstaller(Paths paths, java.util.function.DoubleConsumer progress) {
         this.paths = paths;
         this.distribution = paths.distribution;
+        this.progress = progress;
     }
 
     void install() throws IOException {
@@ -112,6 +118,9 @@ final class RootfsInstaller {
             JSONObject manifest = new JSONObject(getText(REGISTRY + image + "/manifests/" + manifestDigest, MANIFEST_TYPES));
             JSONArray layers = manifest.getJSONArray("layers");
             paths.rootfs.mkdirs();
+            downloadSize = 0;
+            downloaded = 0;
+            for (int i = 0; i < layers.length(); i++) downloadSize += layers.getJSONObject(i).optLong("size");
             for (int i = 0; i < layers.length(); i++) {
                 JSONObject layer = layers.getJSONObject(i);
                 String digest = layer.getString("digest");
@@ -133,6 +142,8 @@ final class RootfsInstaller {
                         ARCH_KEY_FINGERPRINT, ARCH_KEY_MODULUS, ARCH_KEY_EXPONENT);
                 HttpURLConnection c = open(mirror + ARCH_ARCHIVE, null);
                 long size = c.getContentLengthLong();
+                downloadSize = size;
+                downloaded = 0;
                 Log.line(String.format(Locale.ROOT, "Downloading Arch Linux ARM from %s, %d MB", mirror, size / 1_000_000));
                 paths.rootfs.mkdirs();
                 try (InputStream raw = new BufferedInputStream(c.getInputStream(), 1 << 16)) {
@@ -411,8 +422,8 @@ final class RootfsInstaller {
         }
     }
 
-    /** Logs every 10% of the expected size. */
-    private static final class ProgressInputStream extends java.io.FilterInputStream {
+    /** Logs every 10% of the expected size, and reports the download's progress. */
+    private final class ProgressInputStream extends java.io.FilterInputStream {
         private final long total;
         private long read;
         private int lastTenth;
@@ -438,6 +449,8 @@ final class RootfsInstaller {
 
         private void count(int n) {
             read += n;
+            downloaded += n;
+            if (downloadSize > 0) progress.accept(Math.min(1, (double) downloaded / downloadSize));
             if (total <= 0) return;
             int tenth = (int) (read * 10 / total);
             if (tenth > lastTenth && tenth <= 10) {

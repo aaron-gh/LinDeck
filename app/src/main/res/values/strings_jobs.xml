@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tasks that take time (Jobs, JobsView). Titles are also the text of the button while the task runs. -->
+    <string name="job_waiting">Waiting for the running task.</string>
+    <string name="job_step_counted">Step %1$d of %2$d: %3$s</string>
+    <string name="job_failed">%1$s failed. The Log tab shows the details.</string>
+    <string name="job_canceled">%1$s canceled.</string>
+    <string name="job_stop_session_first">%1$s: stop the session first.</string>
+
+    <string name="job_install">Installing %1$s and Desktop</string>
+    <string name="job_install_done">%1$s and the desktop are installed.</string>
+    <string name="job_download">Downloading %1$s</string>
+    <string name="job_setup">Running Desktop Setup</string>
+    <string name="job_setup_done">Desktop setup finished.</string>
+    <string name="job_build_linda">Building LINDA</string>
+    <string name="job_build_linda_done">LINDA is built. Start or restart the session to use it.</string>
+    <string name="job_clean_linda">Removing LINDA Build Files</string>
+    <string name="job_clean_linda_done">LINDA\'s build files are removed.</string>
+    <string name="job_remove_desktop">Removing %1$s</string>
+    <string name="job_remove_desktop_done">%1$s is removed.</string>
+    <string name="job_command">Running Root Command</string>
+    <string name="job_command_done">The root command finished. The Log tab shows its output.</string>
+    <string name="job_start_session">Starting Session</string>
+    <string name="job_restart_session">Restarting Session</string>
+    <string name="job_session_failed">The session didn\'t start. The Log tab shows the details.</string>
+    <string name="job_session_not_installed">Install %1$s and the desktop first.</string>
+    <string name="job_session_busy">Another task is running.</string>
+    <string name="job_step_prepare">Preparing Linux</string>
+    <string name="job_step_desktop">Installing the %1$s desktop</string>
+    <string name="job_step_fenrir">Installing Fenrir</string>
+    <string name="job_step_start">Starting the desktop and the screen reader</string>
+    <string name="job_step_start_console">Starting the console and Fenrir</string>
+    <string name="job_step_stop">Stopping the session</string>
+
+    <string name="job_software_install">Installing %1$s</string>
+    <string name="job_software_install_done">%1$s is installed.</string>
+    <string name="job_software_remove">Removing %1$s</string>
+    <string name="job_software_remove_done">%1$s is removed.</string>
+    <string name="job_software_upgrade">Updating All Packages</string>
+    <string name="job_software_upgrade_done">All packages are updated.</string>
+    <string name="job_software_x86">Installing x86_64 Support</string>
+    <string name="job_software_x86_done">x86_64 support is installed.</string>
+    <string name="job_software_braille">Installing Braille Display Support</string>
+    <string name="job_software_braille_done">Braille display support is installed. Restart the session to use it.</string>
+    <string name="job_step_copy">Copying the file</string>
+
+    <string name="job_update_check">Checking for Updates</string>
+    <string name="job_update_download">Downloading %1$s</string>
+</resources>

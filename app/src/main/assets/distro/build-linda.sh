@@ -8,7 +8,7 @@
 # aarch64 Linux.
 set -euo pipefail
 . /run/lindeck/distro/distro.sh
-step() { echo "== $*"; }
+steps 6
 SRC=/opt/linda-src
 VENV=/opt/linda-venv
 REPO=${LINDA_REPO:-https://github.com/getlinda/linda}
@@ -18,7 +18,7 @@ WXPYTHON_WHEEL_URL=https://github.com/aaron-gh/LinDeck/releases/download/wxpytho
 WXPYTHON_WHEEL_SHA256=0e15eceb1086421536086598b1003357b432eb004a2625af64141b25c95ebc25
 # A wheel built with tools/wxpython-wheel/build.sh, instead of the download: LINDECK_WXPYTHON_WHEEL=PATH.
 
-step "Install build dependencies"
+step "Installing the build packages"
 case "$DISTRO" in
 debian | ubuntu)
 	pkg_install build-essential git meson ninja-build pkg-config gettext \
@@ -48,7 +48,7 @@ esac
 # Python modules with C code build with the system compiler, whatever compiler Python was built with.
 export CC=gcc CXX=g++
 
-step "Install Rust"
+step "Installing the Rust compiler"
 # LINDA's crates need a newer rustc than the distributions ship.
 export RUSTUP_HOME=/opt/rust/rustup CARGO_HOME=/opt/rust/cargo
 if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
@@ -61,14 +61,14 @@ fi
 export PATH="$CARGO_HOME/bin:$PATH"
 rustc --version
 
-step "Fetch source"
+step "Downloading LINDA's source"
 if [ -d "$SRC/.git" ]; then
 	git -C "$SRC" pull --ff-only
 else
 	git clone --depth 1 "$REPO" "$SRC"
 fi
 
-step "Create Python environment"
+step "Setting up Python for LINDA"
 case "$DISTRO" in
 debian)
 	# wxPython and PyGObject come from Debian (python3-wxgtk4.0, python3-gi).
@@ -98,7 +98,7 @@ fi
 if [ "$DISTRO" != debian ]; then
 	"$VENV/bin/pip" install PyGObject pycairo
 	if ! "$VENV/bin/python3" -c "import wx, sys; sys.exit(wx.__version__ != '$WXPYTHON_VERSION')" 2>/dev/null; then
-		step "Install wxPython $WXPYTHON_VERSION"
+		echo "== Install wxPython $WXPYTHON_VERSION"
 		if [ -n "${LINDECK_WXPYTHON_WHEEL:-}" ]; then
 			"$VENV/bin/pip" install "$LINDECK_WXPYTHON_WHEEL"
 		else
@@ -126,7 +126,7 @@ fi
 install -m 644 /run/lindeck/distro/lindeck_glib_compat.py "$SITE/"
 echo "import lindeck_glib_compat" >"$SITE/lindeck_glib_compat.pth"
 
-step "Build"
+step "Building LINDA"
 # eSpeak NG: Debian and Ubuntu use a multiarch folder, Fedora lib64, Arch Linux lib.
 ESPEAK_LIB= ESPEAK_DATA=
 for d in /usr/lib/aarch64-linux-gnu /usr/lib64 /usr/lib; do
@@ -146,8 +146,7 @@ PATH="$VENV/bin:$PATH" meson setup build-lindeck --prefix=/opt/linda \
 PATH="$VENV/bin:$PATH" meson compile -C build-lindeck
 PATH="$VENV/bin:$PATH" meson install -C build-lindeck
 
-step "Install LinDeck wrapper"
+step "Installing LINDA"
 bash /run/lindeck/distro/wrap-linda.sh
 
-step "Done"
 ls -l /opt/linda/bin

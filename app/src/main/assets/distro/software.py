@@ -13,6 +13,8 @@ import subprocess
 import sys
 
 APT_ENV = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+# apt's progress lines (dlstatus, pmstatus) on standard output, for the app's progress bar.
+APT_GET = ["apt-get", "-o", "APT::Status-Fd=1"]
 APP_DIRS = ("/usr/share/applications", "/usr/local/share/applications", "/home/user/.local/share/applications")
 COMPAT = "/run/lindeck/distro/app-compat.sh"
 BOX64 = "/usr/bin/box64"
@@ -181,19 +183,19 @@ def after_change(status):
 
 
 def apt(*args):
-	return after_change(subprocess.run(["apt-get", *args], env=APT_ENV).returncode)
+	return after_change(subprocess.run([*APT_GET, *args], env=APT_ENV).returncode)
 
 
 def pkg(op, *args):
 	"""install, remove, upgrade or install-file, with the distribution's package manager."""
 	if APT:
 		argv = {
-			"install": ["apt-get", "install", "-y"],
-			"remove": ["apt-get", "remove", "-y"],
-			"install-file": ["apt-get", "install", "-y"],
+			"install": [*APT_GET, "install", "-y"],
+			"remove": [*APT_GET, "remove", "-y"],
+			"install-file": [*APT_GET, "install", "-y"],
 		}.get(op)
 		if op == "upgrade":
-			r = subprocess.run(["apt-get", "update"], env=APT_ENV).returncode
+			r = subprocess.run([*APT_GET, "update"], env=APT_ENV).returncode
 			return r or apt("full-upgrade", "-y")
 	elif DISTRO == "fedora":
 		argv = {
@@ -231,7 +233,7 @@ def x86_support():
 	if "amd64" not in archs:
 		# Debian, and Ubuntu from 26.04, have arm64 and amd64 packages in the same archive.
 		subprocess.run(["dpkg", "--add-architecture", "amd64"], check=True)
-	r = subprocess.run(["apt-get", "update"], env=APT_ENV).returncode
+	r = subprocess.run([*APT_GET, "update"], env=APT_ENV).returncode
 	# squashfs-tools extracts x86_64 AppImages without running their runtime.
 	return r or apt("install", "-y", "box64", "squashfs-tools")
 

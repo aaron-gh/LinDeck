@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings.Secure;
 import android.text.TextUtils;
+import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.RadioGroup;
@@ -19,20 +20,30 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.textfield.TextInputEditText;
 
-public class MainActivity extends AppCompatActivity implements SessionService.StateListener, Log.Listener {
-    private static final int LOG_LINES = 200;
+public class MainActivity extends AppCompatActivity implements SessionService.StateListener, Log.Listener,
+        Jobs.Listener {
+    private static final int[] TABS = {R.string.tab_session, R.string.tab_settings, R.string.tab_input,
+            R.string.tab_linux, R.string.tab_app, R.string.tab_log};
+    private static final int[] PAGES = {R.id.page_session, R.id.page_settings, R.id.page_input,
+            R.id.page_linux, R.id.page_app, R.id.page_log};
+    private static final int LOG_TAB = 5;
 
     private TextView status;
     private TextView serviceState;
-    private TextView log;
+    private LogList log;
+    private TabLayout tabs;
     private Button session;
     private Button restart;
     private Button install;
     private Button setup;
     private Button buildLinda;
     private Button runCommand;
+    private Button cleanLinda;
+    private Button removeDesktop;
+    private Button checkUpdates;
     private MaterialSwitch capture;
     private MaterialSwitch captureOtherApps;
     private TextInputEditText command;
@@ -47,14 +58,34 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
 
         status = findViewById(R.id.status);
         serviceState = findViewById(R.id.service_state);
-        log = findViewById(R.id.log);
+        log = new LogList(findViewById(R.id.log));
+        tabs = findViewById(R.id.tabs);
+        for (int label : TABS) tabs.addTab(tabs.newTab().setText(label));
+        int tab = savedInstanceState == null ? 0 : savedInstanceState.getInt("tab", 0);
+        tabs.selectTab(tabs.getTabAt(tab));
+        showPage(tab);
+        tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
+            @Override
+            public void onTabSelected(TabLayout.Tab t) {
+                showPage(t.getPosition());
+            }
+
+            @Override
+            public void onTabUnselected(TabLayout.Tab t) {
+            }
+
+            @Override
+            public void onTabReselected(TabLayout.Tab t) {
+            }
+        });
         session = findViewById(R.id.session);
         restart = findViewById(R.id.restart);
-        restart.setOnClickListener(v -> SessionService.send(this, SessionService.ACTION_RESTART));
+        restart.setOnClickListener(v -> SessionService.request(this, SessionService.ACTION_RESTART));
         findViewById(R.id.user_guide).setOnClickListener(v -> startActivity(new Intent(this, UserGuideActivity.class)));
         findViewById(R.id.welcome).setOnClickListener(v -> startActivity(new Intent(this, WelcomeActivity.class)));
         ((TextView) findViewById(R.id.version)).setText(Updater.versionText(this));
-        findViewById(R.id.check_updates).setOnClickListener(v -> Updater.checkManually(this));
+        checkUpdates = findViewById(R.id.check_updates);
+        checkUpdates.setOnClickListener(v -> Updater.checkManually(this));
         MaterialSwitch updateAuto = findViewById(R.id.update_auto);
         updateAuto.setChecked(Updater.autoCheck(this));
         updateAuto.setOnCheckedChangeListener((b, on) ->
@@ -63,10 +94,12 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         updateDev.setChecked(Updater.devBuilds(this));
         updateDev.setOnCheckedChangeListener((b, on) ->
                 Settings.prefs(this).edit().putBoolean(Updater.PREF_DEV_BUILDS, on).apply());
-        findViewById(R.id.remove_desktop).setOnClickListener(v -> chooseDesktopToRemove());
-        findViewById(R.id.clean_linda).setOnClickListener(v -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        removeDesktop = findViewById(R.id.remove_desktop);
+        removeDesktop.setOnClickListener(v -> chooseDesktopToRemove());
+        cleanLinda = findViewById(R.id.clean_linda);
+        cleanLinda.setOnClickListener(v -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setMessage(R.string.clean_linda_build_confirm)
-                .setPositiveButton(R.string.remove, (d, w) -> SessionService.send(this, SessionService.ACTION_CLEAN_LINDA_BUILD))
+                .setPositiveButton(R.string.remove, (d, w) -> SessionService.request(this, SessionService.ACTION_CLEAN_LINDA_BUILD))
                 .setNegativeButton(R.string.cancel, null)
                 .show());
         findViewById(R.id.desktop_view).setOnClickListener(v -> startActivity(new Intent(this, DesktopViewActivity.class)));
@@ -78,11 +111,13 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         captureOtherApps = findViewById(R.id.capture_other_apps);
         command = findViewById(R.id.command);
 
-        session.setOnClickListener(v -> SessionService.send(this,
-                SessionService.state() == SessionService.State.IDLE ? SessionService.ACTION_START : SessionService.ACTION_STOP));
-        install.setOnClickListener(v -> SessionService.send(this, SessionService.ACTION_INSTALL));
-        setup.setOnClickListener(v -> SessionService.send(this, SessionService.ACTION_SETUP));
-        buildLinda.setOnClickListener(v -> SessionService.send(this, SessionService.ACTION_BUILD_LINDA));
+        session.setOnClickListener(v -> {
+            if (SessionService.state() == SessionService.State.IDLE) SessionService.request(this, SessionService.ACTION_START);
+            else SessionService.send(this, SessionService.ACTION_STOP);
+        });
+        install.setOnClickListener(v -> SessionService.request(this, SessionService.ACTION_INSTALL));
+        setup.setOnClickListener(v -> SessionService.request(this, SessionService.ACTION_SETUP));
+        buildLinda.setOnClickListener(v -> SessionService.request(this, SessionService.ACTION_BUILD_LINDA));
         runCommand.setOnClickListener(v -> runCommand());
         command.setOnEditorActionListener((v, id, e) -> {
             if (id == EditorInfo.IME_ACTION_GO) {
@@ -164,12 +199,22 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         }
     }
 
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("tab", tabs.getSelectedTabPosition());
+    }
+
+    private void showPage(int tab) {
+        for (int i = 0; i < PAGES.length; i++) findViewById(PAGES[i]).setVisibility(i == tab ? View.VISIBLE : View.GONE);
+        if (tab == LOG_TAB) log.scrollToEnd();
+    }
+
     /** Shows the stored choices, which the welcome guide can change, and the chosen distribution's desktops. */
     private void refreshChoices() {
         Distribution distribution = Settings.distribution(this);
         if (paths.distribution != distribution) paths = new Paths(this);
         ((RadioGroup) findViewById(R.id.distribution)).check(3000 + distribution.ordinal());
-        install.setText(getString(R.string.install, distribution.label));
         ((RadioGroup) findViewById(R.id.session_type)).check(Settings.console(this) ? R.id.session_console : R.id.session_desktop);
         RadioGroup desktops = findViewById(R.id.desktop);
         for (int i = 0; i < Settings.DESKTOPS.length; i++) {
@@ -180,6 +225,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         String reader = Settings.screenReader(this);
         ((RadioGroup) findViewById(R.id.screen_reader)).check("orca".equals(reader) ? R.id.sr_orca
                 : "none".equals(reader) ? R.id.sr_none : R.id.sr_linda);
+        updateControls();
     }
 
     private void bindText(TextInputEditText field, String key, String value) {
@@ -214,7 +260,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
                     int i = installed.get(which);
                     new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                             .setMessage(getString(R.string.remove_desktop_confirm, names[i]))
-                            .setPositiveButton(R.string.remove, (d2, w) -> SessionService.send(this,
+                            .setPositiveButton(R.string.remove, (d2, w) -> SessionService.request(this,
                                     new Intent(this, SessionService.class).setAction(SessionService.ACTION_REMOVE_DESKTOP)
                                             .putExtra(SessionService.EXTRA_DESKTOP, Settings.DESKTOPS[i])))
                             .setNegativeButton(R.string.cancel, null)
@@ -226,9 +272,9 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
 
     private void runCommand() {
         String cmd = command.getText() == null ? "" : command.getText().toString().trim();
-        if (cmd.isEmpty()) return;
+        if (cmd.isEmpty() || Jobs.active("command") != null) return;
         Log.line("# " + cmd);
-        SessionService.send(this, new Intent(this, SessionService.class)
+        SessionService.request(this, new Intent(this, SessionService.class)
                 .setAction(SessionService.ACTION_COMMAND).putExtra(SessionService.EXTRA_COMMAND, cmd));
     }
 
@@ -245,8 +291,9 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
     @Override
     protected void onStart() {
         super.onStart();
-        log.setText(TextUtils.join("\n", tail()));
         Log.addListener(this);
+        log.refresh();
+        Jobs.addListener(this);
         SessionService.addListener(this);
         capture.setChecked(Settings.captureEnabled(this));
         refreshChoices();
@@ -257,13 +304,9 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
     @Override
     protected void onStop() {
         Log.removeListener(this);
+        Jobs.removeListener(this);
         SessionService.removeListener(this);
         super.onStop();
-    }
-
-    private java.util.List<String> tail() {
-        java.util.List<String> all = Log.snapshot();
-        return all.subList(Math.max(0, all.size() - LOG_LINES), all.size());
     }
 
     private boolean serviceEnabled() {
@@ -273,32 +316,51 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
 
     @Override
     public void onState(SessionService.State state, String detail) {
-        runOnUiThread(() -> {
-            boolean idle = state == SessionService.State.IDLE;
-            String text;
-            if (idle) {
-                String label = paths.distribution.label;
-                text = getString(R.string.status_idle) + ". " + (paths.desktopInstalled() ? label + "."
-                        : paths.rootfsInstalled() ? getString(R.string.status_desktop_not_installed, label)
-                        : getString(R.string.status_not_installed, label));
-            } else {
-                text = detail;
-            }
-            status.setText(text);
-            session.setText(idle ? R.string.start_session
-                    : state == SessionService.State.RUNNING ? R.string.stop_session : R.string.cancel_task);
-            install.setEnabled(idle);
-            RadioGroup distributions = findViewById(R.id.distribution);
-            for (int i = 0; i < distributions.getChildCount(); i++) distributions.getChildAt(i).setEnabled(idle);
-            restart.setEnabled(state == SessionService.State.RUNNING);
-            setup.setEnabled(idle && paths.rootfsInstalled());
-            buildLinda.setEnabled(idle && paths.desktopInstalled());
-            runCommand.setEnabled(state != SessionService.State.WORKING && paths.rootfsInstalled());
-        });
+        runOnUiThread(this::updateControls);
+    }
+
+    @Override
+    public void onJobsChanged() {
+        updateControls();
+    }
+
+    /**
+     * The status line (the session's state; JobsView shows the tasks) and the buttons. A button
+     * whose task runs shows the task and is disabled until it ends.
+     */
+    private void updateControls() {
+        SessionService.State state = SessionService.state();
+        boolean idle = state == SessionService.State.IDLE;
+        boolean running = state == SessionService.State.RUNNING;
+        boolean starting = Jobs.active("session") != null;
+        String text;
+        if (running) {
+            text = getString(R.string.status_running);
+        } else if (starting) {
+            text = getString(R.string.status_starting);
+        } else {
+            String label = paths.distribution.label;
+            text = getString(R.string.status_idle) + ". " + (paths.desktopInstalled() ? label + "."
+                    : paths.rootfsInstalled() ? getString(R.string.status_desktop_not_installed, label)
+                    : getString(R.string.status_not_installed, label));
+        }
+        if (!text.contentEquals(status.getText())) status.setText(text);
+        session.setText(idle ? R.string.start_session : running ? R.string.stop_session : R.string.cancel_task);
+        restart.setEnabled(running && !starting);
+        RadioGroup distributions = findViewById(R.id.distribution);
+        for (int i = 0; i < distributions.getChildCount(); i++) distributions.getChildAt(i).setEnabled(idle);
+        boolean rootfs = paths.rootfsInstalled();
+        Jobs.button(install, "install", getString(R.string.install, paths.distribution.label), idle);
+        Jobs.button(setup, "setup", getString(R.string.run_setup), idle && rootfs);
+        Jobs.button(buildLinda, "build-linda", getString(R.string.build_linda), idle && paths.desktopInstalled());
+        Jobs.button(cleanLinda, "clean-linda", getString(R.string.clean_linda_build), rootfs);
+        Jobs.button(removeDesktop, "remove-desktop", getString(R.string.remove_desktop), rootfs);
+        Jobs.button(runCommand, "command", getString(R.string.run_command), !(state == SessionService.State.WORKING) && rootfs);
+        Jobs.button(checkUpdates, "update-check", getString(R.string.check_for_updates), true);
     }
 
     @Override
     public void onLine(String line) {
-        runOnUiThread(() -> log.setText(TextUtils.join("\n", tail())));
+        runOnUiThread(log::refresh);
     }
 }

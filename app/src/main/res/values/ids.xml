@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Accessibility actions of log lines. -->
+    <item name="log_action_start_selection" type="id" />
+    <item name="log_action_end_selection" type="id" />
+    <item name="log_action_copy" type="id" />
+</resources>

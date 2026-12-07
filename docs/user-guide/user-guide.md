@@ -37,24 +37,51 @@ The welcome guide explains what LinDeck does and takes you through the first set
 7. The keyboard mode.
 8. Choosing a distribution, installing it, and building LINDA.
 
-Choose **Next** and **Back** to move between pages, and **Skip** to close the guide. Every setting in the guide is also on the main screen. To open the guide again, choose **Welcome Guide** on the main screen.
+Choose **Next** and **Back** to move between pages, and **Skip** to close the guide. Every setting in the guide is also in the tabs of the main screen. To open the guide again, choose **Welcome Guide** in the **App** tab.
+
+### The main screen {#getting-started-main-screen}
+
+The status of the session is at the top of the main screen, above the tabs. It is the same in every tab.
+
+### Tasks and progress {#getting-started-tasks}
+
+Installing, building LINDA, installing packages and other tasks that take time show below the status on the main screen, at the top of the **Software** screen, and in the LinDeck notification:
+
+- The task's name, such as **Installing Braille Display Support**.
+- The current step, such as "Step 3 of 9: Installing the desktop and the accessibility packages", for tasks that have steps.
+- A progress bar.
+
+While a task runs, its button shows the task's name and can't be chosen. A task started while another one runs waits for it, and shows "Waiting for the running task."
+
+When a task ends, a message says whether it succeeded, such as "Braille display support is installed." If it failed, the **Log** tab shows the details. The message stays until the next task starts.
+
+To cancel a task that runs without a session, choose **Cancel** in the **Session** tab or **Stop Session** in the notification.
+
+The tabs:
+
+- **Session**: **Start Session**, **Restart Session**, **Desktop View**, **Type Text** and **Open Gesture Pad**.
+- **Settings**: **Session type**, **Desktop**, **Screen reader in session**, **Keyboard layout** and **Screen size**. Changes take effect the next time a session starts.
+- **Input**: the state of LinDeck Keyboard, **Accessibility Settings**, **Keyboard Capture**, **Keyboard Capture in Other Apps**, **Keyboard and Gesture Profiles** and **Audio Input**.
+- **Linux**: **Distribution**, **Install**, **Run Desktop Setup Again**, **Software**, **Remove a Desktop**, **Build LINDA**, **Remove LINDA Build Files** and **Root command**.
+- **App**: **User Guide**, **Welcome Guide**, **Battery Optimization Exemption** and **Updates**.
+- **Log**: the output of sessions, installs and commands. See [](#log).
 
 ## Set up {#setup}
 
 ### Install Linux and the desktop {#setup-install}
 
-1. On the main screen, under **Distribution**, choose a distribution. See [](#setup-distribution).
+1. In the **Linux** tab, under **Distribution**, choose a distribution. See [](#setup-distribution).
 2. Choose **Install** followed by the distribution's name, such as **Install Debian 13 and Desktop**.
 
-LinDeck downloads the distribution (about 50 MB, or 830 MB for Arch Linux ARM), then installs the desktop, the accessibility packages, Orca, Fenrir and Firefox (about 1.5 GB). This takes 15 to 30 minutes, depending on the connection and the phone. The status at the top of the main screen says what is happening, and the log at the bottom shows each step.
+LinDeck downloads the distribution (about 50 MB, or 830 MB for Arch Linux ARM), then installs the desktop, the accessibility packages, Orca, Fenrir and Firefox (about 1.5 GB). This takes 15 to 30 minutes, depending on the connection and the phone. The main screen and the notification show each step with a progress bar, and the **Log** tab shows the output. See [](#getting-started-tasks).
 
-You can turn off the screen while LinDeck installs. A notification shows that LinDeck is working.
+You can turn off the screen while LinDeck installs.
 
 If an installation stops, such as when the connection drops, choose **Run Desktop Setup Again**. It continues where it stopped.
 
 ### Choose a distribution {#setup-distribution}
 
-Under **Distribution** on the main screen, choose:
+Under **Distribution** in the **Linux** tab, choose:
 
 - **Debian 13**: the distribution LinDeck is tested with most.
 - **Ubuntu 26.04 LTS**: Debian-based, with newer packages. Firefox comes from Mozilla's package repository; Ubuntu's own Firefox, Thunderbird and Chromium packages install Snaps, which don't run in LinDeck.
@@ -76,7 +103,7 @@ Differences between distributions:
 
 LinDeck Keyboard is an accessibility service. It receives the keys of hardware keyboards before Android does, so keys such as Alt+Tab and the Windows key reach Linux instead of Android.
 
-1. On the main screen, choose **Accessibility Settings**.
+1. In the **Input** tab, choose **Accessibility Settings**.
 2. Choose **LinDeck Keyboard**. On some phones, it is in a subsection such as **Installed apps** or **Downloaded apps**.
 3. Turn on the switch, then confirm.
 
@@ -86,7 +113,7 @@ Note: On Android 13 and later, Android can block accessibility services that wer
 
 ### Allow LinDeck to run in the background {#setup-battery}
 
-Android can slow down or stop apps that run in the background. To keep the Linux session running while you use other apps or the screen is off, choose **Battery Optimization Exemption** on the main screen, then allow it.
+Android can slow down or stop apps that run in the background. To keep the Linux session running while you use other apps or the screen is off, choose **Battery Optimization Exemption** in the **App** tab, then allow it.
 
 On Samsung phones, also open the app info for LinDeck, choose **Battery**, and choose **Unrestricted**.
 
@@ -126,9 +153,9 @@ The setting stays off after a restart. To run the commands from a computer, conn
 To run them without a computer, use adb in LinDeck's Linux, connected to the phone's Wireless debugging:
 
 1. Connect the phone to Wi-Fi. In Developer options, turn on **Wireless debugging**.
-2. On the LinDeck main screen, in **Root command**, enter the command for your distribution, and choose **Run as Root**: `apt-get install -y adb` on Debian and Ubuntu, `dnf -y install android-tools` on Fedora, or `pacman -S --noconfirm android-tools` on Arch Linux ARM.
+2. In the LinDeck **Linux** tab, in **Root command**, enter the command for your distribution, and choose **Run as Root**: `apt-get install -y adb` on Debian and Ubuntu, `dnf -y install android-tools` on Fedora, or `pacman -S --noconfirm android-tools` on Arch Linux ARM.
 3. In Developer options, choose **Wireless debugging** > **Pair device with pairing code**. Note the pairing code, and the IP address and port. Keep the pairing dialog open: use split screen or a pop-up window to go to LinDeck, since leaving the dialog cancels pairing.
-4. In **Root command**, enter `adb pair ADDRESS CODE`, with the IP address and port as shown, such as `adb pair 192.168.1.20:37099 482913`, and choose **Run as Root**. The log shows "Successfully paired".
+4. In **Root command**, enter `adb pair ADDRESS CODE`, with the IP address and port as shown, such as `adb pair 192.168.1.20:37099 482913`, and choose **Run as Root**. The **Log** tab shows "Successfully paired".
 5. On the **Wireless debugging** screen, note the address under **IP address & Port**. It has a different port from the pairing dialog.
 6. In **Root command**, enter `adb connect ADDRESS && ` followed by the commands for your Android version from the start of this section, joined with ` && `, and choose **Run as Root**. For Android 13, for example: `adb connect 192.168.1.20:41235 && adb shell settings put global settings_enable_monitor_phantom_procs false`.
 7. Turn off **Wireless debugging**.
@@ -148,15 +175,15 @@ A session is a running Linux system: the X server, the desktop or console, the s
 
 ### Start, stop and restart a session {#sessions-start}
 
-- To start a session, choose **Start Session**. The desktop and the screen reader start in about 30 seconds.
-- To stop a session, choose **Stop Session**, on the main screen or in the LinDeck notification. Every Linux program ends.
+- To start a session, choose **Start Session** in the **Session** tab. The desktop and the screen reader start in about 30 seconds.
+- To stop a session, choose **Stop Session**, in the **Session** tab or in the LinDeck notification. Every Linux program ends.
 - To restart a session, choose **Restart Session**. LinDeck stops every Linux program, clears the temporary files in `/tmp` as a computer does when it restarts, and starts the session again.
 
 Your files and settings in Linux stay between sessions: the home folder, the desktop and screen reader settings, and the apps you installed.
 
 ### Choose a session type {#sessions-type}
 
-Under **Session type** on the main screen, choose:
+Under **Session type** in the **Settings** tab, choose:
 
 - **Desktop**: a graphical desktop with LINDA or Orca. See [](#sessions-desktop).
 - **Console**: a shell with the Fenrir console screen reader and Speakup keys. See [](#console).
@@ -165,7 +192,7 @@ The session type takes effect the next time a session starts.
 
 ### Choose a desktop {#sessions-desktop}
 
-Under **Desktop** on the main screen, choose one of these desktops. LinDeck installs a desktop the first time you start a session with it.
+Under **Desktop** in the **Settings** tab, choose one of these desktops. LinDeck installs a desktop the first time you start a session with it.
 
 - **MATE**: a traditional desktop with a menu bar and panels. LINDA is developed on MATE.
 - **Xfce**: a light desktop similar to MATE.
@@ -178,14 +205,14 @@ GNOME Shell, the standard GNOME desktop, isn't available: it needs Wayland or gr
 
 ### Remove a desktop {#sessions-remove-desktop}
 
-1. On the main screen, choose **Remove a Desktop**. The list shows the desktops that are installed, except the one chosen under **Desktop**.
+1. In the **Linux** tab, choose **Remove a Desktop**. The list shows the desktops that are installed, except the one chosen under **Desktop**.
 2. Choose a desktop, then choose **Remove**.
 
 LinDeck removes the desktop and the packages that were installed only for it.
 
 ## Screen readers {#screen-readers}
 
-Under **Screen reader in session** on the main screen, choose:
+Under **Screen reader in session** in the **Settings** tab, choose:
 
 - **LINDA**: NVDA for Linux. Its commands, settings and add-ons are those of NVDA. Until LINDA is built, Orca starts instead.
 - **Orca**: the GNOME screen reader.
@@ -198,7 +225,7 @@ The screen reader speaks through Linux, with eSpeak NG. Your Android screen read
 LINDA is built from its source on the phone.
 
 1. Install Linux and the desktop first. See [](#setup-install).
-2. On the main screen, choose **Build LINDA**.
+2. In the **Linux** tab, choose **Build LINDA**.
 
 The build downloads LINDA, the Rust compiler and the build packages, and takes about an hour and a half on a phone such as the Zinwa Q25. When it ends, start or restart a session.
 
@@ -208,7 +235,7 @@ If LINDA's setting **Start after I sign in** is on, LINDA starts with the deskto
 
 After LINDA is built, its source, the Rust compiler and the build packages are no longer needed. They take about 2.6 GB.
 
-1. On the main screen, choose **Remove LINDA Build Files**.
+1. In the **Linux** tab, choose **Remove LINDA Build Files**.
 2. Choose **Remove**.
 
 LINDA keeps working. **Build LINDA** downloads the build files again when you need a new build.
@@ -219,15 +246,15 @@ LINDA keeps working. **Build LINDA** downloads the build files again when you ne
 
 While a session runs and keyboard capture is on, every key of a hardware keyboard goes to Linux, except the phone keys: Back, Home, Call, App Switch, power and volume. While capture is off, keys go to Android.
 
-To switch keyboard capture, press Meta+Escape, or hold Back. LinDeck plays a rising tone and your Android screen reader says "Keyboard: Linux" when capture turns on, and plays a falling tone and says "Keyboard: Android" when it turns off. The **Keyboard Capture** switch on the main screen does the same.
+To switch keyboard capture, press Meta+Escape, or hold Back. LinDeck plays a rising tone and your Android screen reader says "Keyboard: Linux" when capture turns on, and plays a falling tone and says "Keyboard: Android" when it turns off. The **Keyboard Capture** switch in the **Input** tab does the same.
 
-Keyboard capture also applies while another app is in front. To limit it to LinDeck, turn off **Keyboard Capture in Other Apps** on the main screen. Keys then go to Linux only while LinDeck is in front.
+Keyboard capture also applies while another app is in front. To limit it to LinDeck, turn off **Keyboard Capture in Other Apps** in the **Input** tab. Keys then go to Linux only while LinDeck is in front.
 
 The keys of an on-screen keyboard always go to Android. To type into Linux with the on-screen keyboard or with dictation, use **Type Text**. See [](#keyboard-type-text).
 
 ### Keyboard modes {#keyboard-modes}
 
-Go to **Keyboard and Gesture Profiles** > **Keyboard mode**, and choose:
+In the **Input** tab, go to **Keyboard and Gesture Profiles** > **Keyboard mode**, and choose:
 
 - **Direct**: every key goes to Linux as you press it. Choose this for a full keyboard.
 - **Profile**: the active keyboard profile adds commands to keys. Choose this for a phone keyboard without Ctrl, Escape, Tab or number keys, or to run commands with single keys.
@@ -251,7 +278,7 @@ To switch to the next keyboard profile, press Back twice, or press Meta+Page Dow
 
 #### Change a profile {#keyboard-profiles-edit}
 
-1. Go to **Keyboard and Gesture Profiles**, and choose a profile.
+1. In the **Input** tab, go to **Keyboard and Gesture Profiles**, and choose a profile.
 2. Choose **Add Binding**, then press the key. To bind a combination, hold the other keys while you press it.
 3. Choose **Press**, **Hold** or **Double press**.
 4. Choose an action, such as **Send keys**, **Type text**, **One-shot modifier** or **Switch to profile**.
@@ -268,7 +295,7 @@ A remap changes which key a key sends, such as Right Alt sending Insert, the LIN
 
 **Type Text** opens a text field that uses the Android keyboard layout, the on-screen keyboard and dictation. What you type there goes to Linux.
 
-1. Choose **Type Text** on the main screen, or press Backspace twice with the Compact Keyboard profile.
+1. Choose **Type Text** in the **Session** tab, or press Backspace twice with the Compact Keyboard profile.
 2. Type or dictate the text.
 3. Press Enter, or choose **Send**. **Send and Press Enter** also presses Enter in Linux. Shift+Enter starts a new line in the field.
 
@@ -278,7 +305,7 @@ With SandFly, Linux uses the braille display that SandFly is connected to, throu
 
 To set it up:
 
-1. On the **Software** screen, choose **Install Braille Display Support**. It builds BRLTTY, at the release of the distribution's BrlAPI library, with support for HID braille displays, which the distributions' brltty packages lack, and takes a few minutes.
+1. In the **Linux** tab, choose **Software**, then choose **Install Braille Display Support**. It builds BRLTTY, at the release of the distribution's BrlAPI library, with support for HID braille displays, which the distributions' brltty packages lack, and takes a few minutes.
 2. Restart the session.
 3. Turn keyboard capture on. The first time, SandFly shows a notification that asks whether LinDeck may use the braille display. Open it and choose **Allow**.
 4. In Orca, turn braille on in **Preferences** > **Braille**.
@@ -290,7 +317,7 @@ To set it up:
 
 The Gesture Pad turns touch gestures into keys and commands for Linux. It covers the whole screen, and touches reach it while TalkBack or SandFly is on.
 
-To open the Gesture Pad, choose **Open Gesture Pad** on the main screen. To close it, swipe down with three fingers, or press Back.
+To open the Gesture Pad, choose **Open Gesture Pad** in the **Session** tab. To close it, swipe down with three fingers, or press Back.
 
 LinDeck has these gesture profiles:
 
@@ -298,13 +325,13 @@ LinDeck has these gesture profiles:
 - **Web**: browse mode letters. Swipe down and up for the next and previous heading, swipe right and left for the next and previous link, and swipe down and up with two fingers for form fields. Other swipes move by landmark, table, list, button, edit field and graphic.
 - **Review Cursor**: the LINDA review keys of the numeric keypad.
 
-In every gesture profile, swipe right and left with three fingers for the next and previous profile, swipe up with three fingers for **Type Text**, and tap with three fingers to hear the profile name. To change a gesture profile, go to **Keyboard and Gesture Profiles** and choose it.
+In every gesture profile, swipe right and left with three fingers for the next and previous profile, swipe up with three fingers for **Type Text**, and tap with three fingers to hear the profile name. To change a gesture profile, go to **Keyboard and Gesture Profiles** in the **Input** tab and choose it.
 
 ## Desktop View {#desktop-view}
 
 Desktop View shows the Linux desktop on the phone's screen, for sighted help or for people who use the screen. Linux runs the same whether Desktop View is open or not.
 
-To open it, choose **Desktop View** on the main screen. The **Touch** button at the top switches between:
+To open it, choose **Desktop View** in the **Session** tab. The **Touch** button at the top switches between:
 
 - **View only**: touches go to your Android screen reader.
 - **Touchpad**: drag to move the pointer. Tap to click, tap with two fingers to right-click, and drag with two fingers to scroll. To drag, touch and hold, then move.
@@ -316,7 +343,7 @@ Linux apps receive touch as a mouse. Gestures for touch screens, such as pinch t
 
 ## Software {#software}
 
-Each distribution has thousands of apps. To install and remove them, choose **Software** on the main screen. It uses the package manager of the chosen distribution: apt on Debian and Ubuntu, dnf on Fedora, pacman on Arch Linux ARM.
+Each distribution has thousands of apps. To install and remove them, choose **Software** in the **Linux** tab. It uses the package manager of the chosen distribution: apt on Debian and Ubuntu, dnf on Fedora, pacman on Arch Linux ARM.
 
 - To find an app, type a word in the search field and choose **Search**. With no search, the list shows suggested apps such as Firefox, Thunderbird and LibreOffice.
 - To install or remove an app, choose it in the list.
@@ -325,6 +352,8 @@ Each distribution has thousands of apps. To install and remove them, choose **So
 - **Install AppImage** installs an AppImage for 64-bit ARM or x86_64. An x86_64 AppImage installs x86_64 support first if it isn't installed.
 - **Install x86_64 Support** installs box64, and on Debian and Ubuntu adds amd64 packages to apt. The button is hidden once box64 is installed, and on Arch Linux ARM.
 - **Update All Packages** updates the distribution and every app.
+
+Installs and removals show at the top of the **Software** screen with a progress bar. While a package installs or is removed, the list shows it as "installing" or "removing". See [](#getting-started-tasks).
 
 You can also install apps in a terminal: `sudo apt install`, `sudo dnf install` or `sudo pacman -S` followed by the package name. `sudo` doesn't ask for a password.
 
@@ -341,7 +370,7 @@ Flatpak and Snap packages aren't available.
 
 ## Audio input {#audio-input}
 
-**Audio Input** on the main screen adds the phone's microphones and other Android input devices to Linux as the PulseAudio source **Android Audio Input**, the default source.
+**Audio Input** in the **Input** tab adds the phone's microphones and other Android input devices to Linux as the PulseAudio source **Android Audio Input**, the default source.
 
 1. Choose **Audio Input** and turn on **Audio Input**.
 2. Allow the Microphone permission.
@@ -364,7 +393,7 @@ The source is 48 kHz, 16-bit stereo. Changes apply during a session. While Linux
 
 ## Console mode {#console}
 
-In console mode, LinDeck runs a shell with the Fenrir console screen reader instead of a desktop. Fenrir uses the Speakup key layout. Choose **Console** under **Session type**, then start a session. LinDeck installs Fenrir the first time if it isn't installed.
+In console mode, LinDeck runs a shell with the Fenrir console screen reader instead of a desktop. Fenrir uses the Speakup key layout. Choose **Console** under **Session type** in the **Settings** tab, then start a session. LinDeck installs Fenrir the first time if it isn't installed.
 
 The review keys are on the numeric keypad:
 
@@ -377,24 +406,36 @@ The Fenrir key is Insert, the keypad 0 or Meta. Fenrir key+keypad 9 and Fenrir k
 
 ## Update LinDeck {#updates}
 
-LinDeck checks GitHub for updates once a day when you open it, and shows the new version and its changes. To check now, choose **Check for Updates** in the Updates section of the main screen, which also shows the installed version and build.
+LinDeck checks GitHub for updates once a day when you open it, and shows the new version and its changes. To check now, choose **Check for Updates** in the **App** tab, under **Updates**, which also shows the installed version and build.
 
 - **Check for Updates Automatically**: turns the daily check on or off.
 - **Development Builds**: also offers development builds, which include each change before it's in a stable release. Development builds are tested less than stable releases.
 
 To install an update, choose **Install**. If Android shows a message about installing unknown apps, allow LinDeck to install apps, go back, and choose **Install** again. Installing an update stops a running session. Linux, LINDA and your files stay installed.
 
+## Log {#log}
+
+The **Log** tab shows the output of sessions, installs, LINDA builds and root commands, one line per item. The tab shows the last 400 lines. New lines are added at the end. The list moves to new lines only while it is at the end and no line has accessibility focus.
+
+**Copy Log** copies every line.
+
+Each line has the actions **Start Selection**, **End Selection** and **Copy**. With TalkBack, they are in the actions menu. Without a screen reader, touch and hold a line.
+
+- **Copy** copies the line.
+- **Start Selection** marks the line as the start of a selection.
+- **End Selection** copies every line from the selection start to this line, both included. The end can be before or after the start.
+
 ## Troubleshooting {#troubleshooting}
 
 ### The session doesn't start {#troubleshooting-start}
 
-- Check the log at the bottom of the main screen for the last step.
+- Check the **Log** tab for the last step.
 - Choose **Restart Session**.
 - If the log says that Android ended a process, turn off the child process limit. See [](#setup-child-processes).
 
 ### Keys don't reach Linux {#troubleshooting-keys}
 
-- Check that LinDeck Keyboard is on. The main screen says whether it is.
+- Check that LinDeck Keyboard is on. The **Input** tab says whether it is.
 - Check that keyboard capture is on. Press Meta+Escape or hold Back, and listen for the rising tone.
 - If you use SandFly, check that LinDeck is checked in SandFly under **Keyboard shortcuts** > **Keyboard input to apps**. See [](#setup-sandfly).
 - If the log says "SandFly keyboard input: permission not granted", install LinDeck again. See [](#setup-sandfly).
@@ -413,4 +454,4 @@ To install an update, choose **Install**. If Android shows a message about insta
 
 ### Send a log {#troubleshooting-log}
 
-Choose **Copy Log** on the main screen, then paste the log into a message or an issue.
+In the **Log** tab, choose **Copy Log**, then paste the log into a message or an issue. To send only some lines, use **Start Selection** and **End Selection**. See [](#log).

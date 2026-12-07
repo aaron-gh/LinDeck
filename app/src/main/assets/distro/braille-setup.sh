@@ -7,10 +7,10 @@
 # run again.
 set -euo pipefail
 . /run/lindeck/distro/distro.sh
-step() { echo "== $*"; }
+steps 5
 SRC=/opt/brltty-src
 
-step "Install build dependencies"
+step "Installing the build packages"
 case "$DISTRO" in
 debian | ubuntu)
 	pkg_install --no-install-recommends build-essential pkg-config libudev-dev libncurses-dev \
@@ -31,13 +31,13 @@ esac
 VERSION=${BRLAPI_VERSION%%-*}
 VERSION=${VERSION#*:}
 
-step "Download BRLTTY $VERSION"
+step "Downloading BRLTTY $VERSION"
 rm -rf "$SRC"
 install -d "$SRC"
 curl -fL --retry 3 -o "$SRC/brltty.tar.xz" "https://brltty.app/archive/brltty-$VERSION.tar.xz"
 tar -xf "$SRC/brltty.tar.xz" -C "$SRC" --strip-components=1
 
-step "Build BRLTTY"
+step "Building BRLTTY"
 cd "$SRC"
 HID=Drivers/Braille/HID
 install -d "$HID"
@@ -66,11 +66,11 @@ install -m 755 lib/libbrlttybhid.so /usr/local/lib/brltty/
 install -d /etc/brltty/Input/hid
 install -m 644 /run/lindeck/distro/brltty-hid.ktb /etc/brltty/Input/hid/HID.ktb
 
-step "Build liblindeck-brl.so"
+step "Building the braille bridge"
 install -d /usr/local/lib/lindeck
 gcc -shared -fPIC -O2 -Wall -o /usr/local/lib/lindeck/liblindeck-brl.so /run/lindeck/distro/lindeck-brl.c -ldl
 
-step "Set up BrlAPI"
+step "Setting up BrlAPI"
 # The session runs as the app's user, which serves BrlAPI here.
 install -d -m 1777 /var/lib/BrlAPI
 if [ ! -s /etc/brlapi.key ]; then
@@ -80,4 +80,3 @@ fi
 chmod 644 /etc/brlapi.key
 
 rm -rf "$SRC"
-step "Done"

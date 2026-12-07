@@ -19,6 +19,19 @@ final class Log {
     private static final ArrayDeque<String> lines = new ArrayDeque<>();
     private static final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private static Writer file;
+    /** Number of lines written since the app started. */
+    private static long count;
+
+    /** The kept lines; first is the sequence number of the first, counted from 0 at app start. */
+    static final class Tail {
+        final long first;
+        final List<String> lines;
+
+        Tail(long first, List<String> lines) {
+            this.first = first;
+            this.lines = lines;
+        }
+    }
 
     private Log() {
     }
@@ -37,6 +50,7 @@ final class Log {
         android.util.Log.i("LinDeck", text);
         synchronized (Log.class) {
             lines.addLast(text);
+            count++;
             while (lines.size() > KEEP) lines.removeFirst();
             if (file != null) {
                 try {
@@ -52,6 +66,10 @@ final class Log {
 
     static synchronized List<String> snapshot() {
         return new ArrayList<>(lines);
+    }
+
+    static synchronized Tail tail() {
+        return new Tail(count - lines.size(), new ArrayList<>(lines));
     }
 
     static void addListener(Listener l) {

@@ -54,8 +54,7 @@ final class Updater {
     }
 
     static void checkManually(Activity activity) {
-        Context app = activity.getApplicationContext();
-        toast(app, R.string.update_checking);
+        if (Jobs.active("update-check") != null) return;
         check(activity, true);
     }
 
@@ -71,15 +70,18 @@ final class Updater {
         Context app = activity.getApplicationContext();
         boolean dev = devBuilds(app);
         String agent = "LinDeck/" + versionName(app);
+        Jobs.Job job = manual ? Jobs.add("update-check", app.getString(R.string.job_update_check), "") : null;
         executor.execute(() -> {
+            if (job != null) Jobs.begin(job);
             UpdateChecker.UpdateInfo update;
             try {
                 update = UpdateChecker.check(dev, agent);
             } catch (Exception e) {
                 Log.line("Update check failed: " + e);
-                if (manual) main.post(() -> toast(app, R.string.update_check_failed));
+                Jobs.finish(job, false, app.getString(R.string.update_check_failed));
                 return;
             }
+            Jobs.finish(job, true, null);
             SharedPreferences prefs = Settings.prefs(app);
             prefs.edit().putLong(PREF_LAST_CHECK, System.currentTimeMillis()).apply();
             UpdateChecker.UpdateInfo found = update;
@@ -123,45 +125,55 @@ final class Updater {
         }
         downloading = true;
         if (SessionService.state() != SessionService.State.IDLE) SessionService.send(app, SessionService.ACTION_STOP);
-        toast(app, R.string.update_downloading);
+        Jobs.Job job = Jobs.add("update", app.getString(R.string.job_update_download, update.name), "");
         executor.execute(() -> {
+            Jobs.begin(job);
             try {
-                File apk = download(app, update);
+                File apk = download(app, update, job);
+                Jobs.finish(job, true, null);
                 installApk(app, apk);
             } catch (WrongSignerException e) {
                 Log.line("Update not installed: " + e.getMessage());
-                main.post(() -> toast(app, R.string.update_wrong_signer));
+                Jobs.finish(job, false, app.getString(R.string.update_wrong_signer));
             } catch (Exception e) {
                 Log.line("Update failed: " + e);
-                main.post(() -> toast(app, R.string.update_download_failed));
+                Jobs.finish(job, false, app.getString(R.string.update_download_failed));
             } finally {
                 downloading = false;
             }
         });
     }
 
-    private static File download(Context c, UpdateChecker.UpdateInfo update) throws IOException {
+    private static File download(Context c, UpdateChecker.UpdateInfo update, Jobs.Job job) throws IOException {
         File dir = new File(c.getCacheDir(), "update");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
         File apk = new File(dir, UpdateChecker.APK_NAME);
         String agent = "LinDeck/" + versionName(c);
         try {
-            downloadOnce(update.downloadUrl, null, agent, apk);
+            downloadOnce(update.downloadUrl, null, agent, apk, job);
         } catch (IOException e) {
             if (update.apiDownloadUrl == null) throw e;
-            downloadOnce(update.apiDownloadUrl, "application/octet-stream", agent, apk);
+            downloadOnce(update.apiDownloadUrl, "application/octet-stream", agent, apk, job);
         }
         return apk;
     }
 
-    private static void downloadOnce(String url, String accept, String agent, File out) throws IOException {
+    private static void downloadOnce(String url, String accept, String agent, File out, Jobs.Job job) throws IOException {
         HttpURLConnection conn = UpdateChecker.open(url, agent);
         try {
             if (accept != null) conn.setRequestProperty("Accept", accept);
             int code = conn.getResponseCode();
             if (code != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + code + " for " + url);
+            long size = conn.getContentLengthLong();
             try (InputStream in = conn.getInputStream(); OutputStream o = new FileOutputStream(out)) {
-                in.transferTo(o);
+                byte[] b = new byte[1 << 16];
+                long read = 0;
+                int n;
+                while ((n = in.read(b)) > 0) {
+                    o.write(b, 0, n);
+                    read += n;
+                    if (size > 0) Jobs.within(job, (double) read / size);
+                }
             }
         } finally {
             conn.disconnect();
