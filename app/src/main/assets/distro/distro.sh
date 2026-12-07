@@ -8,8 +8,9 @@
 DISTRO=$(. /etc/os-release && echo "$ID")
 [ "$DISTRO" = archarm ] && DISTRO=arch
 export DEBIAN_FRONTEND=noninteractive
-# apt's progress lines (dlstatus, pmstatus) on standard output, for the app's progress bar.
-APT_GET=(apt-get -o APT::Status-Fd=1)
+# apt's progress lines (dlstatus, pmstatus) on standard output, for the app's progress bar. Fd 3, a
+# copy of standard output: apt makes the status fd close-on-exec, so fd 1 would be closed for dpkg.
+apt_get() { apt-get -o APT::Status-Fd=3 "$@" 3>&1; }
 
 LINDECK_STEP=0
 LINDECK_STEPS=0
@@ -24,7 +25,7 @@ step() {
 
 pkg_refresh() {
 	case "$DISTRO" in
-	debian | ubuntu) "${APT_GET[@]}" update ;;
+	debian | ubuntu) apt_get update ;;
 	fedora) dnf -y makecache ;;
 	arch) pacman -Sy --noconfirm ;;
 	esac
@@ -32,7 +33,7 @@ pkg_refresh() {
 
 pkg_upgrade() {
 	case "$DISTRO" in
-	debian | ubuntu) "${APT_GET[@]}" update && "${APT_GET[@]}" -y full-upgrade ;;
+	debian | ubuntu) apt_get update && apt_get -y full-upgrade ;;
 	fedora) dnf -y upgrade --refresh ;;
 	arch) pacman -Syu --noconfirm ;;
 	esac
@@ -40,7 +41,7 @@ pkg_upgrade() {
 
 pkg_install() {
 	case "$DISTRO" in
-	debian | ubuntu) "${APT_GET[@]}" install -y "$@" ;;
+	debian | ubuntu) apt_get install -y "$@" ;;
 	fedora) dnf -y install "$@" ;;
 	# --needed: packages already installed are not reinstalled.
 	arch) pacman -S --needed --noconfirm "$@" ;;
@@ -49,7 +50,7 @@ pkg_install() {
 
 pkg_remove() {
 	case "$DISTRO" in
-	debian | ubuntu) "${APT_GET[@]}" purge -y --autoremove "$@" ;;
+	debian | ubuntu) apt_get purge -y --autoremove "$@" ;;
 	fedora) dnf -y remove "$@" ;;
 	arch)
 		local have=()

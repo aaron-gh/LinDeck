@@ -9,7 +9,7 @@ final class Progress {
     static final String STEP = "@lindeck-step ";
 
     private static final Pattern STEP_LINE = Pattern.compile("^" + STEP + "(\\d+) (\\d+) (.*)$");
-    /** apt with -o APT::Status-Fd=1: downloads (dlstatus), then dpkg (pmstatus), each 0 to 100. */
+    /** apt with -o APT::Status-Fd on standard output: downloads (dlstatus), then dpkg (pmstatus), each 0 to 100. */
     private static final Pattern APT = Pattern.compile("^(dl|pm)status:[^:]*:([0-9.]+):");
     /** dnf's transaction: "[ 3/40] Installing foo". */
     private static final Pattern DNF_TRANSACTION = Pattern.compile(

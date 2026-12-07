@@ -13,8 +13,9 @@ import subprocess
 import sys
 
 APT_ENV = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
-# apt's progress lines (dlstatus, pmstatus) on standard output, for the app's progress bar.
-APT_GET = ["apt-get", "-o", "APT::Status-Fd=1"]
+# apt's progress lines (dlstatus, pmstatus) on standard output, for the app's progress bar. Fd 3, a
+# copy of standard output: apt makes the status fd close-on-exec, so fd 1 would be closed for dpkg.
+APT_GET = ["/bin/sh", "-c", 'exec apt-get -o APT::Status-Fd=3 "$@" 3>&1', "apt-get"]
 APP_DIRS = ("/usr/share/applications", "/usr/local/share/applications", "/home/user/.local/share/applications")
 COMPAT = "/run/lindeck/distro/app-compat.sh"
 BOX64 = "/usr/bin/box64"
