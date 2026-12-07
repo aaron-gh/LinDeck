@@ -17,7 +17,12 @@ import java.util.Set;
  * the key itself); held past it, the hold binding runs; pressed again within the double press time,
  * the double press binding runs. Another key pressed meanwhile settles the waiting key as a tap
  * first, so typing keeps its order. Keys without bindings go to the session at once. The global
- * bindings apply in both modes, and their press bindings also while capture is off.
+ * bindings apply in both modes. While capture is off, only global bindings that switch capture
+ * apply; other keys, Back and Home included, go to Android.
+ *
+ * A key other than a modifier that a binding names as held with another key (such as Home in
+ * Home+J) waits as well: another key pressed meanwhile with a binding for the combination uses it
+ * as held, and it does nothing of its own; released alone, it is a tap.
  *
  * Runs on the main thread.
  */
@@ -35,7 +40,7 @@ final class KeyEngine {
         /** The character the phone keyboard's layout gives the key with Alt, or 0. [event]: from {@link #onKey}. */
         char altChar(Object event);
 
-        /** Android's own action for a short press of Back, Home or App Switch. */
+        /** Android's own action for a short press of Back, Home, App Switch or Call. */
         boolean replayAndroid(int code);
 
         boolean captureActive();
@@ -113,8 +118,8 @@ final class KeyEngine {
 
     private boolean down(int code, Object e) {
         if (pending != null) {
-            if (pending.code == code && pending.released && pending.dbl != null) {
-                Pending p = pending;
+            Pending p = pending;
+            if (p.code == code && p.released && p.dbl != null) {
                 cancel(p);
                 pending = null;
                 held.add(code);
@@ -126,28 +131,38 @@ final class KeyEngine {
                 }
                 return true;
             }
-            settle(true);
+            if (!p.released && p.code != code && boundWith(code, p.code, keyboardProfile())) {
+                // The waiting key is held for a combination: it doesn't act on its own.
+                cancel(p);
+                pending = null;
+                onRelease.put(p.code, SWALLOW);
+            } else {
+                settle(true);
+            }
         }
         held.add(code);
         boolean capture = sink.captureActive();
-        Profile profile = capture && !config.direct ? config.active(Profile.Kind.KEYBOARD) : null;
+        Profile profile = keyboardProfile();
 
-        Binding press = find(config.global, code, Binding.Kind.PRESS);
-        Binding hold = find(config.global, code, Binding.Kind.HOLD);
-        Binding dbl = find(config.global, code, Binding.Kind.DOUBLE);
+        Binding press = find(config.global, code, Binding.Kind.PRESS, !capture);
+        Binding hold = find(config.global, code, Binding.Kind.HOLD, !capture);
+        Binding dbl = find(config.global, code, Binding.Kind.DOUBLE, !capture);
         if (profile != null) {
-            if (press == null) press = find(profile, code, Binding.Kind.PRESS);
-            if (hold == null) hold = find(profile, code, Binding.Kind.HOLD);
-            if (dbl == null) dbl = find(profile, code, Binding.Kind.DOUBLE);
+            if (press == null) press = find(profile, code, Binding.Kind.PRESS, false);
+            if (hold == null) hold = find(profile, code, Binding.Kind.HOLD, false);
+            if (dbl == null) dbl = find(profile, code, Binding.Kind.DOUBLE, false);
             if (hold == null && KeyCodes.isLetter(code) && heldExcept(code).length == 0) hold = letterHold(profile, code, e);
         }
+        boolean own = press != null || hold != null || dbl != null;
 
         if (!capture) {
             boolean replay = KeyCodes.isReplayable(code);
-            if (press == null && !(replay && (hold != null || dbl != null))) {
+            // Held for a global combination: only a key whose tap can still be carried out.
+            boolean withKey = (replay || own) && isWithKey(code, null);
+            if (press == null && !(replay && (hold != null || dbl != null)) && !withKey) {
                 return false;
             }
-            if (hold == null && dbl == null) {
+            if (hold == null && dbl == null && !withKey) {
                 onRelease.put(code, SWALLOW);
                 runOutsideSession(press.action);
                 return true;
@@ -156,8 +171,10 @@ final class KeyEngine {
             return true;
         }
 
-        if (press == null && hold == null && dbl == null) {
-            if (KeyCodes.isAndroidKey(code)) {
+        boolean withKey = isWithKey(code, profile);
+        boolean android = KeyCodes.isAndroidKey(code) && !Settings.remapped(code);
+        if (!own && !withKey) {
+            if (android) {
                 return false;
             }
             if (profile != null && profile.altLayer && code == KeyCodes.LEFTALT) {
@@ -169,12 +186,48 @@ final class KeyEngine {
             type(code, e, true);
             return true;
         }
-        if (hold == null && dbl == null) {
+        if (hold == null && dbl == null && !withKey) {
             trigger(code, press, true);
             return true;
         }
-        startPending(code, e, press, hold, dbl, KeyCodes.isAndroidKey(code));
+        startPending(code, e, press, hold, dbl, android);
         return true;
+    }
+
+    /** The active keyboard profile while capture is on in profile mode, else null. */
+    private Profile keyboardProfile() {
+        return sink.captureActive() && !config.direct ? config.active(Profile.Kind.KEYBOARD) : null;
+    }
+
+    /**
+     * Whether a binding holds [code] with another key, so that its press waits to see whether it is
+     * used that way. Modifiers go to the session at once instead and are let go for the action.
+     */
+    private boolean isWithKey(int code, Profile profile) {
+        if (KeyCodes.isModifier(code)) return false;
+        boolean captureOnly = !sink.captureActive();
+        for (Profile p : new Profile[]{config.global, profile}) {
+            if (p == null) continue;
+            for (Binding b : p.bindings) {
+                if (b.isGesture() || captureOnly && b.action.type != Action.Type.CAPTURE) continue;
+                for (int w : b.with) if (w == code) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether [code] has a binding with [with] held, whose held keys are all down. */
+    private boolean boundWith(int code, int with, Profile profile) {
+        boolean captureOnly = !sink.captureActive();
+        for (Profile p : new Profile[]{config.global, profile}) {
+            if (p == null) continue;
+            for (Binding b : p.bindings) {
+                if (b.isGesture() || b.key != code || !b.withHeld(held)) continue;
+                if (captureOnly && b.action.type != Action.Type.CAPTURE) continue;
+                for (int w : b.with) if (w == with) return true;
+            }
+        }
+        return false;
     }
 
     private boolean up(int code) {
@@ -254,12 +307,16 @@ final class KeyEngine {
         if (p.timer != null) handler.cancel(p.timer);
     }
 
-    /** The most specific binding for a key and kind whose other keys are held. */
-    private Binding find(Profile profile, int code, Binding.Kind kind) {
+    /**
+     * The most specific binding for a key and kind whose other keys are held. [captureOnly]: only
+     * bindings that switch keyboard capture.
+     */
+    private Binding find(Profile profile, int code, Binding.Kind kind, boolean captureOnly) {
         if (profile == null) return null;
         Binding best = null;
         for (Binding b : profile.bindings) {
             if (b.isGesture() || b.key != code || b.kind != kind || !b.withHeld(held)) continue;
+            if (captureOnly && b.action.type != Action.Type.CAPTURE) continue;
             if (best == null || b.with.length > best.with.length) best = b;
         }
         return best;
@@ -280,7 +337,7 @@ final class KeyEngine {
 
     /** A key without a binding: its Alt layer character, or the key (remapped, with latches). */
     private void type(int code, Object e, boolean stillHeld) {
-        Profile profile = sink.captureActive() && !config.direct ? config.active(Profile.Kind.KEYBOARD) : null;
+        Profile profile = keyboardProfile();
         if (profile != null && profile.altLayer && (altHeld || altState != 0) && !KeyCodes.isModifier(code)) {
             char c = sink.altChar(e);
             if (c != 0) {

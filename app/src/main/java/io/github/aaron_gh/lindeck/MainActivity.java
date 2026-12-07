@@ -4,7 +4,6 @@ import android.Manifest;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.PowerManager;
@@ -27,10 +26,10 @@ import com.google.android.material.textfield.TextInputEditText;
 public class MainActivity extends AppCompatActivity implements SessionService.StateListener, Log.Listener,
         Jobs.Listener {
     private static final int[] TABS = {R.string.tab_session, R.string.tab_settings, R.string.tab_input,
-            R.string.tab_linux, R.string.tab_app, R.string.tab_log};
+            R.string.tab_linux, R.string.tab_distributions, R.string.tab_app, R.string.tab_log};
     private static final int[] PAGES = {R.id.page_session, R.id.page_settings, R.id.page_input,
-            R.id.page_linux, R.id.page_app, R.id.page_log};
-    private static final int LOG_TAB = 5;
+            R.id.page_linux, R.id.page_distributions, R.id.page_app, R.id.page_log};
+    private static final int LOG_TAB = 6;
 
     private TextView status;
     private TextView serviceState;
@@ -38,13 +37,13 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
     private TabLayout tabs;
     private Button session;
     private Button restart;
-    private Button install;
-    private Button setup;
     private Button buildLinda;
     private Button runCommand;
     private Button cleanLinda;
-    private Button removeDesktop;
-    private Button removeDistribution;
+    /** Install buttons in the Distributions tab. */
+    private final java.util.Map<Distribution, Button> installButtons = new java.util.EnumMap<>(Distribution.class);
+    /** What the distribution lists were built for: the installed and present distributions. */
+    private String distributionsBuilt = "";
     private Button checkUpdates;
     private MaterialSwitch capture;
     private MaterialSwitch captureOtherApps;
@@ -96,10 +95,6 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         updateDev.setChecked(Updater.devBuilds(this));
         updateDev.setOnCheckedChangeListener((b, on) ->
                 Settings.prefs(this).edit().putBoolean(Updater.PREF_DEV_BUILDS, on).apply());
-        removeDistribution = findViewById(R.id.remove_distribution);
-        removeDistribution.setOnClickListener(v -> chooseDistributionToRemove());
-        removeDesktop = findViewById(R.id.remove_desktop);
-        removeDesktop.setOnClickListener(v -> chooseDesktopToRemove());
         cleanLinda = findViewById(R.id.clean_linda);
         cleanLinda.setOnClickListener(v -> new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setMessage(R.string.clean_linda_build_confirm)
@@ -107,8 +102,6 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
                 .setNegativeButton(R.string.cancel, null)
                 .show());
         findViewById(R.id.desktop_view).setOnClickListener(v -> startActivity(new Intent(this, DesktopViewActivity.class)));
-        install = findViewById(R.id.install);
-        setup = findViewById(R.id.setup);
         buildLinda = findViewById(R.id.build_linda);
         runCommand = findViewById(R.id.run_command);
         capture = findViewById(R.id.capture);
@@ -119,8 +112,6 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
             if (SessionService.state() == SessionService.State.IDLE) SessionService.request(this, SessionService.ACTION_START);
             else SessionService.send(this, SessionService.ACTION_STOP);
         });
-        install.setOnClickListener(v -> SessionService.request(this, SessionService.ACTION_INSTALL));
-        setup.setOnClickListener(v -> SessionService.request(this, SessionService.ACTION_SETUP));
         buildLinda.setOnClickListener(v -> SessionService.request(this, SessionService.ACTION_BUILD_LINDA));
         runCommand.setOnClickListener(v -> runCommand());
         command.setOnEditorActionListener((v, id, e) -> {
@@ -167,50 +158,19 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         captureOtherApps.setChecked(Settings.captureInOtherApps(this));
         captureOtherApps.setOnCheckedChangeListener((b, on) -> Settings.setCaptureInOtherApps(this, on));
 
-        SharedPreferences prefs = Settings.prefs(this);
-        RadioGroup type = findViewById(R.id.session_type);
-        type.check(Settings.console(this) ? R.id.session_console : R.id.session_desktop);
-        type.setOnCheckedChangeListener((g, id) -> prefs.edit().putString("session_type",
-                id == R.id.session_console ? "console" : "desktop").apply());
-        RadioGroup desktops = findViewById(R.id.desktop);
-        String[] desktopNames = getResources().getStringArray(R.array.desktop_names);
-        String current = Settings.desktop(this);
-        for (int i = 0; i < Settings.DESKTOPS.length; i++) {
-            android.widget.RadioButton b = new android.widget.RadioButton(this);
-            b.setId(2000 + i);
-            b.setText(desktopNames[i]);
-            desktops.addView(b);
-            if (Settings.DESKTOPS[i].equals(current)) desktops.check(b.getId());
-        }
-        desktops.setOnCheckedChangeListener((g, id) -> {
-            if (id >= 2000) prefs.edit().putString("desktop", Settings.DESKTOPS[id - 2000]).apply();
-        });
-        RadioGroup distributions = findViewById(R.id.distribution);
-        for (Distribution d : Distribution.values()) {
-            android.widget.RadioButton b = new android.widget.RadioButton(this);
-            b.setId(3000 + d.ordinal());
-            b.setText(d.label);
-            distributions.addView(b);
-        }
-        distributions.check(3000 + Settings.distribution(this).ordinal());
-        distributions.setOnCheckedChangeListener((g, id) -> {
-            if (id < 3000) return;
-            Distribution d = Distribution.values()[id - 3000];
+        ((RadioGroup) findViewById(R.id.session_distribution)).setOnCheckedChangeListener((g, id) -> {
+            View b = g.findViewById(id);
+            if (b == null || !(b.getTag() instanceof Distribution)) return;
+            Distribution d = (Distribution) b.getTag();
             if (d == Settings.distribution(this)) return;
             Settings.setDistribution(this, d);
             paths = new Paths(this);
             refreshChoices();
-            onState(SessionService.state(), "");
         });
-        RadioGroup sr = findViewById(R.id.screen_reader);
-        String reader = Settings.screenReader(this);
-        sr.check("orca".equals(reader) ? R.id.sr_orca : "none".equals(reader) ? R.id.sr_none : R.id.sr_linda);
-        sr.setOnCheckedChangeListener((g, id) -> prefs.edit().putString("screen_reader",
-                id == R.id.sr_orca ? "orca" : id == R.id.sr_none ? "none" : "linda").apply());
         bindText(findViewById(R.id.xkb_layout), "xkb_layout", Settings.xkbLayout(this));
         bindText(findViewById(R.id.geometry), "geometry", Settings.geometry(this));
 
-        if (!prefs.getBoolean(WelcomeActivity.PREF_DONE, false) && savedInstanceState == null) {
+        if (!Settings.prefs(this).getBoolean(WelcomeActivity.PREF_DONE, false) && savedInstanceState == null) {
             startActivity(new Intent(this, WelcomeActivity.class));
         } else if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -228,22 +188,68 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         if (tab == LOG_TAB) log.scrollToEnd();
     }
 
-    /** Shows the stored choices, which the welcome guide can change, and the chosen distribution's desktops. */
+    /**
+     * Shows the installed distributions in the Session tab's choice, which appears with more than one,
+     * and in the Distributions tab. The welcome guide can change the choice.
+     */
     private void refreshChoices() {
-        Distribution distribution = Settings.distribution(this);
-        if (paths.distribution != distribution) paths = new Paths(this);
-        ((RadioGroup) findViewById(R.id.distribution)).check(3000 + distribution.ordinal());
-        ((RadioGroup) findViewById(R.id.session_type)).check(Settings.console(this) ? R.id.session_console : R.id.session_desktop);
-        RadioGroup desktops = findViewById(R.id.desktop);
-        for (int i = 0; i < Settings.DESKTOPS.length; i++) {
-            desktops.findViewById(2000 + i).setVisibility(distribution.hasDesktop(Settings.DESKTOPS[i]) ? android.view.View.VISIBLE
-                    : android.view.View.GONE);
-            if (Settings.DESKTOPS[i].equals(Settings.desktop(this))) desktops.check(2000 + i);
+        if (SessionService.state() == SessionService.State.IDLE) Settings.chooseInstalledDistribution(this);
+        Distribution chosen = Settings.distribution(this);
+        if (paths.distribution != chosen) paths = new Paths(this);
+        java.util.List<Distribution> installed = Settings.installedDistributions(this);
+        StringBuilder now = new StringBuilder(chosen.id);
+        for (Distribution d : Distribution.values()) {
+            now.append(' ').append(installed.contains(d) ? 'i' : new java.io.File(getFilesDir(), d.dir).exists() ? 'p' : '-');
         }
-        String reader = Settings.screenReader(this);
-        ((RadioGroup) findViewById(R.id.screen_reader)).check("orca".equals(reader) ? R.id.sr_orca
-                : "none".equals(reader) ? R.id.sr_none : R.id.sr_linda);
+        if (!now.toString().equals(distributionsBuilt)) {
+            distributionsBuilt = now.toString();
+            buildSessionDistributions(installed, chosen);
+            buildDistributions(installed, chosen);
+        }
         updateControls();
+    }
+
+    private void buildSessionDistributions(java.util.List<Distribution> installed, Distribution chosen) {
+        RadioGroup group = findViewById(R.id.session_distribution);
+        group.removeAllViews();
+        for (Distribution d : installed) {
+            android.widget.RadioButton b = new android.widget.RadioButton(this);
+            b.setId(View.generateViewId());
+            b.setText(d.label);
+            b.setTag(d);
+            group.addView(b);
+            if (d == chosen) group.check(b.getId());
+        }
+        findViewById(R.id.session_distribution_box).setVisibility(installed.size() > 1 ? View.VISIBLE : View.GONE);
+    }
+
+    private void buildDistributions(java.util.List<Distribution> installed, Distribution chosen) {
+        android.widget.LinearLayout list = findViewById(R.id.distributions);
+        list.removeAllViews();
+        installButtons.clear();
+        list.addView(Ui.text(this, getString(R.string.distributions_hint)));
+        if (!installed.isEmpty()) list.addView(Ui.heading(this, getString(R.string.distributions_installed)));
+        for (Distribution d : installed) {
+            String label = installed.size() > 1 && d == chosen ? getString(R.string.distribution_in_use, d.label) : d.label;
+            list.addView(Ui.button(this, label, () -> openDistribution(d)));
+        }
+        if (installed.size() == Distribution.values().length) return;
+        list.addView(Ui.heading(this, getString(R.string.distributions_not_installed)));
+        for (Distribution d : Distribution.values()) {
+            if (installed.contains(d)) continue;
+            Button install = Ui.button(this, getString(R.string.install, d.label), () -> SessionService.request(this,
+                    new Intent(this, SessionService.class).setAction(SessionService.ACTION_INSTALL)
+                            .putExtra(SessionService.EXTRA_DISTRIBUTION, d.id)));
+            installButtons.put(d, install);
+            list.addView(install);
+            if (new java.io.File(getFilesDir(), d.dir).exists()) {
+                list.addView(Ui.button(this, getString(R.string.distribution_partly_installed, d.label), () -> openDistribution(d)));
+            }
+        }
+    }
+
+    private void openDistribution(Distribution d) {
+        startActivity(new Intent(this, DistributionActivity.class).putExtra(DistributionActivity.EXTRA_ID, d.id));
     }
 
     private void bindText(TextInputEditText field, String key, String value) {
@@ -256,64 +262,6 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
                 else Settings.prefs(this).edit().putString(key, text).apply();
             }
         });
-    }
-
-    /** Distributions with a folder in app storage, installed or partly installed. */
-    private void chooseDistributionToRemove() {
-        java.util.List<Distribution> present = new java.util.ArrayList<>();
-        for (Distribution d : Distribution.values()) {
-            if (new java.io.File(getFilesDir(), d.dir).exists()) present.add(d);
-        }
-        if (present.isEmpty()) {
-            Toast.makeText(this, R.string.remove_distribution_none, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        String[] items = new String[present.size()];
-        for (int i = 0; i < items.length; i++) items[i] = present.get(i).label;
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.remove_distribution)
-                .setItems(items, (d, which) -> {
-                    Distribution chosen = present.get(which);
-                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                            .setMessage(getString(R.string.remove_distribution_confirm, chosen.label))
-                            .setPositiveButton(R.string.remove, (d2, w) -> SessionService.request(this,
-                                    new Intent(this, SessionService.class).setAction(SessionService.ACTION_REMOVE_DISTRIBUTION)
-                                            .putExtra(SessionService.EXTRA_DISTRIBUTION, chosen.id)))
-                            .setNegativeButton(R.string.cancel, null)
-                            .show();
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .show();
-    }
-
-    /** Installed desktops other than the one chosen for sessions. */
-    private void chooseDesktopToRemove() {
-        String[] names = getResources().getStringArray(R.array.desktop_names);
-        java.util.List<Integer> installed = new java.util.ArrayList<>();
-        for (int i = 0; i < Settings.DESKTOPS.length; i++) {
-            if (Settings.DESKTOPS[i].equals(Settings.desktop(this))) continue;
-            if (new java.io.File(paths.rootfs, "usr/bin/" + Settings.DESKTOP_BINARIES[i]).exists()) installed.add(i);
-        }
-        if (installed.isEmpty()) {
-            Toast.makeText(this, R.string.remove_desktop_none, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        String[] items = new String[installed.size()];
-        for (int i = 0; i < items.length; i++) items[i] = names[installed.get(i)];
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.remove_desktop)
-                .setItems(items, (d, which) -> {
-                    int i = installed.get(which);
-                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                            .setMessage(getString(R.string.remove_desktop_confirm, names[i]))
-                            .setPositiveButton(R.string.remove, (d2, w) -> SessionService.request(this,
-                                    new Intent(this, SessionService.class).setAction(SessionService.ACTION_REMOVE_DESKTOP)
-                                            .putExtra(SessionService.EXTRA_DESKTOP, Settings.DESKTOPS[i])))
-                            .setNegativeButton(R.string.cancel, null)
-                            .show();
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .show();
     }
 
     private void runCommand() {
@@ -393,12 +341,12 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
 
     @Override
     public void onState(SessionService.State state, String detail) {
-        runOnUiThread(this::updateControls);
+        runOnUiThread(this::refreshChoices);
     }
 
     @Override
     public void onJobsChanged() {
-        updateControls();
+        refreshChoices();
     }
 
     /**
@@ -419,20 +367,20 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
             String label = paths.distribution.label;
             text = getString(R.string.status_idle) + ". " + (paths.desktopInstalled() ? label + "."
                     : paths.rootfsInstalled() ? getString(R.string.status_desktop_not_installed, label)
+                    : Settings.installedDistributions(this).isEmpty() ? getString(R.string.status_no_distribution)
                     : getString(R.string.status_not_installed, label));
         }
         if (!text.contentEquals(status.getText())) status.setText(text);
         session.setText(idle ? R.string.start_session : running ? R.string.stop_session : R.string.cancel_task);
         restart.setEnabled(running && !starting);
-        RadioGroup distributions = findViewById(R.id.distribution);
+        RadioGroup distributions = findViewById(R.id.session_distribution);
         for (int i = 0; i < distributions.getChildCount(); i++) distributions.getChildAt(i).setEnabled(idle);
         boolean rootfs = paths.rootfsInstalled();
-        Jobs.button(install, "install", getString(R.string.install, paths.distribution.label), idle);
-        Jobs.button(setup, "setup", getString(R.string.run_setup), idle && rootfs);
+        for (java.util.Map.Entry<Distribution, Button> e : installButtons.entrySet()) {
+            Jobs.button(e.getValue(), SessionService.installJobKey(e.getKey()), getString(R.string.install, e.getKey().label), idle);
+        }
         Jobs.button(buildLinda, "build-linda", getString(R.string.build_linda), idle && paths.desktopInstalled());
         Jobs.button(cleanLinda, "clean-linda", getString(R.string.clean_linda_build), rootfs);
-        Jobs.button(removeDistribution, "remove-distribution", getString(R.string.remove_distribution), idle);
-        Jobs.button(removeDesktop, "remove-desktop", getString(R.string.remove_desktop), rootfs);
         findViewById(R.id.open_linux_files).setEnabled(paths.desktopInstalled());
         Jobs.button(runCommand, "command", getString(R.string.run_command), !(state == SessionService.State.WORKING) && rootfs);
         Jobs.button(checkUpdates, "update-check", getString(R.string.check_for_updates), true);

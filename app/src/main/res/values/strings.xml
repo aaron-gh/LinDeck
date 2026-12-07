@@ -11,7 +11,19 @@
 
     <string name="install">Install %1$s and Desktop</string>
     <string name="distribution">Distribution</string>
-    <string name="distribution_hint">Each distribution is installed separately and keeps its own files. Sessions, setup and the Software screen use the chosen distribution.</string>
+    <string name="distributions_hint">Each distribution is installed separately, with its own desktop, apps and home folder. Choose an installed distribution to set its session type, desktop and screen reader.</string>
+    <string name="distributions_installed">Installed</string>
+    <string name="distributions_not_installed">Not installed</string>
+    <string name="distribution_in_use">%1$s, used for sessions</string>
+    <string name="distribution_partly_installed">%1$s, partly installed</string>
+    <string name="distribution_status_ready">Installed with the desktop.</string>
+    <string name="distribution_status_no_desktop">Installed without the desktop.</string>
+    <string name="distribution_status_partial">Partly installed.</string>
+    <string name="distribution_status_none">Not installed.</string>
+    <string name="distribution_status_session">Used for sessions.</string>
+    <string name="distribution_maintenance">Maintenance</string>
+    <string name="remove_this_distribution">Remove %1$s</string>
+    <string name="status_no_distribution">No distribution installed.</string>
     <string name="status_not_installed">%1$s not installed.</string>
     <string name="status_desktop_not_installed">%1$s: desktop not installed.</string>
     <string name="run_setup">Run Desktop Setup Again</string>
@@ -49,8 +61,6 @@
         <item>KDE Plasma (X11 session, large)</item>
     </string-array>
     <string name="status_installing_desktop">Installing desktop %1$s</string>
-    <string name="remove_distribution">Remove a Distribution</string>
-    <string name="remove_distribution_none">No distribution is installed.</string>
     <string name="remove_distribution_confirm">Remove %1$s, with its desktop, apps, LINDA and home folder? The files can\'t be recovered.</string>
     <string name="remove_desktop">Remove a Desktop</string>
     <string name="remove_desktop_none">No other desktop is installed.</string>
@@ -75,6 +85,7 @@
     <string name="tab_settings">Settings</string>
     <string name="tab_input">Input</string>
     <string name="tab_linux">Linux</string>
+    <string name="tab_distributions">Distributions</string>
     <string name="tab_app">App</string>
     <string name="tab_log">Log</string>
 

@@ -25,6 +25,8 @@ import java.util.concurrent.Executors;
  * bridge and proot running session.sh.
  */
 public class SessionService extends Service {
+    // ACTION_INSTALL, ACTION_SETUP and ACTION_REMOVE_DESKTOP apply to EXTRA_DISTRIBUTION when given,
+    // otherwise to the chosen distribution.
     static final String ACTION_INSTALL = "install";
     static final String ACTION_SETUP = "setup";
     static final String ACTION_BUILD_LINDA = "build_linda";
@@ -86,8 +88,8 @@ public class SessionService extends Service {
     private static final int NOTIFICATION = 1;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "session worker"));
-    private Paths paths;
-    private Proot proot;
+    private volatile Paths paths;
+    private volatile Proot proot;
     private PulseServer pulse;
     private AudioInput audioInput;
     private final Object audioInputLock = new Object();
@@ -151,19 +153,20 @@ public class SessionService extends Service {
     static Jobs.Job newJob(Context c, Intent intent) {
         String action = intent.getAction();
         if (action == null) return null;
-        String label = Settings.distribution(c).label;
+        Distribution d = distribution(c, intent);
+        String label = d.label;
         switch (action) {
             case ACTION_INSTALL:
-                return Jobs.add("install", c.getString(R.string.job_install, label), c.getString(R.string.job_install_done, label));
+                return Jobs.add(installJobKey(d), c.getString(R.string.job_install, label), c.getString(R.string.job_install_done, label));
             case ACTION_SETUP:
-                return Jobs.add("setup", c.getString(R.string.job_setup), c.getString(R.string.job_setup_done));
+                return Jobs.add(setupJobKey(d), c.getString(R.string.job_setup, label), c.getString(R.string.job_setup_done, label));
             case ACTION_BUILD_LINDA:
                 return Jobs.add("build-linda", c.getString(R.string.job_build_linda), c.getString(R.string.job_build_linda_done));
             case ACTION_CLEAN_LINDA_BUILD:
                 return Jobs.add("clean-linda", c.getString(R.string.job_clean_linda), c.getString(R.string.job_clean_linda_done));
             case ACTION_REMOVE_DESKTOP: {
                 String name = desktopName(c, intent.getStringExtra(EXTRA_DESKTOP));
-                return Jobs.add("remove-desktop", c.getString(R.string.job_remove_desktop, name),
+                return Jobs.add(removeDesktopJobKey(d), c.getString(R.string.job_remove_desktop, name),
                         c.getString(R.string.job_remove_desktop_done, name));
             }
             case ACTION_REMOVE_DISTRIBUTION: {
@@ -185,6 +188,24 @@ public class SessionService extends Service {
             default:
                 return null;
         }
+    }
+
+    /** EXTRA_DISTRIBUTION, or the chosen distribution. */
+    static Distribution distribution(Context c, Intent intent) {
+        String id = intent.getStringExtra(EXTRA_DISTRIBUTION);
+        return id != null ? Distribution.of(id) : Settings.distribution(c);
+    }
+
+    static String installJobKey(Distribution d) {
+        return "install:" + d.id;
+    }
+
+    static String setupJobKey(Distribution d) {
+        return "setup:" + d.id;
+    }
+
+    static String removeDesktopJobKey(Distribution d) {
+        return "remove-desktop:" + d.id;
     }
 
     /** The key of a software.py operation's job; install and remove are per package. */
@@ -266,7 +287,8 @@ public class SessionService extends Service {
                 return START_NOT_STICKY;
             case ACTION_REMOVE_DESKTOP: {
                 String desktop = intent.getStringExtra(EXTRA_DESKTOP);
-                if (desktop != null) taskBeside(j, () -> runRoot("/bin/bash", "/run/lindeck/distro/desktops.sh", "remove", desktop));
+                if (desktop != null) taskBeside(j, forDistribution(intent,
+                        () -> runRoot("/bin/bash", "/run/lindeck/distro/desktops.sh", "remove", desktop)));
                 else Jobs.finish(j, false, null);
                 break;
             }
@@ -300,14 +322,14 @@ public class SessionService extends Service {
                 }
                 return START_NOT_STICKY;
             case ACTION_INSTALL:
-                task(j, () -> {
+                task(j, forDistribution(intent, () -> {
                     int status = install();
                     LinuxFilesProvider.notifyRootsChanged(this);
                     return status;
-                });
+                }));
                 break;
             case ACTION_SETUP:
-                task(j, this::setup);
+                task(j, forDistribution(intent, this::setup));
                 break;
             case ACTION_BUILD_LINDA:
                 // Builds compile in parallel: every CPU.
@@ -422,6 +444,31 @@ public class SessionService extends Service {
                 pulse.setInputLoaded(proot, false);
             }
         }
+    }
+
+    /**
+     * Runs [t] with the paths of the intent's distribution. Another distribution than the session's
+     * only while no session runs.
+     */
+    private Task forDistribution(Intent intent, Task t) {
+        Distribution d = distribution(this, intent);
+        return () -> {
+            if (d == paths.distribution) return t.run();
+            if (state == State.RUNNING) {
+                Log.line("Stop the session first.");
+                return 1;
+            }
+            Paths saved = paths;
+            Proot savedProot = proot;
+            paths = new Paths(this, d);
+            proot = new Proot(paths);
+            try {
+                return t.run();
+            } finally {
+                paths = saved;
+                proot = savedProot;
+            }
+        };
     }
 
     /** A task's work; it succeeded when it returns 0. */

@@ -45,7 +45,7 @@
     <string name="welcome_7_builtin">This phone has a built-in keyboard, so profile mode with the Compact Keyboard profile is chosen.</string>
 
     <string name="welcome_8_title">Install</string>
-    <string name="welcome_8_text">Choose a distribution. Debian is the one LinDeck is tested with most. Ubuntu, Fedora and Arch Linux ARM have newer packages. Each distribution is installed separately; you can install another later and switch between them in the Linux tab.\n\nThe Install button downloads the distribution and installs the desktop, the screen readers and Firefox. It takes 15 to 30 minutes. This page and the notification show each step with a progress bar. You can turn off the screen.\n\nBuild LINDA builds LINDA on the phone. It takes about an hour and a half. Until LINDA is built, Orca reads the desktop.</string>
+    <string name="welcome_8_text">Choose a distribution. Debian is the one LinDeck is tested with most. Ubuntu, Fedora and Arch Linux ARM have newer packages. Each distribution is installed separately; you can install another later in the Distributions tab, and choose the one for sessions in the Session tab.\n\nThe Install button downloads the distribution and installs the desktop, the screen readers and Firefox. It takes 15 to 30 minutes. This page and the notification show each step with a progress bar. You can turn off the screen.\n\nBuild LINDA builds LINDA on the phone. It takes about an hour and a half. Until LINDA is built, Orca reads the desktop.</string>
     <string name="welcome_distribution_installed">%1$s and the desktop are installed.</string>
     <string name="welcome_linda_built">LINDA is built.</string>
 

@@ -264,6 +264,102 @@ public class KeyEngineTest {
         assertEquals("", log());
     }
 
+    @Test public void homeHeldWithAKeyRunsTheCombination() {
+        profileMode();
+        config.active(Profile.Kind.KEYBOARD).put(new Binding(C, Binding.Kind.PRESS, new int[]{KeyCodes.HOMEPAGE},
+                Action.of(Action.Type.GESTURE_PAD)));
+        assertTrue(down(KeyCodes.HOMEPAGE));
+        assertTrue(engine.onKey(true, 1, KeyCodes.HOMEPAGE, KeyCodes.HOMEPAGE));
+        assertTrue(down(C));
+        assertTrue(up(C));
+        assertTrue(up(KeyCodes.HOMEPAGE));
+        advance(1000);
+        assertEquals("a:GESTURE_PAD", log());
+        // Held for several keys in turn.
+        down(KeyCodes.HOMEPAGE); down(C); up(C); down(C); up(C); up(KeyCodes.HOMEPAGE);
+        assertEquals("a:GESTURE_PAD a:GESTURE_PAD", log());
+    }
+
+    @Test public void homeAloneStillGoesHome() {
+        profileMode();
+        config.active(Profile.Kind.KEYBOARD).put(new Binding(C, Binding.Kind.PRESS, new int[]{KeyCodes.HOMEPAGE},
+                Action.of(Action.Type.GESTURE_PAD)));
+        assertTrue(down(KeyCodes.HOMEPAGE));
+        assertEquals("", log());
+        assertTrue(up(KeyCodes.HOMEPAGE));
+        assertEquals("r:172", log());
+        // A key without a binding for the combination: Home acts first, then the key types.
+        down(KeyCodes.HOMEPAGE); down(A); up(A); up(KeyCodes.HOMEPAGE);
+        assertEquals("r:172 +30 -30", log());
+    }
+
+    @Test public void homeHeldCombinationWorksWithCaptureOff() {
+        config.global.put(new Binding(GRAVE, Binding.Kind.PRESS, new int[]{KeyCodes.HOMEPAGE}, Action.of(Action.Type.CAPTURE)));
+        capture = false;
+        assertTrue(down(KeyCodes.HOMEPAGE));
+        assertTrue(down(GRAVE));
+        assertEquals("a:CAPTURE", log());
+        assertTrue(capture);
+        assertTrue(up(GRAVE));
+        assertTrue(up(KeyCodes.HOMEPAGE));
+        assertEquals("", log());
+        capture = false;
+        down(KeyCodes.HOMEPAGE); up(KeyCodes.HOMEPAGE);
+        assertEquals("r:172", log());
+        // Letters aren't taken from Android for global combinations while capture is off.
+        config.global.put(new Binding(GRAVE, Binding.Kind.PRESS, new int[]{A}, Action.of(Action.Type.CAPTURE)));
+        assertFalse(down(A));
+        assertFalse(up(A));
+    }
+
+    @Test public void captureOffLeavesPhoneKeysToAndroidExceptTheCaptureSwitch() {
+        config.global.put(new Binding(KeyCodes.HOMEPAGE, Binding.Kind.PRESS, null, Action.of(Action.Type.GESTURE_PAD)));
+        config.global.put(new Binding(C, Binding.Kind.PRESS, new int[]{KeyCodes.APPSELECT}, Action.of(Action.Type.GESTURE_PAD)));
+        capture = false;
+        assertFalse(down(KeyCodes.HOMEPAGE));
+        assertFalse(up(KeyCodes.HOMEPAGE));
+        assertFalse(down(KeyCodes.APPSELECT));
+        assertFalse(up(KeyCodes.APPSELECT));
+        // Back: double press (next profile) doesn't apply; its hold still switches capture.
+        down(KeyCodes.BACK); up(KeyCodes.BACK);
+        assertEquals("r:158", log());
+        down(KeyCodes.BACK); up(KeyCodes.BACK);
+        assertEquals("r:158", log());
+        down(KeyCodes.BACK);
+        advance(400);
+        assertEquals("a:CAPTURE", log());
+        up(KeyCodes.BACK);
+        // With capture on, the same bindings apply.
+        assertTrue(down(KeyCodes.HOMEPAGE));
+        assertEquals("a:GESTURE_PAD", log());
+        up(KeyCodes.HOMEPAGE);
+    }
+
+    @Test public void callKeyHoldAndTap() {
+        profileMode();
+        config.active(Profile.Kind.KEYBOARD).put(new Binding(KeyCodes.SEND, Binding.Kind.HOLD, null,
+                Action.of(Action.Type.TYPE_TEXT_DIALOG)));
+        down(KeyCodes.SEND); up(KeyCodes.SEND);
+        assertEquals("r:231", log());
+        down(KeyCodes.SEND);
+        advance(400);
+        up(KeyCodes.SEND);
+        assertEquals("a:TYPE_TEXT_DIALOG", log());
+    }
+
+    @Test public void appSwitchDoublePress() {
+        profileMode();
+        config.active(Profile.Kind.KEYBOARD).put(new Binding(KeyCodes.APPSELECT, Binding.Kind.DOUBLE, null,
+                Action.of(Action.Type.SPEAK_PROFILE)));
+        down(KeyCodes.APPSELECT); up(KeyCodes.APPSELECT);
+        advance(100);
+        down(KeyCodes.APPSELECT); up(KeyCodes.APPSELECT);
+        assertEquals("a:SPEAK_PROFILE", log());
+        down(KeyCodes.APPSELECT); up(KeyCodes.APPSELECT);
+        advance(300);
+        assertEquals("r:580", log());
+    }
+
     @Test public void gestureKeysAreTapped() {
         engine.runGesture(Action.keys(Action.Hold.TAP, KeyCodes.LEFTSHIFT, TAB));
         assertEquals("+42 +15 -15 -42", log());

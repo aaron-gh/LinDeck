@@ -168,6 +168,14 @@ final class InputController implements KeyEngine.Sink {
     public boolean replayAndroid(int code) {
         AccessibilityService s = KeyForwardService.instance();
         if (s == null) return false;
+        if (code == KeyCodes.SEND) {
+            try {
+                s.startActivity(new Intent(Intent.ACTION_CALL_BUTTON).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return true;
+            } catch (android.content.ActivityNotFoundException e) {
+                return false;
+            }
+        }
         int action = code == KeyCodes.BACK ? AccessibilityService.GLOBAL_ACTION_BACK
                 : code == KeyCodes.HOMEPAGE ? AccessibilityService.GLOBAL_ACTION_HOME
                 : code == KeyCodes.APPSELECT ? AccessibilityService.GLOBAL_ACTION_RECENTS : -1;

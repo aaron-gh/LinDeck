@@ -20,9 +20,9 @@ final class KeyCodes {
                 || code == RIGHTALT || code == LEFTMETA || code == RIGHTMETA || code == INSERT || code == CAPSLOCK;
     }
 
-    /** Android keys whose short press can be replayed with a global action. */
+    /** Android keys whose short press LinDeck can carry out: global actions, and Call's dialer. */
     static boolean isReplayable(int code) {
-        return code == BACK || code == HOMEPAGE || code == APPSELECT;
+        return code == BACK || code == HOMEPAGE || code == APPSELECT || code == SEND;
     }
 
     /** Letter keys A to Z. */
@@ -31,8 +31,9 @@ final class KeyCodes {
     }
 
     /**
-     * Keys Android keeps unless a binding names them: phone and system keys. Back, Home and App Switch
-     * can be bound with hold or double press; their short press then runs Android's global action.
+     * Keys Android keeps unless a binding or a remap names them: phone and system keys. When Back,
+     * Home, App Switch or Call waits for a hold, double press or combination, its short press runs
+     * Android's action.
      */
     static boolean isAndroidKey(int code) {
         return code == BACK || code == HOMEPAGE || code == SEND || code == APPSELECT || code == POWER

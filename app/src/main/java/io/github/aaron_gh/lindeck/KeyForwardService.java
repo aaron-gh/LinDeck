@@ -36,15 +36,16 @@ public class KeyForwardService extends AccessibilityService {
     private InputController input;
     /** Keys whose press went to a capture listener: their releases are dropped. */
     private final java.util.Set<Integer> captured = new java.util.HashSet<>();
-    private final java.util.LinkedHashSet<Integer> recordingModifiers = new java.util.LinkedHashSet<>();
-    private boolean modifierUsed;
+    /** Recording: keys held that a key pressed next is reported with. */
+    private final java.util.LinkedHashSet<Integer> recordingHeld = new java.util.LinkedHashSet<>();
+    private boolean recordingUsed;
     /** Devices whose keys were left to Android because they aren't hardware keyboards; logged once each. */
     private final java.util.Set<String> ignoredDevices = new java.util.HashSet<>();
 
     private void report(CaptureListener listener, int code) {
-        int[] held = new int[recordingModifiers.size()];
+        int[] held = new int[recordingHeld.size()];
         int i = 0;
-        for (int m : recordingModifiers) if (m != code) held[i++] = m;
+        for (int m : recordingHeld) if (m != code) held[i++] = m;
         int[] with = java.util.Arrays.copyOf(held, i);
         main.post(() -> listener.onKey(code, with));
     }
@@ -121,31 +122,31 @@ public class KeyForwardService extends AccessibilityService {
 
         CaptureListener listener = captureListener;
         if (listener != null) {
-            // Recording: modifiers held count as keys held with the next key; a modifier pressed
-            // and released alone is the key.
+            // Recording: a key pressed while others are held is reported with them. Modifiers, and
+            // a key pressed while none is held, wait: released without another key, they are the key.
             if (e.getAction() == KeyEvent.ACTION_DOWN) {
                 if (e.getRepeatCount() > 0) return true;
-                if (KeyCodes.isModifier(code)) {
-                    recordingModifiers.add(code);
+                if (KeyCodes.isModifier(code) || recordingHeld.isEmpty()) {
+                    recordingHeld.add(code);
                 } else {
                     report(listener, code);
-                    modifierUsed = true;
+                    recordingUsed = true;
                     captured.add(code);
                 }
                 return true;
             }
-            if (recordingModifiers.contains(code)) {
-                recordingModifiers.remove(code);
-                if (!modifierUsed) report(listener, code);
-                if (recordingModifiers.isEmpty()) modifierUsed = false;
-                else modifierUsed = true;
+            if (recordingHeld.remove(code)) {
+                if (!recordingUsed) report(listener, code);
+                recordingUsed = !recordingHeld.isEmpty();
                 return true;
             }
             captured.remove(code);
             return true;
         }
-        recordingModifiers.clear();
-        modifierUsed = false;
+        // Keys still held from a recording: their releases are dropped.
+        captured.addAll(recordingHeld);
+        recordingHeld.clear();
+        recordingUsed = false;
         if (e.getAction() == KeyEvent.ACTION_UP && captured.remove(code)) return true;
         int action = e.getAction();
         if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) return false;

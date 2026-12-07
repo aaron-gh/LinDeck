@@ -60,10 +60,11 @@ To cancel a task that runs without a session, choose **Cancel** in the **Session
 
 The tabs:
 
-- **Session**: **Start Session**, **Restart Session**, **Desktop View**, **Type Text**, **Open Gesture Pad** and **Keyboard Capture**.
-- **Settings**: **Session type**, **Desktop**, **Screen reader in session**, **Keyboard layout** and **Screen size**. Changes take effect the next time a session starts.
+- **Session**: **Start Session**, **Restart Session**, **Distribution** (with more than one distribution installed), **Desktop View**, **Type Text**, **Open Gesture Pad** and **Keyboard Capture**.
+- **Settings**: **Keyboard layout**, **Screen size** and **Clipboard Sync**. Changes take effect the next time a session starts.
 - **Input**: the state of LinDeck Keyboard, **Accessibility Settings**, **Keyboard Capture in Other Apps**, **Keyboard and Gesture Profiles** and **Audio Input**.
-- **Linux**: **Distribution**, **Install**, **Run Desktop Setup Again**, **Remove a Distribution**, **Software**, **Remove a Desktop**, **Build LINDA**, **Remove LINDA Build Files**, **Terminal** and **Root command**.
+- **Linux**: **Software**, **Open Linux Files**, **Storage Access**, **Build LINDA**, **Remove LINDA Build Files**, **Terminal** and **Root command**. They apply to the distribution used for sessions.
+- **Distributions**: the installed distributions, and **Install** for the others. Choose an installed distribution to set its **Session type**, **Desktop** and **Screen reader in session**, run **Run Desktop Setup Again**, **Remove a Desktop**, or remove it.
 - **App**: **User Guide**, **Welcome Guide**, **Battery Optimization Exemption** and **Updates**.
 - **Log**: the output of sessions, installs and commands. See [](#log).
 
@@ -71,25 +72,26 @@ The tabs:
 
 ### Install Linux and the desktop {#setup-install}
 
-1. In the **Linux** tab, under **Distribution**, choose a distribution. See [](#setup-distribution).
-2. Choose **Install** followed by the distribution's name, such as **Install Debian 13 and Desktop**.
+1. In the **Distributions** tab, under **Not installed**, choose **Install** followed by the distribution's name, such as **Install Debian 13 and Desktop**. See [](#setup-distribution).
 
 LinDeck downloads the distribution (about 50 MB, or 830 MB for Arch Linux ARM), then installs the desktop, the accessibility packages, Orca, Fenrir and Firefox (about 1.5 GB). This takes 15 to 30 minutes, depending on the connection and the phone. The main screen and the notification show each step with a progress bar, and the **Log** tab shows the output. See [](#getting-started-tasks).
 
 You can turn off the screen while LinDeck installs.
 
-If an installation stops, such as when the connection drops, choose **Run Desktop Setup Again**. It continues where it stopped.
+If an installation stops, such as when the connection drops, choose the distribution in the **Distributions** tab, then **Run Desktop Setup Again**. It continues where it stopped. A download that stopped shows the distribution as partly installed; choose **Install** again.
 
 ### Choose a distribution {#setup-distribution}
 
-Under **Distribution** in the **Linux** tab, choose:
+The **Distributions** tab offers:
 
 - **Debian 13**: the distribution LinDeck is tested with most.
 - **Ubuntu 26.04 LTS**: Debian-based, with newer packages. Firefox comes from Mozilla's package repository; Ubuntu's own Firefox, Thunderbird and Chromium packages install Snaps, which don't run in LinDeck.
 - **Fedora 45**: newer packages, installed with dnf.
 - **Arch Linux ARM**: the newest packages, updated continuously, installed with pacman.
 
-Each distribution is installed in its own folder, with its own desktop, LINDA build and home folder. Installing another distribution doesn't change the ones already installed. To switch, stop the session, choose the other distribution, and start a session. **Install**, **Run Desktop Setup Again**, **Build LINDA**, the **Software** screen, **Terminal** and **Root command** apply to the chosen distribution.
+Each distribution is installed in its own folder, with its own desktop, LINDA build, home folder, session type, desktop choice and screen reader choice. Installing another distribution doesn't change the ones already installed, or the one used for sessions.
+
+With more than one distribution installed, the **Session** tab shows **Distribution**, which lists the installed distributions. To switch, stop the session, choose the other distribution, and start a session. **Build LINDA**, the **Software** screen, **Open Linux Files**, **Terminal** and **Root command** apply to the distribution chosen there.
 
 Differences between distributions:
 
@@ -105,10 +107,10 @@ Differences between distributions:
 Removing a distribution deletes its folder: the system, the desktop, the apps, LINDA and the home folder with your files. The files can't be recovered.
 
 1. Stop the session.
-2. In the **Linux** tab, choose **Remove a Distribution**. The list shows the distributions that are installed or partly installed.
-3. Choose a distribution, then choose **Remove**.
+2. In the **Distributions** tab, choose the distribution, or the entry that says it's partly installed.
+3. Choose **Remove** followed by the distribution's name, then choose **Remove**.
 
-The main screen shows the progress. To install the distribution again, choose it under **Distribution** and choose **Install**.
+The main screen shows the progress. To install the distribution again, choose **Install** in the same screen or in the **Distributions** tab.
 
 ### Turn on LinDeck Keyboard {#setup-keyboard-service}
 
@@ -194,7 +196,7 @@ Your files and settings in Linux stay between sessions: the home folder, the des
 
 ### Choose a session type {#sessions-type}
 
-Under **Session type** in the **Settings** tab, choose:
+In the **Distributions** tab, choose the distribution, and under **Session type**, choose:
 
 - **Desktop**: a graphical desktop with LINDA or Orca. See [](#sessions-desktop).
 - **Console**: a shell with the Fenrir console screen reader and Speakup keys. See [](#console).
@@ -203,7 +205,7 @@ The session type takes effect the next time a session starts.
 
 ### Choose a desktop {#sessions-desktop}
 
-Under **Desktop** in the **Settings** tab, choose one of these desktops. LinDeck installs a desktop the first time you start a session with it.
+In the **Distributions** tab, choose the distribution, and under **Desktop**, choose one of these desktops. LinDeck installs a desktop the first time you start a session with it.
 
 - **MATE**: a traditional desktop with a menu bar and panels. LINDA is developed on MATE.
 - **Xfce**: a light desktop similar to MATE.
@@ -216,14 +218,14 @@ GNOME Shell, the standard GNOME desktop, isn't available: it needs Wayland or gr
 
 ### Remove a desktop {#sessions-remove-desktop}
 
-1. In the **Linux** tab, choose **Remove a Desktop**. The list shows the desktops that are installed, except the one chosen under **Desktop**.
+1. In the **Distributions** tab, choose the distribution, then choose **Remove a Desktop**. The list shows the desktops that are installed, except the one chosen under **Desktop**.
 2. Choose a desktop, then choose **Remove**.
 
 LinDeck removes the desktop and the packages that were installed only for it.
 
 ## Screen readers {#screen-readers}
 
-Under **Screen reader in session** in the **Settings** tab, choose:
+In the **Distributions** tab, choose the distribution, and under **Screen reader in session**, choose:
 
 - **LINDA**: NVDA for Linux. Its commands, settings and add-ons are those of NVDA. Until LINDA is built, Orca starts instead.
 - **Orca**: the GNOME screen reader.
@@ -255,7 +257,7 @@ LINDA keeps working. **Build LINDA** downloads the build files again when you ne
 
 ### Keyboard capture {#keyboard-capture}
 
-While a session runs and keyboard capture is on, every key of a hardware keyboard goes to Linux, except the phone keys: Back, Home, Call, App Switch, power and volume. While capture is off, keys go to Android.
+While a session runs and keyboard capture is on, every key of a hardware keyboard goes to Linux, except the phone keys: Back, Home, Call, App Switch, power and volume. A binding or a remap can use the phone keys of a keyboard phone such as the Zinwa Q25. See [](#keyboard-phone-keys). While capture is off, keys go to Android.
 
 To switch keyboard capture, press the keyboard capture shortcut, or hold Back. The default shortcut is Meta+Grave: the Windows key with the key left of 1. LinDeck plays a rising tone and your Android screen reader says "Keyboard: Linux" when capture turns on, and plays a falling tone and says "Keyboard: Android" when it turns off. The **Keyboard Capture** switch in the **Session** tab does the same.
 
@@ -298,11 +300,22 @@ To switch to the next keyboard profile, press Back twice, or press Meta+Page Dow
 
 To change or remove a binding, choose it in the list. **Hold time** and **Double press time** under **Timing** set how long a hold and a double press take.
 
-**Global Bindings** work in both keyboard modes. Bindings that switch keyboard capture also work while capture is off.
+**Global Bindings** work in both keyboard modes. While capture is off, only the bindings that switch keyboard capture work; every other key goes to Android.
+
+#### Phone keys {#keyboard-phone-keys}
+
+The Back, Home, App Switch and Call keys of a keyboard phone, such as the Zinwa Q25, can be bound like other keys: pressed, held, pressed twice, or held while another key is pressed. The bindings apply while keyboard capture is on. While it is off, the keys do their Android actions, such as going home or opening Recent Apps, except for a binding that switches capture.
+
+- With a binding for **Press**, the key runs the action instead of its Android action.
+- With a binding for **Hold** or **Double press** only, a short press still runs the Android action: Back, Home, Recent Apps, or the phone app for Call.
+- To bind a combination, choose **Add Binding**, hold the phone key, and press the other key, such as Home+J. While the phone key is held, other keys with a binding for the combination run it, and the phone key does nothing of its own. Released without another key, it runs its own binding or its Android action. A key without a binding for the combination ends the wait: the phone key acts first, then the key types.
+- A combination in **Global Bindings** that switches keyboard capture, with Back, Home, App Switch or Call held, also works while capture is off.
+
+Any key can be held for a combination in the same way. A key held for a combination waits until it is released, or until another key is pressed, before it types.
 
 #### Key remapping {#keyboard-remap}
 
-A remap changes which key a key sends, such as Right Alt sending Insert, the LINDA key. Go to **Keyboard and Gesture Profiles** > **Key Remapping**, choose **Add Remap**, press the key, and choose the key it sends. Remaps apply in direct mode and to keys that the active profile doesn't bind.
+A remap changes which key a key sends, such as Right Alt sending Insert, the LINDA key. Go to **Keyboard and Gesture Profiles** > **Key Remapping**, choose **Add Remap**, press the key, and choose the key it sends. Remaps apply in direct mode and to keys that the active profile doesn't bind. A remapped phone key, such as App Switch sending Insert, goes to Linux while capture is on.
 
 ### Type text with Android {#keyboard-type-text}
 
@@ -437,7 +450,7 @@ The source is 48 kHz, 16-bit stereo. Changes apply during a session. While Linux
 
 ## Console mode {#console}
 
-In console mode, LinDeck runs a shell with the Fenrir console screen reader instead of a desktop. Fenrir uses the Speakup key layout. Choose **Console** under **Session type** in the **Settings** tab, then start a session. LinDeck installs Fenrir the first time if it isn't installed.
+In console mode, LinDeck runs a shell with the Fenrir console screen reader instead of a desktop. Fenrir uses the Speakup key layout. In the **Distributions** tab, choose the distribution, choose **Console** under **Session type**, then start a session. LinDeck installs Fenrir the first time if it isn't installed.
 
 The review keys are on the numeric keypad:
 

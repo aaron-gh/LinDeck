@@ -261,8 +261,8 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         RadioButton desktop = radio(type, R.string.session_desktop);
         RadioButton console = radio(type, R.string.session_console);
         type.check(Settings.console(this) ? console.getId() : desktop.getId());
-        type.setOnCheckedChangeListener((g, id) -> prefs.edit()
-                .putString("session_type", id == console.getId() ? "console" : "desktop").apply());
+        type.setOnCheckedChangeListener((g, id) -> Settings.setForAll(this, "session_type",
+                id == console.getId() ? "console" : "desktop"));
         content.addView(type);
 
         content.addView(Ui.heading(this, getString(R.string.desktop)));
@@ -275,7 +275,7 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
             if (Settings.DESKTOPS[i].equals(Settings.desktop(this))) desktops.check(b.getId());
         }
         desktops.setOnCheckedChangeListener((g, id) ->
-                prefs.edit().putString("desktop", (String) g.findViewById(id).getTag()).apply());
+                Settings.setForAll(this, "desktop", (String) g.findViewById(id).getTag()));
         content.addView(desktops);
 
         content.addView(Ui.heading(this, getString(R.string.screen_reader)));
@@ -285,8 +285,8 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         RadioButton none = radio(reader, R.string.sr_none);
         String current = Settings.screenReader(this);
         reader.check("orca".equals(current) ? orca.getId() : "none".equals(current) ? none.getId() : linda.getId());
-        reader.setOnCheckedChangeListener((g, id) -> prefs.edit().putString("screen_reader",
-                id == orca.getId() ? "orca" : id == none.getId() ? "none" : "linda").apply());
+        reader.setOnCheckedChangeListener((g, id) -> Settings.setForAll(this, "screen_reader",
+                id == orca.getId() ? "orca" : id == none.getId() ? "none" : "linda"));
         content.addView(reader);
     }
 
@@ -356,7 +356,9 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         if (paths.desktopInstalled()) {
             text(getString(R.string.welcome_distribution_installed, label));
         } else {
-            installButton = action(getString(R.string.install, label), () -> SessionService.request(this, SessionService.ACTION_INSTALL));
+            installButton = action(getString(R.string.install, label), () -> SessionService.request(this,
+                    new Intent(this, SessionService.class).setAction(SessionService.ACTION_INSTALL)
+                            .putExtra(SessionService.EXTRA_DISTRIBUTION, paths.distribution.id)));
         }
         if (paths.lindaInstalled()) {
             text(getString(R.string.welcome_linda_built));
@@ -370,7 +372,8 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
     private void updateInstallButtons() {
         boolean idle = SessionService.state() == SessionService.State.IDLE;
         if (installButton != null) {
-            Jobs.button(installButton, "install", getString(R.string.install, paths.distribution.label), idle);
+            Jobs.button(installButton, SessionService.installJobKey(paths.distribution),
+                    getString(R.string.install, paths.distribution.label), idle);
         }
         if (buildButton != null) {
             Jobs.button(buildButton, "build-linda", getString(R.string.build_linda), idle && paths.desktopInstalled());
@@ -386,7 +389,7 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
     public void onState(SessionService.State state, String detail) {
         runOnUiThread(() -> {
             // After a task: the page shows what is installed now.
-            if (page == INSTALL_PAGE && state == SessionService.State.IDLE && Jobs.active("install") == null
+            if (page == INSTALL_PAGE && state == SessionService.State.IDLE && Jobs.active(SessionService.installJobKey(paths.distribution)) == null
                     && Jobs.active("build-linda") == null && (installButton != null && paths.desktopInstalled()
                     || buildButton != null && paths.lindaInstalled())) {
                 show(page);

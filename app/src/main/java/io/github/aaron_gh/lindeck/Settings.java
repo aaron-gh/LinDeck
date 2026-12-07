@@ -41,6 +41,12 @@ final class Settings {
         return map == null ? code : map.get(code, code);
     }
 
+    /** Whether [code] has a remap, from the remaps last loaded. */
+    static boolean remapped(int code) {
+        SparseIntArray map = remapCache;
+        return map != null && map.indexOfKey(code) >= 0;
+    }
+
     static void setRemaps(Context c, SparseIntArray map) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < map.size(); i++) {
@@ -70,9 +76,16 @@ final class Settings {
         SandFlyKeys.update();
     }
 
+    // Session type, desktop and screen reader: each distribution's own, else the value the welcome
+    // guide set for every distribution.
+
     /** Session type: true for console mode (Fenrir on a shell), false for the desktop. */
     static boolean console(Context c) {
-        return "console".equals(prefs(c).getString("session_type", "desktop"));
+        return console(c, distribution(c));
+    }
+
+    static boolean console(Context c, Distribution d) {
+        return "console".equals(perDistribution(c, "session_type", d, "desktop"));
     }
 
     /** Desktop IDs in desktops.sh, with the program that shows each is installed. */
@@ -80,6 +93,7 @@ final class Settings {
     static final String[] DESKTOP_BINARIES = {"mate-session", "startxfce4", "startlxqt", "i3", "gnome-session",
             "startplasma-x11"};
 
+    /** The distribution sessions, setup, Software, Terminal and Root command use. */
     static Distribution distribution(Context c) {
         return Distribution.of(prefs(c).getString("distribution", Distribution.DEBIAN.id));
     }
@@ -88,14 +102,70 @@ final class Settings {
         prefs(c).edit().putString("distribution", d.id).apply();
     }
 
+    static boolean installed(Context c, Distribution d) {
+        return new java.io.File(new java.io.File(c.getFilesDir(), d.dir), ".lindeck-installed").isFile();
+    }
+
+    static java.util.List<Distribution> installedDistributions(Context c) {
+        java.util.List<Distribution> out = new java.util.ArrayList<>();
+        for (Distribution d : Distribution.values()) if (installed(c, d)) out.add(d);
+        return out;
+    }
+
+    /**
+     * When the chosen distribution isn't installed and isn't being installed, chooses the first
+     * installed one with the desktop, else the first installed one. Returns true when the choice
+     * changed.
+     */
+    static boolean chooseInstalledDistribution(Context c) {
+        Distribution d = distribution(c);
+        if (installed(c, d) || Jobs.active(SessionService.installJobKey(d)) != null) return false;
+        java.util.List<Distribution> list = installedDistributions(c);
+        if (list.isEmpty()) return false;
+        Distribution choice = list.get(0);
+        for (Distribution i : list) {
+            if (new Paths(c, i).desktopInstalled()) {
+                choice = i;
+                break;
+            }
+        }
+        setDistribution(c, choice);
+        return true;
+    }
+
     /** The chosen desktop; MATE when the chosen distribution doesn't have it. */
     static String desktop(Context c) {
-        String desktop = prefs(c).getString("desktop", "mate");
-        return distribution(c).hasDesktop(desktop) ? desktop : "mate";
+        return desktop(c, distribution(c));
+    }
+
+    static String desktop(Context c, Distribution d) {
+        String desktop = perDistribution(c, "desktop", d, "mate");
+        return d.hasDesktop(desktop) ? desktop : "mate";
     }
 
     static String screenReader(Context c) {
-        return prefs(c).getString("screen_reader", "linda");
+        return screenReader(c, distribution(c));
+    }
+
+    static String screenReader(Context c, Distribution d) {
+        return perDistribution(c, "screen_reader", d, "linda");
+    }
+
+    /** Sets "session_type", "desktop" or "screen_reader" for one distribution. */
+    static void setPerDistribution(Context c, String key, Distribution d, String value) {
+        prefs(c).edit().putString(key + "." + d.id, value).apply();
+    }
+
+    /** Sets the value for every distribution: the welcome guide's choice. */
+    static void setForAll(Context c, String key, String value) {
+        SharedPreferences.Editor e = prefs(c).edit().putString(key, value);
+        for (Distribution d : Distribution.values()) e.remove(key + "." + d.id);
+        e.apply();
+    }
+
+    private static String perDistribution(Context c, String key, Distribution d, String fallback) {
+        SharedPreferences p = prefs(c);
+        return p.getString(key + "." + d.id, p.getString(key, fallback));
     }
 
     /** Empty: session.sh takes the layout from the distribution's locale. */
