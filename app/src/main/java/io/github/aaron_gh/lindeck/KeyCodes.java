@@ -6,7 +6,7 @@ import android.view.KeyEvent;
 
 /** Linux evdev key codes (input-event-codes.h), their names, and Android key code fallbacks. */
 final class KeyCodes {
-    static final int ESC = 1, BACKSPACE = 14, TAB = 15, ENTER = 28, LEFTCTRL = 29, LEFTSHIFT = 42,
+    static final int ESC = 1, GRAVE = 41, BACKSPACE = 14, TAB = 15, ENTER = 28, LEFTCTRL = 29, LEFTSHIFT = 42,
             RIGHTSHIFT = 54, LEFTALT = 56, SPACE = 57, CAPSLOCK = 58, NUMLOCK = 69, SCROLLLOCK = 70,
             KP7 = 71, KP8 = 72, KP9 = 73, KP4 = 75, KP6 = 77, KP_PLUS = 78, KP1 = 79, KP3 = 81,
             F11 = 87, F12 = 88, RIGHTCTRL = 97, RIGHTALT = 100, HOME = 102, UP = 103, LEFT = 105,
@@ -68,7 +68,7 @@ final class KeyCodes {
         key(LEFTCTRL, "Left Control", KeyEvent.KEYCODE_CTRL_LEFT);
         key(39, "Semicolon", KeyEvent.KEYCODE_SEMICOLON);
         key(40, "Apostrophe", KeyEvent.KEYCODE_APOSTROPHE);
-        key(41, "Grave", KeyEvent.KEYCODE_GRAVE);
+        key(GRAVE, "Grave", KeyEvent.KEYCODE_GRAVE);
         key(LEFTSHIFT, "Left Shift", KeyEvent.KEYCODE_SHIFT_LEFT);
         key(43, "Backslash", KeyEvent.KEYCODE_BACKSLASH);
         key(51, "Comma", KeyEvent.KEYCODE_COMMA);

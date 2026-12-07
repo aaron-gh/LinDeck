@@ -39,7 +39,7 @@ final class InputConfig {
     int doubleMs = 300;
     /** Which stock profiles this configuration has: see {@link #addNewStock}. */
     int stockVersion;
-    static final int STOCK_VERSION = 4;
+    static final int STOCK_VERSION = 5;
 
     private File file;
 
@@ -188,6 +188,29 @@ final class InputConfig {
         activeGesture = "p3";
         direct = true;
         stockVersion = STOCK_VERSION;
+        save();
+    }
+
+    /** The global key bindings that switch keyboard capture when pressed; Back held is not one. */
+    List<Binding> captureShortcuts() {
+        List<Binding> out = new ArrayList<>();
+        for (Binding b : global.bindings) {
+            if (!b.isGesture() && b.kind == Binding.Kind.PRESS && b.action.type == Action.Type.CAPTURE) out.add(b);
+        }
+        return out;
+    }
+
+    /** Makes [key] pressed with [with] held the only keyboard capture shortcut. Back held stays. */
+    void setCaptureShortcut(int key, int[] with) {
+        global.bindings.removeAll(captureShortcuts());
+        global.put(new Binding(key, Binding.Kind.PRESS, with, Action.of(Action.Type.CAPTURE)));
+        save();
+    }
+
+    /** Restores the default keyboard capture shortcut, Meta+Grave. */
+    void resetCaptureShortcut() {
+        global.bindings.removeAll(captureShortcuts());
+        for (Binding b : StockProfiles.captureShortcut()) global.put(b);
         save();
     }
 

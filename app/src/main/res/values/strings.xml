@@ -3,7 +3,7 @@
     <string name="app_name">LinDeck</string>
     <string name="channel_session">Linux session</string>
     <string name="accessibility_service_label">LinDeck Keyboard</string>
-    <string name="accessibility_service_description">Sends the keys of hardware keyboards to the LinDeck Linux session while keyboard capture is on. To switch keyboard capture, press Meta+Escape or hold Back.</string>
+    <string name="accessibility_service_description">Sends the keys of hardware keyboards to the LinDeck Linux session while keyboard capture is on. To switch keyboard capture, press the keyboard capture shortcut, Meta+Grave by default, or hold Back.</string>
 
     <string name="status_idle">Session stopped</string>
     <string name="status_starting">Starting session</string>
@@ -31,7 +31,7 @@
     <string name="keyboard_capture">Keyboard Capture</string>
     <string name="keyboard_capture_other_apps">Keyboard Capture in Other Apps</string>
     <string name="capture_other_apps_hint">Off: keys go to Linux only while LinDeck is in front.</string>
-    <string name="capture_hint">To switch the keyboard between Linux and Android during a session, press Meta+Escape or hold Back. A rising tone means Linux, and a falling tone means Android.</string>
+    <string name="capture_hint">To switch the keyboard between Linux and Android during a session, press %1$s or hold Back. A rising tone means Linux, and a falling tone means Android.</string>
     <string name="key_remapping">Key Remapping</string>
     <string name="accessibility_settings">Accessibility Settings</string>
     <string name="service_off">LinDeck Keyboard is off. Turn it on in Accessibility Settings to send keys to Linux.</string>

@@ -8,7 +8,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 
 - Debian 13, Ubuntu 26.04 LTS, Fedora 45 or Arch Linux ARM, each installed separately, with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma desktop (Plasma on Debian and Ubuntu only).
 - LINDA, the NVDA screen reader for Linux, or Orca. A console mode runs a shell with the Fenrir screen reader and Speakup keys.
-- Every key of a hardware keyboard goes to Linux, including Alt+Tab and the Windows key. Meta+Escape, or holding Back, switches the keyboard between Linux and Android.
+- Every key of a hardware keyboard goes to Linux, including Alt+Tab and the Windows key. Meta+Grave, or holding Back, switches the keyboard between Linux and Android.
 - Keyboard profiles add commands to keys that are pressed, held or pressed twice. Profiles for phone keyboards add Ctrl, Escape, Tab, numbers and symbols, and other profiles put LINDA commands, navigation keys and desktop shortcuts on single letters.
 - Gesture profiles turn touch gestures into keys, such as the browse mode letters for web pages.
 - **Type Text** sends text typed or dictated with Android to Linux.

@@ -327,6 +327,8 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         Jobs.addListener(this);
         SessionService.addListener(this);
         capture.setChecked(Settings.captureEnabled(this));
+        ((TextView) findViewById(R.id.capture_hint)).setText(getString(R.string.capture_hint,
+                KeyRecorder.captureShortcuts(this, InputController.get(this).config)));
         refreshChoices();
         serviceState.setText(serviceEnabled() ? R.string.service_on : R.string.service_off);
         Updater.checkAutomatically(this);

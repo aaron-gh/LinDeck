@@ -80,6 +80,12 @@
     <string name="action_speak_profile">Speak active profile</string>
     <string name="action_none">Nothing</string>
 
+    <string name="record_capture_shortcut">Record Shortcut</string>
+    <string name="default_capture_shortcut">Restore Default Shortcut</string>
+    <string name="press_capture_shortcut">Press the keyboard capture shortcut: a key, or a key with other keys held.</string>
+    <string name="capture_shortcut_status">Keyboard capture shortcut: %1$s.</string>
+    <string name="capture_shortcut_none">Keyboard capture shortcut: none. Holding Back switches keyboard capture.</string>
+    <string name="shortcut_separator">" or "</string>
     <string name="announce_capture_on">Keyboard: Linux</string>
     <string name="announce_capture_off">Keyboard: Android</string>
     <string name="announce_direct">Direct keyboard</string>

@@ -38,6 +38,8 @@ public class KeyForwardService extends AccessibilityService {
     private final java.util.Set<Integer> captured = new java.util.HashSet<>();
     private final java.util.LinkedHashSet<Integer> recordingModifiers = new java.util.LinkedHashSet<>();
     private boolean modifierUsed;
+    /** Devices whose keys were left to Android because they aren't hardware keyboards; logged once each. */
+    private final java.util.Set<String> ignoredDevices = new java.util.HashSet<>();
 
     private void report(CaptureListener listener, int code) {
         int[] held = new int[recordingModifiers.size()];
@@ -64,6 +66,7 @@ public class KeyForwardService extends AccessibilityService {
                 | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
         setServiceInfo(info);
         applyRegion();
+        Log.line("LinDeck Keyboard connected");
         SandFlyKeys.update();
     }
 
@@ -99,7 +102,10 @@ public class KeyForwardService extends AccessibilityService {
     protected boolean onKeyEvent(KeyEvent e) {
         long received = android.os.SystemClock.uptimeMillis();
         boolean timing = timing();
-        if (!fromKeyboard(e) && !(timing && e.getDeviceId() == KeyCharacterMap.VIRTUAL_KEYBOARD)) return false;
+        if (!fromKeyboard(e) && !(timing && e.getDeviceId() == KeyCharacterMap.VIRTUAL_KEYBOARD)) {
+            logIgnored(e);
+            return false;
+        }
         int code = KeyCodes.evdev(e);
         if (code == 0) return false;
         if (timing && e.getAction() == KeyEvent.ACTION_DOWN) {
@@ -183,6 +189,14 @@ public class KeyForwardService extends AccessibilityService {
             setTouchExplorationPassthroughRegion(Display.DEFAULT_DISPLAY, new Region());
         } catch (RuntimeException ignored) {
         }
+    }
+
+    private void logIgnored(KeyEvent e) {
+        InputDevice d = e.getDevice();
+        if (d == null || e.isSystem() || KeyEvent.isGamepadButton(e.getKeyCode())) return;
+        if (!ignoredDevices.add(d.getDescriptor())) return;
+        Log.line("Keys from " + d.getName() + " go to Android: "
+                + (d.isVirtual() ? "virtual device" : "keyboard type " + d.getKeyboardType()));
     }
 
     private static boolean fromKeyboard(KeyEvent e) {

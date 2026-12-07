@@ -42,8 +42,7 @@ final class StockProfiles {
     /** Global bindings: keyboard capture, profile switching and direct mode. */
     static List<Binding> globalBindings() {
         List<Binding> out = new ArrayList<>();
-        out.add(new Binding(ESC, Binding.Kind.PRESS, new int[]{KeyCodes.LEFTMETA}, Action.of(Action.Type.CAPTURE)));
-        out.add(new Binding(ESC, Binding.Kind.PRESS, new int[]{KeyCodes.RIGHTMETA}, Action.of(Action.Type.CAPTURE)));
+        out.addAll(captureShortcut());
         out.add(new Binding(KeyCodes.BACK, Binding.Kind.HOLD, null, Action.of(Action.Type.CAPTURE)));
         // Phone keyboards: double press Back for the next keyboard profile.
         out.add(new Binding(KeyCodes.BACK, Binding.Kind.DOUBLE, null, Action.of(Action.Type.NEXT_PROFILE)));
@@ -51,6 +50,14 @@ final class StockProfiles {
         out.add(new Binding(PAGEDOWN, Binding.Kind.PRESS, new int[]{KeyCodes.LEFTMETA}, Action.of(Action.Type.NEXT_PROFILE)));
         out.add(new Binding(PAGEUP, Binding.Kind.PRESS, new int[]{KeyCodes.LEFTMETA}, Action.of(Action.Type.PREVIOUS_PROFILE)));
         out.add(new Binding(KeyCodes.HOME, Binding.Kind.PRESS, new int[]{KeyCodes.LEFTMETA}, Action.of(Action.Type.DIRECT_MODE)));
+        return out;
+    }
+
+    /** The default keyboard capture shortcut: Meta+Grave, with either Meta key. */
+    static List<Binding> captureShortcut() {
+        List<Binding> out = new ArrayList<>();
+        out.add(new Binding(KeyCodes.GRAVE, Binding.Kind.PRESS, new int[]{KeyCodes.LEFTMETA}, Action.of(Action.Type.CAPTURE)));
+        out.add(new Binding(KeyCodes.GRAVE, Binding.Kind.PRESS, new int[]{KeyCodes.RIGHTMETA}, Action.of(Action.Type.CAPTURE)));
         return out;
     }
 

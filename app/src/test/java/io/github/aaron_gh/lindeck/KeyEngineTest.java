@@ -8,13 +8,14 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
 public class KeyEngineTest {
-    private static final int A = 30, B = 48, C = 46, E = 18, TAB = 15, ESC = 1;
+    private static final int A = 30, B = 48, C = 46, E = 18, TAB = 15, ESC = 1, GRAVE = KeyCodes.GRAVE;
 
     private final List<String> out = new ArrayList<>();
     private final Map<Integer, Character> alt = new HashMap<>();
@@ -213,12 +214,12 @@ public class KeyEngineTest {
         assertEquals("+57 -57", log());
     }
 
-    @Test public void metaEscapeSwitchesCaptureAndReleasesMeta() {
+    @Test public void metaGraveSwitchesCaptureAndReleasesMeta() {
         down(KeyCodes.LEFTMETA);
-        down(ESC);
+        down(GRAVE);
         assertEquals("+125 a:CAPTURE -125", log());
         assertFalse(capture);
-        up(ESC);
+        up(GRAVE);
         up(KeyCodes.LEFTMETA);
         assertEquals("", log());
     }
@@ -228,10 +229,10 @@ public class KeyEngineTest {
         assertFalse(down(A));
         assertFalse(up(A));
         assertFalse(down(KeyCodes.LEFTMETA));
-        assertTrue(down(ESC));
+        assertTrue(down(GRAVE));
         assertEquals("a:CAPTURE", log());
         assertTrue(capture);
-        assertTrue(up(ESC));
+        assertTrue(up(GRAVE));
         assertFalse(up(KeyCodes.LEFTMETA));
     }
 
@@ -375,6 +376,35 @@ public class KeyEngineTest {
         for (Binding b : old.global.bindings) if (b.key == KeyCodes.BACK && b.kind == Binding.Kind.DOUBLE) back = b;
         assertEquals(Action.Type.NONE, back.action.type);
         assertEquals(InputConfig.STOCK_VERSION, old.stockVersion);
+    }
+
+    @Test public void metaGraveIsAddedNextToMetaEscape() {
+        InputConfig old = new InputConfig();
+        old.global = new Profile(InputConfig.GLOBAL_ID, "Global", Profile.Kind.KEYBOARD);
+        old.global.put(new Binding(ESC, Binding.Kind.PRESS, new int[]{KeyCodes.LEFTMETA}, Action.of(Action.Type.CAPTURE)));
+        old.profiles.add(new Profile("p1", "Mine", Profile.Kind.KEYBOARD));
+        old.stockVersion = 4;
+        old.addNewStockForTest();
+        List<Integer> keys = new ArrayList<>();
+        for (Binding b : old.captureShortcuts()) keys.add(b.key);
+        assertEquals(Arrays.asList(ESC, GRAVE, GRAVE), keys);
+    }
+
+    @Test public void recordedCaptureShortcutReplacesTheOthers() {
+        config.setCaptureShortcut(KeyCodes.F12, new int[]{KeyCodes.LEFTCTRL});
+        down(KeyCodes.LEFTCTRL);
+        assertEquals(1, config.captureShortcuts().size());
+        assertTrue(down(KeyCodes.F12));
+        assertTrue(log().contains("a:CAPTURE"));
+        up(KeyCodes.F12);
+        up(KeyCodes.LEFTCTRL);
+        log();
+        // Back held still switches capture.
+        boolean back = false;
+        for (Binding b : config.global.bindings) back |= b.key == KeyCodes.BACK && b.action.type == Action.Type.CAPTURE;
+        assertTrue(back);
+        config.resetCaptureShortcut();
+        assertEquals(2, config.captureShortcuts().size());
     }
 
     @Test public void unusedIteratorGuard() {

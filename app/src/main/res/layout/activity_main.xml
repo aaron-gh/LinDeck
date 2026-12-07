@@ -88,9 +88,9 @@
                     android:text="@string/keyboard_capture" />
 
                 <TextView
+                    android:id="@+id/capture_hint"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/capture_hint" />
+                    android:layout_height="wrap_content" />
             </LinearLayout>
         </ScrollView>
 

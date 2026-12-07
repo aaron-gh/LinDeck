@@ -1,13 +1,11 @@
 package io.github.aaron_gh.lindeck;
 
 import android.os.Bundle;
-import android.view.KeyEvent;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -28,7 +26,6 @@ public class ProfileEditActivity extends AppCompatActivity implements InputConfi
     private InputConfig config;
     private Profile profile;
     private LinearLayout root;
-    private AlertDialog recordDialog;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -169,54 +166,15 @@ public class ProfileEditActivity extends AppCompatActivity implements InputConfi
             }));
             return;
         }
-        recordKey((key, with) -> {
+        KeyRecorder.record(this, R.string.press_binding_key, (key, with) -> {
             String[] kinds = {getString(R.string.kind_press), getString(R.string.kind_hold), getString(R.string.kind_double)};
-            Ui.choose(this, keyName(key, with), kinds, k -> {
+            Ui.choose(this, KeyRecorder.name(key, with), kinds, k -> {
                 Binding.Kind kind = Binding.Kind.values()[k];
                 chooseAction(false, a -> {
                     profile.put(new Binding(key, kind, with, a));
                     config.save();
                 });
             });
-        });
-    }
-
-    interface KeyResult {
-        void onKey(int key, int[] with);
-    }
-
-    /** Waits for a key, through LinDeck Keyboard when it runs (so Meta, Alt+Tab and Back arrive too). */
-    private void recordKey(KeyResult result) {
-        recordDialog = new MaterialAlertDialogBuilder(this)
-                .setMessage(R.string.press_binding_key)
-                .setNegativeButton(R.string.cancel, null)
-                .setOnDismissListener(d -> {
-                    KeyForwardService.captureListener = null;
-                    recordDialog = null;
-                })
-                .show();
-        KeyForwardService.captureListener = (code, held) -> {
-            if (recordDialog != null) recordDialog.dismiss();
-            result.onKey(code, held);
-        };
-        recordDialog.setOnKeyListener((d, keyCode, event) -> {
-            if (KeyForwardService.isRunning()) return false;
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                int code = KeyCodes.evdev(event);
-                if (code != 0 && !KeyCodes.isModifier(code)) {
-                    List<Integer> with = new ArrayList<>();
-                    if (event.isCtrlPressed()) with.add(KeyCodes.LEFTCTRL);
-                    if (event.isShiftPressed()) with.add(KeyCodes.LEFTSHIFT);
-                    if (event.isAltPressed()) with.add(KeyCodes.LEFTALT);
-                    if (event.isMetaPressed()) with.add(KeyCodes.LEFTMETA);
-                    int[] w = new int[with.size()];
-                    for (int i = 0; i < w.length; i++) w[i] = with.get(i);
-                    recordDialog.dismiss();
-                    result.onKey(code, w);
-                    return true;
-                }
-            }
-            return false;
         });
     }
 
@@ -307,11 +265,5 @@ public class ProfileEditActivity extends AppCompatActivity implements InputConfi
                     .setNegativeButton(R.string.cancel, null)
                     .show();
         });
-    }
-
-    private static String keyName(int key, int[] with) {
-        StringBuilder sb = new StringBuilder();
-        for (int w : with) sb.append(KeyCodes.name(w)).append('+');
-        return sb.append(KeyCodes.name(key)).toString();
     }
 }

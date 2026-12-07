@@ -28,7 +28,8 @@ import androidx.appcompat.app.AppCompatActivity;
  */
 public class WelcomeActivity extends AppCompatActivity implements SessionService.StateListener, Jobs.Listener {
     static final String PREF_DONE = "welcome_done";
-    private static final int PAGES = 9;
+    private static final int PAGES = 10;
+    private static final int INSTALL_PAGE = 8;
 
     private int page;
     private LinearLayout content;
@@ -97,6 +98,7 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
 
     @Override
     protected void onPause() {
+        KeyForwardService.captureListener = null;
         SessionService.removeListener(this);
         Jobs.removeListener(this);
         super.onPause();
@@ -121,9 +123,10 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
             case 2: permissions(); break;
             case 3: childProcesses(); break;
             case 4: keyboardService(); break;
-            case 5: session(); break;
-            case 6: keyboardMode(); break;
-            case 7: install(); break;
+            case 5: captureShortcut(); break;
+            case 6: session(); break;
+            case 7: keyboardMode(); break;
+            case INSTALL_PAGE: install(); break;
             default: finishPage(); break;
         }
         content.setAccessibilityPaneTitle(title.getText());
@@ -225,6 +228,30 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
                 () -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         action(R.string.user_guide, () -> startActivity(new Intent(this, UserGuideActivity.class)
                 .putExtra(UserGuideActivity.EXTRA_SECTION, "setup-sandfly")));
+    }
+
+    private void captureShortcut() {
+        page(R.string.welcome_capture_title, R.string.welcome_capture_text);
+        if (!KeyForwardService.isRunning()) text(getString(R.string.welcome_capture_service_off));
+        InputConfig config = InputController.get(this).config;
+        TextView status = text(captureShortcutStatus(config));
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        action(R.string.record_capture_shortcut, () -> KeyRecorder.record(this, R.string.press_capture_shortcut,
+                (key, with) -> {
+                    config.setCaptureShortcut(key, with);
+                    Log.line("Keyboard capture shortcut: " + KeyRecorder.name(key, with));
+                    status.setText(captureShortcutStatus(config));
+                }));
+        action(R.string.default_capture_shortcut, () -> {
+            config.resetCaptureShortcut();
+            status.setText(captureShortcutStatus(config));
+        });
+    }
+
+    private String captureShortcutStatus(InputConfig config) {
+        String names = KeyRecorder.captureShortcuts(this, config);
+        return names.isEmpty() ? getString(R.string.capture_shortcut_none)
+                : getString(R.string.capture_shortcut_status, names);
     }
 
     private void session() {
@@ -359,7 +386,7 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
     public void onState(SessionService.State state, String detail) {
         runOnUiThread(() -> {
             // After a task: the page shows what is installed now.
-            if (page == 7 && state == SessionService.State.IDLE && Jobs.active("install") == null
+            if (page == INSTALL_PAGE && state == SessionService.State.IDLE && Jobs.active("install") == null
                     && Jobs.active("build-linda") == null && (installButton != null && paths.desktopInstalled()
                     || buildButton != null && paths.lindaInstalled())) {
                 show(page);

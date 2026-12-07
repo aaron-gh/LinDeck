@@ -33,9 +33,10 @@ The welcome guide explains what LinDeck does and takes you through the first set
 3. Notifications and battery use.
 4. The child process limit of Android.
 5. LinDeck Keyboard, the accessibility service that sends keys to Linux.
-6. The session type, desktop and screen reader.
-7. The keyboard mode.
-8. Choosing a distribution, installing it, and building LINDA.
+6. The keyboard capture shortcut.
+7. The session type, desktop and screen reader.
+8. The keyboard mode.
+9. Choosing a distribution, installing it, and building LINDA.
 
 Choose **Next** and **Back** to move between pages, and **Skip** to close the guide. Every setting in the guide is also in the tabs of the main screen. To open the guide again, choose **Welcome Guide** in the **App** tab.
 
@@ -256,7 +257,9 @@ LINDA keeps working. **Build LINDA** downloads the build files again when you ne
 
 While a session runs and keyboard capture is on, every key of a hardware keyboard goes to Linux, except the phone keys: Back, Home, Call, App Switch, power and volume. While capture is off, keys go to Android.
 
-To switch keyboard capture, press Meta+Escape, or hold Back. LinDeck plays a rising tone and your Android screen reader says "Keyboard: Linux" when capture turns on, and plays a falling tone and says "Keyboard: Android" when it turns off. The **Keyboard Capture** switch in the **Session** tab does the same.
+To switch keyboard capture, press the keyboard capture shortcut, or hold Back. The default shortcut is Meta+Grave: the Windows key with the key left of 1. LinDeck plays a rising tone and your Android screen reader says "Keyboard: Linux" when capture turns on, and plays a falling tone and says "Keyboard: Android" when it turns off. The **Keyboard Capture** switch in the **Session** tab does the same.
+
+To change the shortcut, open the **Welcome Guide** in the **App** tab, go to the **Keyboard Capture Shortcut** page, choose **Record Shortcut** and press the new shortcut. **Restore Default Shortcut** sets Meta+Grave again. The capture shortcut is also a global binding under **Keyboard and Gesture Profiles**. LinDeck 0.1.0 used Meta+Escape. Keyboard settings made with it keep Meta+Escape and also get Meta+Grave.
 
 Keyboard capture also applies while another app is in front. To limit it to LinDeck, turn off **Keyboard Capture in Other Apps** in the **Input** tab. Keys then go to Linux only while LinDeck is in front.
 
@@ -446,7 +449,8 @@ Each line has the actions **Start Selection**, **End Selection** and **Copy**. W
 ### Keys don't reach Linux {#troubleshooting-keys}
 
 - Check that LinDeck Keyboard is on. The **Input** tab says whether it is.
-- Check that keyboard capture is on. Press Meta+Escape or hold Back, and listen for the rising tone.
+- Check that keyboard capture is on. Press the keyboard capture shortcut or hold Back, and listen for the rising tone.
+- Check the **Log** tab. "LinDeck Keyboard connected" shows that the service runs. "Keys from" a device "go to Android" shows that LinDeck Keyboard doesn't treat that device as a hardware keyboard. "Key injector not connected" shows that no session receives keys.
 - If you use SandFly, check that LinDeck is checked in SandFly under **Keyboard shortcuts** > **Keyboard input to apps**. See [](#setup-sandfly).
 - If the log says "SandFly keyboard input: permission not granted", install LinDeck again. See [](#setup-sandfly).
 

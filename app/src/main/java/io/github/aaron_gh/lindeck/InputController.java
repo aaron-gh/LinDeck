@@ -92,6 +92,7 @@ final class InputController implements KeyEngine.Sink {
                 cue(on);
                 announce(context.getString(on ? R.string.announce_capture_on : R.string.announce_capture_off));
                 Log.line(on ? "Keyboard capture on" : "Keyboard capture off");
+                if (on && !KeyBridge.connected()) Log.line("Keyboard capture: key injector not connected; keys go to Android");
                 break;
             }
             case DIRECT_MODE: {

@@ -33,6 +33,10 @@
     <string name="welcome_5_title">LinDeck Keyboard</string>
     <string name="welcome_5_text">LinDeck Keyboard is an accessibility service. It receives the keys of hardware keyboards before Android does, so that keys such as Alt+Tab and the Windows key reach Linux. It takes keys only while a Linux session runs and keyboard capture is on, and it doesn\'t read the screen.\n\nChoose Accessibility Settings, choose LinDeck Keyboard, and turn it on. If it can\'t be turned on, open the app info for LinDeck, open the More menu, and choose Allow restricted settings.\n\nWith SandFly, LinDeck Keyboard takes keys from SandFly while keyboard capture is on. See the user guide.</string>
 
+    <string name="welcome_capture_title">Keyboard Capture Shortcut</string>
+    <string name="welcome_capture_text">The keyboard capture shortcut switches the keyboard between Linux and Android. The default is Meta+Grave: the Windows key with the key left of 1. Holding Back also switches it.\n\nTo use another shortcut, choose Record Shortcut and press it. To keep the current shortcut, choose Next.</string>
+    <string name="welcome_capture_service_off">LinDeck Keyboard is off. Turn it on before recording a shortcut that uses Meta.</string>
+
     <string name="welcome_6_title">Session</string>
     <string name="welcome_6_text">A desktop session runs a graphical desktop with a screen reader. A console session runs a shell with the Fenrir console screen reader and Speakup keys. LinDeck installs a desktop the first time you start it.</string>
 
@@ -46,5 +50,5 @@
     <string name="welcome_linda_built">LINDA is built.</string>
 
     <string name="welcome_9_title">Start Linux</string>
-    <string name="welcome_9_text">Choose Start Session in the Session tab. The desktop and the screen reader start in about 30 seconds.\n\nPress Meta+Escape, or hold Back, to switch the keyboard between Linux and Android. A rising tone means Linux and a falling tone means Android.\n\nThe user guide describes every feature. To open it, choose User Guide in the App tab.</string>
+    <string name="welcome_9_text">Choose Start Session in the Session tab. The desktop and the screen reader start in about 30 seconds.\n\nPress the keyboard capture shortcut, Meta+Grave by default, or hold Back, to switch the keyboard between Linux and Android. A rising tone means Linux and a falling tone means Android.\n\nThe user guide describes every feature. To open it, choose User Guide in the App tab.</string>
 </resources>
