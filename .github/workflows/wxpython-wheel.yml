@@ -1,0 +1,56 @@
+name: wxPython wheel
+
+# Builds the wxPython wheel for Python 3.13 on aarch64 Linux that build-linda.sh installs on Ubuntu,
+# Fedora and Arch Linux (tools/wxpython-wheel/build.sh), and publishes it as the pre-release
+# wxpython-<version>-<build>. LinDeck's update check reads only the latest release and "dev", so this
+# release doesn't affect it. Run by hand: Actions > wxPython wheel > Run workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Build number of the release tag, wxpython-<version>-<build>
+        required: true
+        default: '1'
+
+jobs:
+  wheel:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: bash tools/wxpython-wheel/build.sh out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    needs: wheel
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: wheel
+          path: out
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^VERSION=//p' tools/wxpython-wheel/build.sh)
+          tag="wxpython-$version-$BUILD"
+          cat out/*.sha256
+          gh release create "$tag" out/*.whl out/*.sha256 --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "wxPython $version for LINDA (aarch64, Python 3.13), build $BUILD" \
+            --notes "wxPython $version for Python 3.13 on aarch64 Linux, built by tools/wxpython-wheel/build.sh. Build LINDA installs it on Ubuntu, Fedora and Arch Linux."
