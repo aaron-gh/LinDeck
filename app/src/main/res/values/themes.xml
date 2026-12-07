@@ -5,4 +5,10 @@
     <style name="Theme.LinDeck.Fullscreen" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowFullscreen">true</item>
     </style>
+    <!-- ClipboardActivity: a window with no content and no animation. -->
+    <style name="Theme.LinDeck.Invisible" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

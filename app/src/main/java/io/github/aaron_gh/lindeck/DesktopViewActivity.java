@@ -80,7 +80,7 @@ public class DesktopViewActivity extends AppCompatActivity implements RfbClient.
     protected void onResume() {
         super.onResume();
         showing = this;
-        rfb = new RfbClient(new File(new Paths(this).run, "vnc.sock"), this);
+        rfb = new RfbClient(new Paths(this).vncSocket, this);
         rfb.start();
         screen.post(this::updateRegion);
     }

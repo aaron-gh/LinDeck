@@ -15,6 +15,9 @@ final class Proot {
     /** Guest path of the x86_64 translator; proot starts x86_64 ELF files through it. */
     static final String BOX64 = "/usr/bin/box64";
 
+    /** Android's shared storage of the current user. */
+    static final String SHARED_STORAGE = "/storage/emulated/0";
+
     private final Paths paths;
 
     Proot(Paths paths) {
@@ -62,8 +65,24 @@ final class Proot {
             File fake = new File(paths.fakeProc, name.replace('/', '_'));
             if (fake.isFile()) bind(cmd, fake.getAbsolutePath(), "/proc/" + name);
         }
-        File sdcard = new File("/storage/emulated/0");
-        if (sdcard.canRead()) bind(cmd, sdcard.getAbsolutePath(), "/mnt/sdcard");
+        // Device storage, with All files access: each volume at its Android path (/storage/emulated/0,
+        // /storage/XXXX-XXXX), and shared storage at /sdcard. Apps can't list /storage itself.
+        if (storageAccess()) {
+            for (File volume : paths.storageVolumes()) {
+                // Mount points in the distribution, so that /storage lists the volumes. Folders that
+                // proot made for a bind have no permissions.
+                File d = paths.rootfs;
+                for (String part : volume.getAbsolutePath().substring(1).split("/")) {
+                    d = new File(d, part);
+                    d.mkdir();
+                    d.setReadable(true, false);
+                    d.setWritable(true, true);
+                    d.setExecutable(true, false);
+                }
+                bind(cmd, volume.getAbsolutePath());
+            }
+            bind(cmd, SHARED_STORAGE, "/sdcard");
+        }
 
         cmd.add("/usr/bin/env");
         cmd.add("-i");
@@ -94,6 +113,11 @@ final class Proot {
             host.put("PROOT_NO_SOCKET_TRAPS", "1");
         }
         return pb;
+    }
+
+    /** All files access, which Linux programs need to use device storage. */
+    static boolean storageAccess() {
+        return android.os.Environment.isExternalStorageManager();
     }
 
     private static void bind(List<String> cmd, String host) {

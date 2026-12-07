@@ -6,7 +6,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 
-/** Tracks whether a LinDeck activity is in front, for keyboard capture with Keyboard Capture in Other Apps off. */
+/**
+ * Tracks whether a LinDeck activity is in front, for keyboard capture with Keyboard Capture in Other
+ * Apps off, and passes the Android clipboard to Linux when a LinDeck window gets input focus.
+ */
 public class LinDeckApp extends Application {
     /** Time without a resumed activity before LinDeck counts as left, so switching screens doesn't count. */
     private static final long LEAVE_DELAY_MS = 500;
@@ -44,6 +47,14 @@ public class LinDeckApp extends Application {
 
             @Override
             public void onActivityCreated(Activity a, Bundle b) {
+            }
+
+            @Override
+            public void onActivityPostCreated(Activity a, Bundle b) {
+                // Android lets LinDeck read the clipboard while one of its windows has input focus.
+                a.getWindow().getDecorView().getViewTreeObserver().addOnWindowFocusChangeListener(has -> {
+                    if (has) ClipboardSync.fromAndroid(a);
+                });
             }
 
             @Override

@@ -22,10 +22,12 @@ mkdir -p /tmp/.X11-unix /tmp/.ICE-unix && chmod 1777 /tmp/.X11-unix /tmp/.ICE-un
 touch "$HOME/.Xauthority"
 xauth -f "$HOME/.Xauthority" add :1 . "$(mcookie)"
 
-# Display over a Unix socket in LinDeck's private directory only; no TCP port.
+# Display over a Unix socket in LinDeck's private directory only; no TCP port. LinDeck's clipboard
+# sync uses the same socket: the CLIPBOARD selection only, not PRIMARY (selected text).
 Xvnc :1 -auth "$HOME/.Xauthority" -nolisten tcp -nolisten local \
 	-geometry "${LINDECK_GEOMETRY:-1920x1080}" -depth 24 \
-	-rfbport -1 -rfbunixpath /run/lindeck/vnc.sock -SecurityTypes None -AlwaysShared &
+	-rfbport -1 -rfbunixpath /run/lindeck/vnc.sock -SecurityTypes None -AlwaysShared \
+	-SendPrimary=0 &
 XPID=$!
 for _ in $(seq 100); do
 	[ -S /tmp/.X11-unix/X1 ] && break
@@ -53,6 +55,13 @@ xkb_layout_for_locale() {
 [ -n "${LINDECK_XKB_LAYOUT:-}" ] || LINDECK_XKB_LAYOUT=$(xkb_layout_for_locale "${LC_ALL:-$LANG}")
 echo "Keyboard layout: $LINDECK_XKB_LAYOUT"
 setxkbmap -layout "$LINDECK_XKB_LAYOUT" ${LINDECK_XKB_VARIANT:+-variant "$LINDECK_XKB_VARIANT"}
+
+# Device storage (with All files access): a bookmark in file managers and GTK file dialogs.
+if [ -n "${LINDECK_STORAGE:-}" ]; then
+	BOOKMARKS=$HOME/.config/gtk-3.0/bookmarks
+	mkdir -p "${BOOKMARKS%/*}"
+	grep -qs "^file://$LINDECK_STORAGE " "$BOOKMARKS" || echo "file://$LINDECK_STORAGE Device storage" >>"$BOOKMARKS"
+fi
 
 # Braille display from SandFly, once Install Braille Display Support has run.
 BRLPID=

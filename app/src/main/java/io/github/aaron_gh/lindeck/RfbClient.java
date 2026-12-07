@@ -93,25 +93,8 @@ final class RfbClient {
     }
 
     private void handshake(DataOutputStream o) throws IOException {
-        byte[] version = new byte[12];
-        in.readFully(version);
-        o.write("RFB 003.008\n".getBytes(StandardCharsets.US_ASCII));
-        o.flush();
-        int types = in.readUnsignedByte();
-        if (types == 0) throw new IOException(readReason());
-        boolean none = false;
-        for (int i = 0; i < types; i++) if (in.readUnsignedByte() == 1) none = true;
-        if (!none) throw new IOException("the VNC server requires authentication");
-        o.writeByte(1);
-        o.flush();
-        if (in.readInt() != 0) throw new IOException(readReason());
-        o.writeByte(1); // shared
-        o.flush();
-        int w = in.readUnsignedShort(), h = in.readUnsignedShort();
-        in.skipBytes(16);
-        byte[] name = new byte[in.readInt()];
-        in.readFully(name);
-        resize(w, h);
+        int[] size = handshake(in, o);
+        resize(size[0], size[1]);
         // 32 bpp, depth 24, little endian, true colour, 0x00RRGGBB.
         o.write(new byte[]{0, 0, 0, 0, 32, 24, 0, 1, 0, (byte) 255, 0, (byte) 255, 0, (byte) 255, 16, 8, 0, 0, 0, 0});
         o.writeByte(2);
@@ -123,7 +106,45 @@ final class RfbClient {
         o.flush();
     }
 
-    private String readReason() throws IOException {
+    /**
+     * RFB 3.8 to ServerInit, with no authentication and a shared session, so that other connections
+     * stay open. Returns the framebuffer width and height.
+     */
+    static int[] handshake(DataInputStream in, DataOutputStream o) throws IOException {
+        byte[] version = new byte[12];
+        in.readFully(version);
+        o.write("RFB 003.008\n".getBytes(StandardCharsets.US_ASCII));
+        o.flush();
+        int types = in.readUnsignedByte();
+        if (types == 0) throw new IOException(readReason(in));
+        boolean none = false;
+        for (int i = 0; i < types; i++) if (in.readUnsignedByte() == 1) none = true;
+        if (!none) throw new IOException("the VNC server requires authentication");
+        o.writeByte(1);
+        o.flush();
+        if (in.readInt() != 0) throw new IOException(readReason(in));
+        o.writeByte(1); // shared
+        o.flush();
+        int w = in.readUnsignedShort(), h = in.readUnsignedShort();
+        skip(in, 16);
+        byte[] name = new byte[in.readInt()];
+        in.readFully(name);
+        return new int[]{w, h};
+    }
+
+    /** Skips [n] bytes; DataInputStream.skipBytes may skip fewer. */
+    static void skip(DataInputStream in, long n) throws IOException {
+        while (n > 0) {
+            int skipped = in.skipBytes((int) Math.min(n, Integer.MAX_VALUE));
+            if (skipped <= 0) {
+                in.readByte();
+                skipped = 1;
+            }
+            n -= skipped;
+        }
+    }
+
+    private static String readReason(DataInputStream in) throws IOException {
         byte[] r = new byte[in.readInt()];
         in.readFully(r);
         return new String(r, StandardCharsets.UTF_8);
@@ -143,7 +164,7 @@ final class RfbClient {
         int type = in.readUnsignedByte();
         switch (type) {
             case 0: {
-                in.skipBytes(1);
+                skip(in, 1);
                 int rects = in.readUnsignedShort();
                 for (int i = 0; i < rects; i++) readRect();
                 listener.onUpdate();
@@ -151,14 +172,15 @@ final class RfbClient {
                 break;
             }
             case 1:
-                in.skipBytes(3);
-                in.skipBytes(in.readUnsignedShort() * 6);
+                skip(in, 3);
+                skip(in, in.readUnsignedShort() * 6);
                 break;
             case 2:
                 break;
             case 3:
-                in.skipBytes(3);
-                in.skipBytes(in.readInt());
+                // ServerCutText: the clipboard goes through ClipboardSync's connection.
+                skip(in, 3);
+                skip(in, Math.abs((long) in.readInt()));
                 break;
             default:
                 throw new IOException("unknown VNC message " + type);

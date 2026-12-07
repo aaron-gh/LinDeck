@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.provider.DocumentsContract;
 import android.provider.Settings.Secure;
 import android.text.TextUtils;
 import android.view.View;
@@ -138,6 +139,19 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         findViewById(R.id.accessibility).setOnClickListener(v ->
                 startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         findViewById(R.id.battery).setOnClickListener(v -> requestBatteryExemption());
+        findViewById(R.id.open_linux_files).setOnClickListener(v -> openLinuxFiles());
+        findViewById(R.id.storage_access).setOnClickListener(v -> startActivity(new Intent(
+                android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:" + getPackageName()))));
+        MaterialSwitch clipboardSync = findViewById(R.id.clipboard_sync);
+        clipboardSync.setChecked(ClipboardSync.enabled(this));
+        clipboardSync.setOnCheckedChangeListener((b, on) -> {
+            Settings.prefs(this).edit().putBoolean("clipboard_sync", on).apply();
+            if (!on) ClipboardSync.stop();
+            else if (SessionService.state() == SessionService.State.RUNNING && !Settings.console(this)) {
+                ClipboardSync.start(this, paths.vncSocket);
+            }
+        });
         findViewById(R.id.copy_log).setOnClickListener(v -> {
             getSystemService(ClipboardManager.class).setPrimaryClip(
                     ClipData.newPlainText("LinDeck log", TextUtils.join("\n", Log.snapshot())));
@@ -310,6 +324,34 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
                 .setAction(SessionService.ACTION_COMMAND).putExtra(SessionService.EXTRA_COMMAND, cmd));
     }
 
+    /** The chosen distribution's home folder in Android's file manager (DocumentsUI). */
+    private void openLinuxFiles() {
+        String authority = LinuxFilesProvider.authority(this);
+        String root = paths.distribution.id;
+        Intent[] tries = {
+                new Intent(Intent.ACTION_VIEW).setDataAndType(DocumentsContract.buildRootUri(authority, root),
+                        DocumentsContract.Root.MIME_TYPE_ITEM),
+                new Intent(Intent.ACTION_VIEW).setDataAndType(DocumentsContract.buildDocumentUri(authority, root + ":"),
+                        DocumentsContract.Document.MIME_TYPE_DIR),
+        };
+        for (Intent i : tries) {
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            // Android's own file manager, rather than a chooser with other apps that take the type.
+            for (android.content.pm.ResolveInfo r : getPackageManager().queryIntentActivities(i, 0)) {
+                if (r.activityInfo.packageName.endsWith(".documentsui")) {
+                    i.setClassName(r.activityInfo.packageName, r.activityInfo.name);
+                    break;
+                }
+            }
+            try {
+                startActivity(i);
+                return;
+            } catch (android.content.ActivityNotFoundException ignored) {
+            }
+        }
+        Toast.makeText(this, R.string.open_linux_files_failed, Toast.LENGTH_LONG).show();
+    }
+
     private void requestBatteryExemption() {
         PowerManager pm = getSystemService(PowerManager.class);
         if (pm.isIgnoringBatteryOptimizations(getPackageName())) {
@@ -332,6 +374,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
                 KeyRecorder.captureShortcuts(this, InputController.get(this).config)));
         refreshChoices();
         serviceState.setText(serviceEnabled() ? R.string.service_on : R.string.service_off);
+        ((TextView) findViewById(R.id.storage_state)).setText(Proot.storageAccess() ? R.string.storage_on : R.string.storage_off);
         Updater.checkAutomatically(this);
     }
 
@@ -390,6 +433,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         Jobs.button(cleanLinda, "clean-linda", getString(R.string.clean_linda_build), rootfs);
         Jobs.button(removeDistribution, "remove-distribution", getString(R.string.remove_distribution), idle);
         Jobs.button(removeDesktop, "remove-desktop", getString(R.string.remove_desktop), rootfs);
+        findViewById(R.id.open_linux_files).setEnabled(paths.desktopInstalled());
         Jobs.button(runCommand, "command", getString(R.string.run_command), !(state == SessionService.State.WORKING) && rootfs);
         Jobs.button(checkUpdates, "update-check", getString(R.string.check_for_updates), true);
     }

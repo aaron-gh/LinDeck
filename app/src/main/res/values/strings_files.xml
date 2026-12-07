@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files">Files</string>
+    <string name="open_linux_files">Open Linux Files</string>
+    <string name="open_linux_files_hint">Opens /home/user of the chosen distribution in Android\'s file manager. File pickers in other apps list it under LinDeck.</string>
+    <string name="open_linux_files_failed">No file manager on this phone opens document providers. Use the file picker of another app, under LinDeck.</string>
+    <string name="linux_files_root_summary">%1$s: /home/user</string>
+    <string name="linux_files_home">%1$s home folder</string>
+    <string name="storage_access">Device Storage Access</string>
+    <string name="storage_on">Device storage access: on. Linux has shared storage at /sdcard and every storage volume in /storage. Changes apply at the next session start.</string>
+    <string name="storage_off">Device storage access: off. To use device storage in Linux, choose Device Storage Access and turn on All files access for LinDeck.</string>
+    <string name="clipboard_sync">Clipboard Sync</string>
+    <string name="clipboard_sync_hint">Desktop sessions. Text copied in Linux goes to the Android clipboard. Text copied in Android goes to the Linux clipboard when keyboard capture turns on and when a LinDeck screen opens.</string>
+</resources>

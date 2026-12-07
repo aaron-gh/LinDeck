@@ -354,6 +354,37 @@ A Bluetooth or USB mouse works over the picture: move the pointer, click with an
 
 Linux apps receive touch as a mouse. Gestures for touch screens, such as pinch to zoom, aren't available.
 
+## Files and clipboard {#files}
+
+### Linux files in Android {#files-android}
+
+The home folder of each installed distribution, `/home/user`, is a document provider named **LinDeck** in Android. Android's Files app and the file pickers of other apps list it, so files can be copied, moved, opened, renamed and deleted from Android, with or without a session.
+
+To open it, choose **Open Linux Files** in the **Linux** tab. It opens the chosen distribution's home folder in Android's Files app. To attach a Linux file in another app, or save a file to Linux, choose **LinDeck** in that app's file picker.
+
+File managers that don't use Android's document providers don't list LinDeck.
+
+### Device storage in Linux {#files-storage}
+
+With All files access, Linux programs use the phone's storage:
+
+- `/sdcard`: shared storage, the folder Android's Files app calls internal storage (Download, Documents, DCIM and the others).
+- `/storage/emulated/0`: the same folder, at its Android path.
+- `/storage/XXXX-XXXX`: each SD card or USB drive, while it is mounted.
+
+To turn it on, choose **Device Storage Access** in the **Linux** tab and turn on **Allow access to manage all files** for LinDeck. The change applies at the next session start. Desktop file managers and file dialogs show **Device storage** as a bookmark.
+
+Android's storage doesn't keep Linux file permissions or symbolic links. Keep programs and their settings in the home folder.
+
+### Clipboard {#files-clipboard}
+
+**Clipboard Sync**, in the **Settings** tab, copies text between the Android clipboard and the Linux clipboard. It's on by default, and works in desktop sessions, not in console mode.
+
+- Text copied in Linux (Ctrl+C, **Copy** in a menu) goes to the Android clipboard at once.
+- Text copied in Android goes to the Linux clipboard when keyboard capture turns on, and when a LinDeck screen opens. Android lets apps read the clipboard only while one of their windows is in front, so when keyboard capture turns on with another app in front, LinDeck opens an empty window for a moment to read it.
+
+Selected text in Linux (the primary selection, pasted with the middle mouse button) isn't copied. Text that an Android app marks as sensitive, such as a password from a password manager, stays in Android. Images and files aren't copied.
+
 ## Software {#software}
 
 Each distribution has thousands of apps. To install and remove them, choose **Software** in the **Linux** tab. It uses the package manager of the chosen distribution: apt on Debian and Ubuntu, dnf on Fedora, pacman on Arch Linux ARM.

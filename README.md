@@ -14,6 +14,8 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 - **Type Text** sends text typed or dictated with Android to Linux.
 - Linux sound plays through Android, and Linux programs record from Android audio input devices, with a choice of device and audio source (Microphone, Camcorder, Unprocessed and others).
 - **Desktop View** shows the desktop on the phone's screen, with touch as a touchpad or direct pointing, and a connected mouse.
+- Android's Files app and file pickers show the Linux home folder. With All files access, Linux has the phone's storage at `/sdcard`.
+- Clipboard sync: text copied in Linux goes to the Android clipboard, and Android text goes to Linux.
 - The **Software** screen installs the distribution's apps, package files and AppImages. `sudo` works in a terminal.
 - x86_64 Linux programs and AppImages run through box64, after **Install x86_64 Support** on the **Software** screen (not on Arch Linux ARM).
 - LinDeck updates itself from GitHub releases, with a choice of stable releases or development builds.
@@ -69,6 +71,7 @@ adb shell am start-foreground-service -a command --es command 'uname -a' -n io.g
 adb shell am start-foreground-service -a usercommand --es command 'id' -n io.github.aaron_gh.lindeck/.SessionService
 adb shell am start-foreground-service -a text --es text 'ls\n' -n io.github.aaron_gh.lindeck/.SessionService
 adb shell am start-foreground-service -a key --ei key 110 -n io.github.aaron_gh.lindeck/.SessionService
+adb shell am start-foreground-service -a clipboard -n io.github.aaron_gh.lindeck/.SessionService
 adb shell am start-foreground-service -a software --es op install --esa args thunderbird -n io.github.aaron_gh.lindeck/.SessionService
 adb shell am start -n io.github.aaron_gh.lindeck/.DesktopViewActivity
 adb shell am start -n io.github.aaron_gh.lindeck/.WelcomeActivity

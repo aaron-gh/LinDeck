@@ -46,6 +46,8 @@ public class SessionService extends Service {
     static final String ACTION_TEXT = "text";
     /** Debug: runs EXTRA_COMMAND as the session user with the real UID (no fake IDs). */
     static final String ACTION_USER_COMMAND = "usercommand";
+    /** Debug: reads the Android clipboard for Linux, as when keyboard capture turns on. */
+    static final String ACTION_CLIPBOARD = "clipboard";
     static final String EXTRA_TEXT = "text";
     static final String EXTRA_KEY = "key";
 
@@ -270,7 +272,11 @@ public class SessionService extends Service {
             }
             case ACTION_REMOVE_DISTRIBUTION: {
                 String id = intent.getStringExtra(EXTRA_DISTRIBUTION);
-                if (id != null) task(j, () -> removeDistribution(Distribution.of(id)));
+                if (id != null) task(j, () -> {
+                    int status = removeDistribution(Distribution.of(id));
+                    LinuxFilesProvider.notifyRootsChanged(this);
+                    return status;
+                });
                 else Jobs.finish(j, false, null);
                 break;
             }
@@ -294,7 +300,11 @@ public class SessionService extends Service {
                 }
                 return START_NOT_STICKY;
             case ACTION_INSTALL:
-                task(j, this::install);
+                task(j, () -> {
+                    int status = install();
+                    LinuxFilesProvider.notifyRootsChanged(this);
+                    return status;
+                });
                 break;
             case ACTION_SETUP:
                 task(j, this::setup);
@@ -339,6 +349,9 @@ public class SessionService extends Service {
                 }
                 break;
             }
+            case ACTION_CLIPBOARD:
+                ClipboardSync.onCaptureOn(this);
+                break;
             case ACTION_SOFTWARE: {
                 String op = intent.getStringExtra(EXTRA_SOFTWARE_OP);
                 String[] args = intent.getStringArrayExtra(EXTRA_SOFTWARE_ARGS);
@@ -641,6 +654,7 @@ public class SessionService extends Service {
             env.put("LINDECK_GEOMETRY", Settings.geometry(this));
             String desktop = Settings.desktop(this);
             env.put("LINDECK_DESKTOP", desktop);
+            if (Proot.storageAccess()) env.put("LINDECK_STORAGE", "/sdcard");
             boolean console = Settings.console(this);
             if (!console) installDesktopIfMissing(job, desktop);
             if (console && !new File(paths.rootfs, "usr/bin/fenrir").exists()
@@ -658,6 +672,7 @@ public class SessionService extends Service {
             if (!console) {
                 screenReader = new ScreenReaderRunner(proot, paths);
                 screenReader.start(Settings.screenReader(this));
+                ClipboardSync.start(this, paths.vncSocket);
             }
             acquireWakeLock();
             workingJob = null;
@@ -727,6 +742,7 @@ public class SessionService extends Service {
             rootHelper = null;
         }
         KeyBridge.stop();
+        ClipboardSync.stop();
         Braille.stop();
         audioInput.stop();
         pulse.stop();

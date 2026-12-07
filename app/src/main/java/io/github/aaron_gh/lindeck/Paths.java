@@ -23,9 +23,12 @@ final class Paths {
     /** Bound to /dev/bus/usb: the USB braille display that SandFly lends, as a placeholder file. */
     final File usbDevices;
     final File pulseSocket;
+    /** Xvnc's VNC socket. */
+    final File vncSocket;
     /** module-pipe-source's FIFO for Android audio input. */
     final File pulseInputFifo;
     final String nativeLibDir;
+    private final Context app;
 
     Paths(Context context) {
         files = context.getFilesDir();
@@ -41,8 +44,25 @@ final class Paths {
         brailleSocket = new File(run, "braille.sock");
         usbDevices = new File(run, "usb");
         pulseSocket = new File(run, "pulse.sock");
+        vncSocket = new File(run, "vnc.sock");
         pulseInputFifo = new File(pulse, "input.fifo");
         nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
+        app = context.getApplicationContext();
+    }
+
+    /** Mounted storage volumes: shared storage (/storage/emulated/0) and SD cards and USB drives. */
+    java.util.List<File> storageVolumes() {
+        java.util.List<File> out = new java.util.ArrayList<>();
+        android.os.storage.StorageManager sm = app.getSystemService(android.os.storage.StorageManager.class);
+        for (android.os.storage.StorageVolume v : sm.getStorageVolumes()) {
+            String state = v.getState();
+            File dir = v.getDirectory();
+            if (dir != null && (android.os.Environment.MEDIA_MOUNTED.equals(state)
+                    || android.os.Environment.MEDIA_MOUNTED_READ_ONLY.equals(state))) {
+                out.add(dir);
+            }
+        }
+        return out;
     }
 
     boolean rootfsInstalled() {

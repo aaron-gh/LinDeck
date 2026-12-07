@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- All files access: device storage is bound to /sdcard and /storage in Linux. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- SandFly keyboard input API: SandFly leaves every key to LinDeck while keyboard capture is active. -->
     <uses-permission android:name="io.github.aaron_gh.sandfly.permission.KEYBOARD_INPUT" />
     <!-- SandFly braille display access API: Linux uses SandFly's braille display while keyboard capture is active. -->
@@ -19,6 +21,15 @@
 
     <queries>
         <package android:name="io.github.aaron_gh.sandfly" />
+        <!-- Open Linux Files: Android's file manager. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="vnd.android.document/root" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="vnd.android.document/directory" />
+        </intent>
     </queries>
 
     <application
@@ -104,6 +115,26 @@
             android:name=".SoftwareActivity"
             android:exported="false"
             android:label="@string/software" />
+
+        <activity
+            android:name=".ClipboardActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label=""
+            android:noHistory="true"
+            android:taskAffinity=".clipboard"
+            android:theme="@style/Theme.LinDeck.Invisible" />
+
+        <provider
+            android:name=".LinuxFilesProvider"
+            android:authorities="${applicationId}.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
 
         <service
             android:name=".SessionService"
