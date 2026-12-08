@@ -11,9 +11,11 @@
 
     <string name="install">Install %1$s and Desktop</string>
     <string name="install_base">Install %1$s</string>
-    <string name="status_unmanaged">%1$s: a root shell is in Terminal. LinDeck installed the base system only.</string>
-    <string name="status_base">%1$s: a root shell is in Terminal. LinDeck installed the base system only; Install LinDeck\'s Desktop in the Distributions tab adds the desktop and screen reader.</string>
+    <string name="status_unmanaged">%1$s: a root shell is in Terminal. LinDeck installed the base system only. After installing a desktop, choose Set Up LinDeck\'s Session in the Distributions tab.</string>
+    <string name="status_base">%1$s: a root shell is in Terminal. LinDeck installed the base system only. After installing a desktop, choose Set Up LinDeck\'s Session in the Distributions tab; Install LinDeck\'s Desktop installs MATE and the screen reader instead.</string>
     <string name="install_lindeck_desktop">Install LinDeck\'s Desktop</string>
+    <string name="set_up_session">Set Up LinDeck\'s Session</string>
+    <string name="desktop_custom">Your session (~/.xsession)</string>
     <string name="software_unmanaged">Install software on Gentoo with emerge in Terminal.</string>
     <string name="distribution">Distribution</string>
     <string name="distributions_hint">Each installation has its own desktop, apps and home folder. A distribution can be installed in more than one mode. Choose an installation to set its session type, desktop and screen reader.</string>

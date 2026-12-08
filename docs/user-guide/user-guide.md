@@ -87,8 +87,8 @@ The **Distributions** tab offers:
 - **Debian 13**: the distribution LinDeck is tested with most.
 - **Ubuntu 26.04 LTS**: Debian-based, with newer packages. Firefox comes from Mozilla's package repository; Ubuntu's own Firefox, Thunderbird and Chromium packages install Snaps, which run only in gVisor installations.
 - **Fedora 45**: newer packages, installed with dnf.
-- **Arch Linux ARM**: the newest packages, updated continuously, installed with pacman. LinDeck installs the base system, sets up pacman's keyring and adds the user account `user`; **Terminal** is a root shell, read by the Android screen reader. To add LinDeck's desktop, screen reader and apps, choose Arch Linux ARM in the **Distributions** tab, then **Install LinDeck's Desktop**. The **Software** screen works without the desktop. Arch Linux ARM installations made by earlier versions of LinDeck keep their desktop.
-- **Gentoo stage 3**: Gentoo's arm64 base system with systemd (about 250 MB to download). LinDeck installs it, checks Gentoo's release signature, and adds the user account `user`; it doesn't install a desktop, a screen reader or software. **Terminal** is a root shell, read by the Android screen reader, for following the Gentoo Handbook: set the profile, locale and time zone, then install software with emerge. **Start Session** and the **Software** screen aren't available for Gentoo. See the Gentoo Handbook for ARM64 at <https://wiki.gentoo.org/wiki/Handbook:ARM64>.
+- **Arch Linux ARM**: the newest packages, updated continuously, installed with pacman. LinDeck installs the base system, sets up pacman's keyring and adds the user account `user`; **Terminal** is a root shell, read by the Android screen reader. To add LinDeck's desktop (MATE), screen reader and apps, choose Arch Linux ARM in the **Distributions** tab, then **Install LinDeck's Desktop**. To use a desktop you install yourself instead, see [](#setup-own-desktop). The **Software** screen works without the desktop. Arch Linux ARM installations made by earlier versions of LinDeck keep their desktop.
+- **Gentoo stage 3**: Gentoo's arm64 base system with systemd (about 250 MB to download). LinDeck installs it, checks Gentoo's release signature, and adds the user account `user`; it doesn't install a desktop, a screen reader or software. **Terminal** is a root shell, read by the Android screen reader, for following the Gentoo Handbook: set the profile, locale and time zone, then install software with emerge. To start a desktop you install with emerge, see [](#setup-own-desktop). The **Software** screen isn't available for Gentoo. See the Gentoo Handbook for ARM64 at <https://wiki.gentoo.org/wiki/Handbook:ARM64>.
 
 Each distribution is installed in its own folder, with its own desktop, LINDA build, home folder, session type, desktop choice and screen reader choice. Installing another distribution doesn't change the ones already installed, or the one used for sessions.
 
@@ -129,6 +129,16 @@ Flatpak apps run in a gVisor installation, in their own sandbox (bubblewrap). An
 On Ubuntu in a gVisor installation, install Snap with `sudo apt install snapd squashfuse`: snaps are mounted with squashfuse. Programs in snaps are loaded into memory when they start, so they use more memory than on a computer.
 
 Docker stores image layers with the `vfs` storage driver, which keeps a full copy of each layer, and containers use the phone's network (`docker run --network host`); the Docker settings are in `/etc/docker/daemon.json`.
+
+### Use your own desktop on Arch Linux ARM or Gentoo {#setup-own-desktop}
+
+On Arch Linux ARM and Gentoo, LinDeck can start a desktop you installed yourself.
+
+1. In **Terminal**, install the desktop and the programs LinDeck's session needs: TigerVNC's X server (Xvnc), xkbcomp, xauth, xdpyinfo, setxkbmap, D-Bus, Python with Python Xlib, and Orca for speech. On Arch Linux ARM: `pacman -S tigervnc xorg-xkbcomp xorg-xauth xorg-xdpyinfo xorg-setxkbmap dbus python python-xlib orca`. On Gentoo, the packages are `net-misc/tigervnc` (with the `server` USE flag), `x11-apps/xkbcomp`, `x11-apps/xauth`, `x11-apps/xdpyinfo`, `x11-apps/setxkbmap`, `sys-apps/dbus`, `dev-python/python-xlib` and `app-accessibility/orca`.
+2. In the **Distributions** tab, choose the distribution, then **Set Up LinDeck's Session**. It installs no packages: it sets up the user, sound and LinDeck's session scripts, and lists any programs that are missing. Install those, then choose the button again.
+3. Start the session.
+
+LinDeck starts MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma (X11), whichever is installed; **Desktop** in the distribution's settings lists the installed ones. For another desktop or window manager, make `/home/user/.xsession` an executable file that starts it, for example `exec openbox-session`, and choose **Your session (~/.xsession)**.
 
 ### Remove a distribution {#setup-remove-distribution}
 

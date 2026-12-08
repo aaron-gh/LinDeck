@@ -89,6 +89,8 @@ final class Settings {
     }
 
     /** Desktop IDs in desktops.sh, with the program that shows each is installed. */
+    /** The user's ~/.xsession (desktops.sh: custom). */
+    static final String CUSTOM_DESKTOP = "custom";
     static final String[] DESKTOPS = {"mate", "xfce", "lxqt", "i3", "gnome", "kde"};
     static final String[] DESKTOP_BINARIES = {"mate-session", "startxfce4", "startlxqt", "i3", "gnome-session",
             "startplasma-x11"};

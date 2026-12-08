@@ -25,10 +25,12 @@ import java.util.concurrent.Executors;
  * bridge and proot running session.sh.
  */
 public class SessionService extends Service {
-    // ACTION_INSTALL, ACTION_SETUP and ACTION_REMOVE_DESKTOP apply to EXTRA_DISTRIBUTION when given,
-    // otherwise to the chosen distribution.
+    // ACTION_INSTALL, ACTION_SETUP, ACTION_SESSION_SETUP and ACTION_REMOVE_DESKTOP apply to
+    // EXTRA_DISTRIBUTION when given, otherwise to the chosen distribution.
     static final String ACTION_INSTALL = "install";
     static final String ACTION_SETUP = "setup";
+    /** Arch Linux ARM and Gentoo: LinDeck's session with the desktop the user installed (session-setup.sh). */
+    static final String ACTION_SESSION_SETUP = "session_setup";
     static final String ACTION_BUILD_LINDA = "build_linda";
     static final String ACTION_START = "start";
     static final String ACTION_STOP = "stop";
@@ -166,6 +168,9 @@ public class SessionService extends Service {
                 return Jobs.add(installJobKey(d), c.getString(R.string.job_install, label), c.getString(R.string.job_install_done, label));
             case ACTION_SETUP:
                 return Jobs.add(setupJobKey(d), c.getString(R.string.job_setup, label), c.getString(R.string.job_setup_done, label));
+            case ACTION_SESSION_SETUP:
+                return Jobs.add(setupJobKey(d), c.getString(R.string.job_session_setup, label),
+                        c.getString(R.string.job_session_setup_done, label));
             case ACTION_BUILD_LINDA:
                 return Jobs.add("build-linda", c.getString(R.string.job_build_linda), c.getString(R.string.job_build_linda_done));
             case ACTION_CLEAN_LINDA_BUILD:
@@ -336,6 +341,9 @@ public class SessionService extends Service {
                 break;
             case ACTION_SETUP:
                 task(j, forDistribution(intent, this::setup));
+                break;
+            case ACTION_SESSION_SETUP:
+                task(j, forDistribution(intent, () -> setup("/run/lindeck/distro/session-setup.sh")));
                 break;
             case ACTION_BUILD_LINDA:
                 // Builds compile in parallel: every CPU.
@@ -801,6 +809,8 @@ public class SessionService extends Service {
      * sockets and locks, D-Bus and speech-dispatcher sockets; and LinDeck's own sockets in /run/lindeck.
      */
     private void installDesktopIfMissing(Jobs.Job job, String desktop) throws Exception {
+        // Arch Linux ARM and Gentoo: the user installs desktops; desktop.sh starts an installed one.
+        if (!paths.distribution.distribution.managed()) return;
         for (int i = 0; i < Settings.DESKTOPS.length; i++) {
             if (!Settings.DESKTOPS[i].equals(desktop)) continue;
             if (new File(paths.rootfs, "usr/bin/" + Settings.DESKTOP_BINARIES[i]).exists()) return;

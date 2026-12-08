@@ -29,8 +29,10 @@ gsettings set org.gnome.desktop.a11y.applications screen-reader-enabled false 2>
 /run/lindeck/distro/keyinject.py &
 
 . /run/lindeck/distro/desktops.sh
-desktop_prepare "${LINDECK_DESKTOP:-mate}"
-(desktop_start "${LINDECK_DESKTOP:-mate}") &
+DESKTOP=$(desktop_resolve "${LINDECK_DESKTOP:-mate}")
+desktop_installed "$DESKTOP" || echo "No desktop is installed, and ~/.xsession is not an executable file."
+desktop_prepare "$DESKTOP"
+(desktop_start "$DESKTOP") &
 SESSION=$!
 
 # The screen reader runs in its own proot instance, started by LinDeck (screenreader.sh).

@@ -5,6 +5,8 @@ set -euo pipefail
 . /run/lindeck/distro/distro.sh
 # desktop_packages, for MATE.
 . /run/lindeck/distro/desktops.sh
+# lindeck_user, lindeck_display_sound, lindeck_helpers.
+. /run/lindeck/distro/session-base.sh
 # The app reads this number before the script runs (SessionService.scriptSteps).
 steps 9
 
@@ -147,47 +149,13 @@ step "Installing Fenrir"
 bash /run/lindeck/distro/fenrir-setup.sh
 
 step "Creating the Linux user"
-# The Ubuntu and Arch Linux ARM images have their own user with UID 1000.
-OTHER=$(getent passwd 1000 | cut -d: -f1 || true)
-if [ -n "$OTHER" ] && [ "$OTHER" != user ]; then
-	OTHER_HOME=$(getent passwd "$OTHER" | cut -d: -f6)
-	userdel "$OTHER"
-	groupdel "$OTHER" 2>/dev/null || true
-	[ -n "$OTHER_HOME" ] && [ "$OTHER_HOME" != / ] && rm -rf "$OTHER_HOME"
-fi
-case "$DISTRO" in
-debian | ubuntu) ADMIN=sudo ;;
-*) ADMIN=wheel ;;
-esac
-if ! id user >/dev/null 2>&1; then
-	useradd -m -u 1000 -s /bin/bash -G "$ADMIN,audio,video" user
-	passwd -d user
-fi
-install -d -m 750 /etc/sudoers.d
-echo 'user ALL=(ALL) NOPASSWD:ALL' >/etc/sudoers.d/lindeck
-chmod 440 /etc/sudoers.d/lindeck
+lindeck_user replace
 
 step "Setting up the display and sound"
-install -d -m 1777 /tmp/.X11-unix /tmp/.ICE-unix
-
-mkdir -p /etc/pulse/client.conf.d
-cat >/etc/pulse/client.conf.d/lindeck.conf <<'CONF'
-default-server = unix:/run/lindeck/pulse.sock
-autospawn = no
-enable-shm = yes
-enable-memfd = yes
-CONF
-# ALSA programs go to PulseAudio.
-cat >/etc/asound.conf <<'CONF'
-pcm.!default { type pulse }
-ctl.!default { type pulse }
-CONF
+lindeck_display_sound
 
 step "Installing the LinDeck helpers"
-bash /run/lindeck/distro/app-compat.sh
-install -d /usr/local/lib/lindeck
-install -m 755 /run/lindeck/distro/session.sh /run/lindeck/distro/desktop.sh \
-	/run/lindeck/distro/keyinject.py /run/lindeck/distro/build-linda.sh /usr/local/lib/lindeck/
+lindeck_helpers
 
 pkg_clean
 

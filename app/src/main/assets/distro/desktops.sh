@@ -3,7 +3,9 @@
 #   desktops.sh install ID   installs the packages (as root)
 #   . desktops.sh; desktop_prepare ID; desktop_start ID   (desktop.sh, as user)
 # IDs: mate xfce lxqt i3 gnome (GNOME Flashback with Metacity) kde (Plasma, X11 session; Debian and
-# Ubuntu only).
+# Ubuntu only), and custom: the user's own ~/.xsession (an executable file).
+#   desktop_resolve ID   the desktop to start: ID if installed, else the first installed one, else
+#                        custom if ~/.xsession is executable (for desktops the user installed)
 . /run/lindeck/distro/distro.sh
 
 desktop_packages() {
@@ -39,6 +41,27 @@ desktop_binary() {
 	gnome) echo gnome-session ;;
 	kde) echo startplasma-x11 ;;
 	esac
+}
+
+DESKTOP_IDS="mate xfce lxqt i3 gnome kde"
+
+desktop_installed() {
+	if [ "$1" = custom ]; then
+		[ -x "$HOME/.xsession" ]
+	else
+		command -v "$(desktop_binary "$1")" >/dev/null 2>&1
+	fi
+}
+
+desktop_resolve() {
+	local id
+	for id in "$1" $DESKTOP_IDS custom; do
+		if desktop_installed "$id"; then
+			echo "$id"
+			return
+		fi
+	done
+	echo "$1"
 }
 
 # Settings for software rendering and for screen readers, written before the desktop starts.
@@ -84,6 +107,7 @@ desktop_start() {
 	i3) exec i3 ;;
 	gnome) exec gnome-session --session=gnome-flashback-metacity --disable-acceleration-check ;;
 	kde) exec startplasma-x11 ;;
+	custom) exec "$HOME/.xsession" ;;
 	*) echo "Unknown desktop $1"; exit 1 ;;
 	esac
 }

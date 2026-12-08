@@ -14,6 +14,8 @@
     <string name="job_download">Downloading %1$s</string>
     <string name="job_setup">Running Desktop Setup in %1$s</string>
     <string name="job_setup_done">Desktop setup in %1$s finished.</string>
+    <string name="job_session_setup">Setting up LinDeck\'s session in %1$s</string>
+    <string name="job_session_setup_done">LinDeck\'s session is set up in %1$s.</string>
     <string name="job_build_linda">Building LINDA</string>
     <string name="job_build_linda_done">LINDA is built. Start or restart the session to use it.</string>
     <string name="job_clean_linda">Removing LINDA Build Files</string>
