@@ -9,15 +9,22 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Test switch (debug builds): while files/run/use-gvisor exists, the session runs in one gVisor
- * sandbox (librunsc.so) on files/<distribution>-gv, and proot command lines become runsc exec.
+ * The gVisor sandbox of a hybrid or gVisor installation (see {@link SandboxMode}): runsc and the
+ * Sentry from nativeLibraryDir, built by native/gvisor. One sandbox per installation, started when
+ * a command or session needs it and stopped when the session ends or LinDeck goes idle. Its init is
+ * systemd once the distribution has it (an idle process before, during the first setup).
+ *
+ * <p>Commands that run in it go through runsc exec. In a hybrid installation only root commands
+ * (setup, package installs, the root helper, Terminal) do, so that file owners in the root file
+ * system are real; the desktop session runs under proot with the sandbox's system bus
+ * ({@link #systemBusSocket}).
  */
 final class GVisor {
-    static final String ID = "lindeck";
     private static final String[] CAPS = {
         "CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_DAC_READ_SEARCH", "CAP_FOWNER", "CAP_FSETID", "CAP_KILL",
         "CAP_SETGID", "CAP_SETUID", "CAP_SETPCAP", "CAP_LINUX_IMMUTABLE", "CAP_NET_BIND_SERVICE",
@@ -25,20 +32,70 @@ final class GVisor {
         "CAP_SYS_PTRACE", "CAP_SYS_ADMIN", "CAP_SYS_NICE", "CAP_SYS_RESOURCE", "CAP_SYS_TIME",
         "CAP_SYS_TTY_CONFIG", "CAP_MKNOD", "CAP_LEASE", "CAP_AUDIT_WRITE", "CAP_SETFCAP", "CAP_SYSLOG",
     };
+    private static final Map<String, GVisor> SANDBOXES = new HashMap<>();
 
+    final Installation installation;
     private final Paths paths;
+    /** Container ID in runsc's state folder. */
+    private final String id;
     private Process sandbox;
+    private boolean systemdInit;
 
-    GVisor(Paths paths) {
+    private GVisor(Paths paths) {
         this.paths = paths;
+        installation = paths.distribution;
+        id = "lindeck-" + installation.id;
     }
 
-    static boolean enabled(File files) {
-        return BuildConfig.DEBUG && new File(files, "run/use-gvisor").exists();
+    /** The installation's sandbox; null for proot installations. */
+    static synchronized GVisor of(Paths paths) {
+        if (!paths.distribution.sandboxed()) return null;
+        return SANDBOXES.computeIfAbsent(paths.distribution.id, k -> new GVisor(paths));
+    }
+
+    /** Stops every sandbox: LinDeck has nothing running. */
+    static void stopAll() {
+        List<GVisor> all;
+        synchronized (GVisor.class) {
+            all = new ArrayList<>(SANDBOXES.values());
+        }
+        for (GVisor g : all) g.stop();
+    }
+
+    boolean hybrid() {
+        return installation.mode == SandboxMode.HYBRID;
+    }
+
+    /** Whether a command (as root or as the user) runs in the sandbox rather than under proot. */
+    boolean runsInSandbox(boolean asRoot) {
+        return installation.mode == SandboxMode.GVISOR || asRoot;
     }
 
     synchronized boolean running() {
         return sandbox != null && sandbox.isAlive();
+    }
+
+    private boolean hasSystemd() {
+        return new File(paths.rootfs, "usr/lib/systemd/systemd").exists()
+                || new File(paths.rootfs, "lib/systemd/systemd").exists();
+    }
+
+    /** Starts the sandbox if it isn't running. */
+    synchronized void ensureStarted() throws IOException, InterruptedException {
+        if (!running()) start();
+    }
+
+    /** For a session: the sandbox with systemd as init (restarted if it began without it). */
+    synchronized void startForSession() throws IOException, InterruptedException {
+        if (running() && !systemdInit && hasSystemd()) stop();
+        ensureStarted();
+        if (hybrid()) {
+            // systemctl in the desktop (proot) checks for this folder; the sandbox has its own /run.
+            new File(paths.rootfs, "run/systemd/system").mkdirs();
+            // systemd creates the system bus socket that proot binds.
+            for (int i = 0; i < 100 && !systemBusSocket().exists(); i++) Thread.sleep(100);
+            if (!systemBusSocket().exists()) Log.line("gVisor: the system bus socket is missing");
+        }
     }
 
     private String runsc() {
@@ -52,10 +109,12 @@ final class GVisor {
         cmd.add("--debug-log=" + new File(paths.files, "gvisor/log").getAbsolutePath() + "/");
         for (String f : new String[]{"--network=host", "--ignore-cgroups",
                 "--gofer-network-namespace=host", "--directfs=true", "--overlay2=none", "--platform=systrap",
-                "--in-sandbox-cgroup=v2", "--allow-suid", "--host-uds=all", "--host-fifo=open"}) {
+                "--in-sandbox-cgroup=v2", "--allow-suid", "--host-uds=all", "--host-fifo=open",
+                // LinDeck, proot (hybrid) and Android's file manager change the root file system too.
+                "--file-access=shared"}) {
             cmd.add(f);
         }
-        // Test switch: extra runsc flags, separated by white space.
+        // Test switch (debug builds): extra runsc flags, separated by white space.
         for (String f : readTestFile("gvisor-flags").split("\\s+")) {
             if (!f.isEmpty()) cmd.add(f);
         }
@@ -63,6 +122,7 @@ final class GVisor {
     }
 
     private String readTestFile(String name) {
+        if (!BuildConfig.DEBUG) return "";
         try {
             return new String(java.nio.file.Files.readAllBytes(new File(paths.run, name).toPath()),
                     StandardCharsets.UTF_8).trim();
@@ -75,6 +135,7 @@ final class GVisor {
         Map<String, String> env = pb.environment();
         env.clear();
         env.put("PATH", "/system/bin");
+        // Android app process: no namespaces, chroot or ID changes (native/gvisor/SOURCES.md).
         env.put("RUNSC_NO_HOST_NS", "1");
         env.put("GVISOR_SIDECAR_BINARIES_DIR", paths.nativeLibDir);
         // The kernel's path (/data/data/...), which the Sentry compares with open files' paths.
@@ -84,25 +145,25 @@ final class GVisor {
         } catch (IOException ignored) {
         }
         env.put("RUNSC_XATTR_OWNERS", rootfs);
-        // Test switch: extra environment (K=V lines), e.g. RUNSC_SYSTRAP_FASTPATH=always.
+        // Test switch (debug builds): extra environment (K=V lines), e.g. RUNSC_SYSTRAP_FASTPATH=always.
         for (String line : readTestFile("gvisor-env").split("\n")) {
             int eq = line.indexOf('=');
             if (eq > 0) env.put(line.substring(0, eq).trim(), line.substring(eq + 1).trim());
         }
     }
 
-    /** Starts the sandbox with an idle init process; returns once runsc exec works. */
-    synchronized void start() throws IOException, InterruptedException {
-        if (running()) return;
-        File bundle = new File(paths.files, "gvisor/bundle");
+    private synchronized void start() throws IOException, InterruptedException {
+        File bundle = new File(paths.files, "gvisor/bundle-" + installation.id);
         new File(paths.files, "gvisor/state").mkdirs();
         new File(paths.files, "gvisor/log").mkdirs();
         bundle.mkdirs();
+        systemdInit = hasSystemd();
         try (FileOutputStream out = new FileOutputStream(new File(bundle, "config.json"))) {
             out.write(spec().toString(1).getBytes(StandardCharsets.UTF_8));
         } catch (JSONException e) {
             throw new IOException(e);
         }
+        // Sandbox memory can't be shared with LinDeck's PulseAudio: audio goes through the socket.
         try (FileOutputStream out = new FileOutputStream(new File(paths.run, "gvisor-pulse.conf"))) {
             out.write(("default-server = unix:/run/lindeck/pulse.sock\nautospawn = no\n"
                     + "enable-shm = no\nenable-memfd = no\n").getBytes(StandardCharsets.UTF_8));
@@ -110,31 +171,24 @@ final class GVisor {
         stopQuietly();
         systemBusSocket().delete();
         List<String> cmd = base();
-        // proot changes the same root file system: revalidate cached files.
-        if (servicesOnly()) cmd.add("--file-access=shared");
         cmd.add("run");
         cmd.add("--bundle=" + bundle.getAbsolutePath());
-        cmd.add(ID);
+        cmd.add(id);
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
         hostEnv(pb);
         sandbox = pb.start();
         Proot.pumpAsync(sandbox, "gvisor: ");
         for (int i = 0; i < 100; i++) {
-            ProcessBuilder probe = command(true, null, "/bin/true").redirectErrorStream(true);
-            Process p = probe.start();
+            Process p = command(true, null, "/bin/true").redirectErrorStream(true).start();
             p.getInputStream().readAllBytes();
             if (p.waitFor() == 0) {
-                Log.line("gVisor sandbox running");
-                if (servicesOnly()) {
-                    // systemd creates the system bus socket for proot.
-                    for (int j = 0; j < 100 && !systemBusSocket().exists(); j++) Thread.sleep(100);
-                    Log.line("gVisor system bus: " + (systemBusSocket().exists() ? "ready" : "missing"));
-                }
+                Log.line("gVisor sandbox running (" + installation.label + (systemdInit ? ", systemd)" : ")"));
                 return;
             }
             if (!sandbox.isAlive()) break;
             Thread.sleep(100);
         }
+        stop();
         throw new IOException("gVisor sandbox did not start");
     }
 
@@ -146,7 +200,7 @@ final class GVisor {
     }
 
     private void stopQuietly() {
-        for (String[] a : new String[][]{{"kill", ID, "KILL"}, {"delete", "-force", ID}}) {
+        for (String[] a : new String[][]{{"kill", id, "KILL"}, {"delete", "-force", id}}) {
             List<String> cmd = base();
             for (String s : a) cmd.add(s);
             try {
@@ -160,12 +214,12 @@ final class GVisor {
         }
     }
 
-    /** runsc exec, as Proot.command would run argv. */
+    /** runsc exec of argv, as Proot.command would run it. */
     ProcessBuilder command(boolean asRoot, Map<String, String> env, String... argv) {
         List<String> cmd = base();
         cmd.add("exec");
         cmd.add("-user");
-        cmd.add(asRoot ? "0:0" : android.os.Process.myUid() + ":" + android.os.Process.myUid());
+        cmd.add(asRoot ? "0:0" : android.os.Process.myUid() + ":" + android.system.Os.getgid());
         cmd.add("-cwd");
         cmd.add(asRoot ? "/root" : "/home/user");
         if (asRoot) {
@@ -183,12 +237,14 @@ final class GVisor {
             {"PATH", Proot.GUEST_PATH}, {"HOME", asRoot ? "/root" : "/home/user"}, {"TERM", "xterm-256color"},
             {"LANG", "C.UTF-8"}, {"TMPDIR", "/tmp"}, {"PULSE_CLIENTCONFIG", "/run/lindeck/gvisor-pulse.conf"},
             {"USER", asRoot ? "root" : "user"}, {"LOGNAME", asRoot ? "root" : "user"},
+            // Scripts (app-compat.sh, desktop.sh) see where they run.
+            {"LINDECK_MODE", installation.mode.name().toLowerCase(java.util.Locale.ROOT)},
         };
         for (String[] kv : fixed) {
             cmd.add("-env");
             cmd.add(kv[0] + "=" + kv[1]);
         }
-        // Test switch: extra environment for the sandbox's processes (K=V lines).
+        // Test switch (debug builds): extra environment for the sandbox's processes (K=V lines).
         for (String line : readTestFile("gvisor-guest-env").split("\n")) {
             if (line.indexOf('=') > 0) {
                 cmd.add("-env");
@@ -201,7 +257,7 @@ final class GVisor {
                 cmd.add(e.getKey() + "=" + e.getValue());
             }
         }
-        cmd.add(ID);
+        cmd.add(id);
         for (String a : argv) cmd.add(a);
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.redirectErrorStream(true);
@@ -219,7 +275,7 @@ final class GVisor {
         JSONObject process = new JSONObject()
                 .put("terminal", false)
                 .put("user", new JSONObject().put("uid", 0).put("gid", 0))
-                .put("args", systemd()
+                .put("args", systemdInit
                         ? new JSONArray().put("/lib/systemd/systemd")
                         : new JSONArray().put("/bin/sleep").put("infinity"))
                 .put("env", new JSONArray().put("PATH=" + Proot.GUEST_PATH).put("container=gvisor"))
@@ -234,9 +290,8 @@ final class GVisor {
                 .put(mount("/sys/fs/cgroup", "cgroup2", "cgroup2"))
                 .put(mount("/run", "tmpfs", "tmpfs"))
                 .put(mount("/dev/shm", "tmpfs", "tmpfs"))
-                // Sockets in /tmp (X, the session and AT-SPI buses) stay inside the sandbox:
-                // on the root file system they would be host sockets (--host-uds), which every
-                // message crosses through the Sentry.
+                // Sockets in /tmp (X, the session and AT-SPI buses) stay inside the sandbox: on the
+                // root file system they would be host sockets (--host-uds).
                 .put(mount("/tmp", "tmpfs", "tmpfs").put("options", new JSONArray().put("mode=1777")))
                 .put(bind(paths.run.getAbsolutePath(), "/run/lindeck"))
                 .put(bind(paths.usbDevices.getAbsolutePath(), "/dev/bus/usb"));
@@ -276,20 +331,6 @@ final class GVisor {
                 .put("hostname", "lindeck")
                 .put("mounts", mounts)
                 .put("linux", linux);
-    }
-
-    /** Test switch: files/run/gvisor-systemd makes systemd the sandbox's init. */
-    private boolean systemd() {
-        return servicesOnly() || new File(paths.run, "gvisor-systemd").exists();
-    }
-
-    /**
-     * Test switch: with files/run/gvisor-services, the sandbox runs systemd and its services only;
-     * the desktop session stays in proot (hybrid layout). desktop-exec.py and desktop-run.py let
-     * services run programs in the session, and the sandbox's system bus is the session's.
-     */
-    boolean servicesOnly() {
-        return new File(paths.run, "gvisor-services").exists();
     }
 
     /** The sandbox's D-Bus system bus socket, also listening for proot (dbus.socket drop-in). */

@@ -1,6 +1,6 @@
 diff --git a/pkg/sentry/devices/kgslproxy/dmaheap.go b/pkg/sentry/devices/kgslproxy/dmaheap.go
 new file mode 100644
-index 0000000..f0f65c8
+index 000000000..f0f65c818
 --- /dev/null
 +++ b/pkg/sentry/devices/kgslproxy/dmaheap.go
 @@ -0,0 +1,209 @@
@@ -215,7 +215,7 @@ index 0000000..f0f65c8
 +}
 diff --git a/pkg/sentry/devices/kgslproxy/kgslproxy.go b/pkg/sentry/devices/kgslproxy/kgslproxy.go
 new file mode 100644
-index 0000000..db4cbc0
+index 000000000..db4cbc0db
 --- /dev/null
 +++ b/pkg/sentry/devices/kgslproxy/kgslproxy.go
 @@ -0,0 +1,639 @@
@@ -859,7 +859,7 @@ index 0000000..db4cbc0
 +
 +var _ = fmt.Sprintf
 diff --git a/pkg/sentry/fsimpl/gofer/directfs_inode.go b/pkg/sentry/fsimpl/gofer/directfs_inode.go
-index 7535d61..52881c3 100644
+index 7535d6128..a902938ba 100644
 --- a/pkg/sentry/fsimpl/gofer/directfs_inode.go
 +++ b/pkg/sentry/fsimpl/gofer/directfs_inode.go
 @@ -26,6 +26,7 @@ import (
@@ -881,20 +881,22 @@ index 7535d61..52881c3 100644
  	// controlFDLisa is a lisafs control FD on this dentry.
  	// This is used to fallback to using lisafs RPCs in the following cases:
  	// * For path-based syscalls (like connect(2) and bind(2)) on sockets.
-@@ -155,6 +160,9 @@ func (fs *filesystem) newDirectfsDentryImpl(controlFD int, expectedKey inoKey, e
+@@ -155,6 +160,10 @@ func (fs *filesystem) newDirectfsDentryImpl(controlFD int, expectedKey inoKey, e
  		_ = unix.Close(controlFD)
  		return nil, false, err
  	}
 +	if fs.usesXattrOwners(controlFD) {
 +		applyOwnerXattr(controlFD, &stat)
 +	}
++	applyEmulatedLinks(&stat)
  	if err := checkSupportedFileType(uint32(stat.Mode)); err != nil {
  		log.Warningf("checkSupportedFileType() failed for controlFD %d with mode %#o: %v", controlFD, stat.Mode, err)
  		_ = unix.Close(controlFD)
-@@ -389,6 +397,16 @@ func (i *directfsInode) updateMetadataLocked(h handle) error {
+@@ -389,6 +398,17 @@ func (i *directfsInode) updateMetadataLocked(h handle) error {
  // from the remote filesystem.
  // +checklocks:i.inode.metadataMu
  func (i *directfsInode) updateMetadataFromStatxLocked(stat *unix.Statx_t) {
++	applyEmulatedLinks(stat)
 +	if i.controlFD >= 0 && hasOwnerXattr(stat.Mode) && i.fs.usesXattrOwners(i.controlFD) {
 +		// stat may come from a path walk; read the owner once per ctime.
 +		ct := stat.Ctime.Sec*1e9 + int64(stat.Ctime.Nsec)
@@ -908,7 +910,7 @@ index 7535d61..52881c3 100644
  	if got, want := uint32(stat.Mode)&unix.S_IFMT, i.inode.fileType(); got != want {
  		panic(fmt.Sprintf("directfsInode file type changed from %#o to %#o", want, got))
  	}
-@@ -436,7 +454,12 @@ func (i *directfsInode) chmod(mode uint16) error {
+@@ -436,7 +456,12 @@ func (i *directfsInode) chmod(mode uint16) error {
  		return unix.EOPNOTSUPP
  	}
  	if !i.isSocket() {
@@ -922,7 +924,7 @@ index 7535d61..52881c3 100644
  	}
  	// Sockets use O_PATH control FDs. However, fchmod(2) fails with EBADF for
  	// O_PATH FDs. fchmodat(2) the control FD's magic link instead.
-@@ -470,7 +493,11 @@ func (i *directfsInode) utimensat(stat *linux.Statx) error {
+@@ -470,7 +495,11 @@ func (i *directfsInode) utimensat(stat *linux.Statx) error {
  			hostFD = int(i.writeFD.RacyLoad())
  		}
  		// Non-symlinks can operate directly on the fd using an empty name.
@@ -935,7 +937,7 @@ index 7535d61..52881c3 100644
  	}
  
  	// Symlinks use O_PATH control FDs, but utimensat(2) rejects O_PATH FDs
-@@ -520,7 +547,7 @@ func (i *directfsInode) setStatLocked(stat *linux.Statx) (failureMask uint32, fa
+@@ -520,7 +549,7 @@ func (i *directfsInode) setStatLocked(stat *linux.Statx) (failureMask uint32, fa
  		if stat.Mask&unix.STATX_GID != 0 {
  			gid = auth.KGID(stat.GID)
  		}
@@ -944,7 +946,7 @@ index 7535d61..52881c3 100644
  			failureMask |= stat.Mask & (unix.STATX_UID | unix.STATX_GID)
  			failureErr = err
  		}
-@@ -528,7 +555,13 @@ func (i *directfsInode) setStatLocked(stat *linux.Statx) (failureMask uint32, fa
+@@ -528,7 +557,13 @@ func (i *directfsInode) setStatLocked(stat *linux.Statx) (failureMask uint32, fa
  	return
  }
  
@@ -959,7 +961,7 @@ index 7535d61..52881c3 100644
  	// "If the owner or group is specified as -1, then that ID is not changed"
  	// - chown(2). Only bother making the syscall if the owner is changing.
  	if !uid.Ok() && !gid.Ok() {
-@@ -542,7 +575,12 @@ func fchown(fd int, uid auth.KUID, gid auth.KGID) error {
+@@ -542,7 +577,12 @@ func fchown(fd int, uid auth.KUID, gid auth.KGID) error {
  	if gid.Ok() {
  		g = int(gid)
  	}
@@ -973,7 +975,7 @@ index 7535d61..52881c3 100644
  }
  
  // Precondition: i.handleMu must be locked.
-@@ -593,7 +631,13 @@ func (i *directfsInode) getXattr(ctx context.Context, name string, size uint64,
+@@ -593,7 +633,13 @@ func (i *directfsInode) getXattr(ctx context.Context, name string, size uint64,
  	bPtr := xattrBufPool.Get().(*[]byte)
  	defer xattrBufPool.Put(bPtr)
  	data := (*bPtr)[:size]
@@ -987,7 +989,7 @@ index 7535d61..52881c3 100644
  	if err != nil {
  		return "", err
  	}
-@@ -610,7 +654,14 @@ func (i *directfsInode) setXattr(ctx context.Context, opts *vfs.SetXattrOptions,
+@@ -610,7 +656,14 @@ func (i *directfsInode) setXattr(ctx context.Context, opts *vfs.SetXattrOptions,
  		}
  		return i.controlFDLisa.SetXattr(ctx, opts.Name, opts.Value, opts.Flags)
  	}
@@ -1003,7 +1005,7 @@ index 7535d61..52881c3 100644
  }
  
  // +checklocksread:d.inode.fs.renameMu
-@@ -634,6 +685,9 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
+@@ -634,6 +687,9 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
  	defer xattrBufPool.Put(bPtr)
  	data := (*bPtr)[:size]
  	sz, err := unix.Flistxattr(i.controlFD, data)
@@ -1013,7 +1015,7 @@ index 7535d61..52881c3 100644
  	if err != nil {
  		return nil, err
  	}
-@@ -644,7 +698,9 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
+@@ -644,7 +700,9 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
  		if idx < 0 {
  			break
  		}
@@ -1024,7 +1026,7 @@ index 7535d61..52881c3 100644
  		data = data[idx+1:]
  	}
  	return names, nil
-@@ -660,7 +716,14 @@ func (i *directfsInode) removeXattr(ctx context.Context, name string, d *dentry)
+@@ -660,7 +718,14 @@ func (i *directfsInode) removeXattr(ctx context.Context, name string, d *dentry)
  		}
  		return i.controlFDLisa.RemoveXattr(ctx, name)
  	}
@@ -1040,7 +1042,7 @@ index 7535d61..52881c3 100644
  }
  
  // getCreatedChild opens the newly created child, sets its uid/gid, constructs
-@@ -687,7 +750,7 @@ func (i *directfsInode) getCreatedChild(name string, uid auth.KUID, gid auth.KGI
+@@ -687,7 +752,7 @@ func (i *directfsInode) getCreatedChild(name string, uid auth.KUID, gid auth.KGI
  		return nil, err
  	}
  
@@ -1049,7 +1051,7 @@ index 7535d61..52881c3 100644
  		deleteChild()
  		_ = unix.Close(childFD)
  		return nil, err
-@@ -805,7 +868,13 @@ func (i *directfsInode) link(target *dentry, name string, d *dentry) (*dentry, e
+@@ -805,7 +870,13 @@ func (i *directfsInode) link(target *dentry, name string, d *dentry) (*dentry, e
  	// when the target is a symlink.
  	targetFD := target.inode.impl.(*directfsInode).controlFD
  	if err := unix.Linkat(procSelfFD, strconv.Itoa(targetFD), i.controlFD, name, unix.AT_SYMLINK_FOLLOW); err != nil {
@@ -1066,13 +1068,14 @@ index 7535d61..52881c3 100644
  	// link. The original file already has the right owner.
 diff --git a/pkg/sentry/fsimpl/gofer/directfs_owner.go b/pkg/sentry/fsimpl/gofer/directfs_owner.go
 new file mode 100644
-index 0000000..53eb0ee
+index 000000000..d18cb50c3
 --- /dev/null
 +++ b/pkg/sentry/fsimpl/gofer/directfs_owner.go
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,222 @@
 +package gofer
 +
 +import (
++	"gvisor.dev/gvisor/pkg/sync"
 +	"path/filepath"
 +	"io"
 +	"fmt"
@@ -1231,14 +1234,68 @@ index 0000000..53eb0ee
 +		return err
 +	}
 +	_ = unix.Fchmod(dfd, st.Mode&0o7777)
++	var copied unix.Stat_t
++	if unix.Fstat(dfd, &copied) == nil {
++		addEmulatedLink(inoKeyFromStat(&st), inoKeyFromStat(&copied))
++	}
 +	var buf [40]byte
 +	if n, err := unix.Getxattr(ownerPath(fd), ownerXattr, buf[:]); err == nil {
 +		_ = unix.Fsetxattr(dfd, ownerXattr, buf[:n], 0)
 +	}
 +	return nil
 +}
++
++// Hard links that copyForLink made: each group's members report the group's
++// size as their link count, as hard links would (shadow's lckpwdf checks that
++// the file it linked to the lock has two links). Kept for the Sentry's
++// lifetime only, which covers lock files and backups.
++var emulatedLinks = struct {
++	sync.Mutex
++	groups map[inoKey]map[inoKey]struct{}
++}{groups: map[inoKey]map[inoKey]struct{}{}}
++
++func addEmulatedLink(src, dst inoKey) {
++	emulatedLinks.Lock()
++	defer emulatedLinks.Unlock()
++	g := emulatedLinks.groups[src]
++	if g == nil {
++		g = map[inoKey]struct{}{src: {}}
++		emulatedLinks.groups[src] = g
++	}
++	g[dst] = struct{}{}
++	emulatedLinks.groups[dst] = g
++}
++
++func removeEmulatedLink(k inoKey) {
++	emulatedLinks.Lock()
++	defer emulatedLinks.Unlock()
++	g := emulatedLinks.groups[k]
++	if g == nil {
++		return
++	}
++	delete(g, k)
++	delete(emulatedLinks.groups, k)
++	if len(g) == 1 {
++		for other := range g {
++			delete(emulatedLinks.groups, other)
++		}
++	}
++}
++
++// applyEmulatedLinks raises stat's link count to its link group's size.
++func applyEmulatedLinks(stat *unix.Statx_t) {
++	if len(emulatedLinks.groups) == 0 {
++		return
++	}
++	emulatedLinks.Lock()
++	n := uint32(len(emulatedLinks.groups[inoKeyFromUnixStatx(stat)]))
++	emulatedLinks.Unlock()
++	if n > stat.Nlink {
++		stat.Nlink = n
++	}
++}
 diff --git a/pkg/sentry/fsimpl/gofer/gofer.go b/pkg/sentry/fsimpl/gofer/gofer.go
-index cb4e020..efe2325 100644
+index cb4e0208a..efe232589 100644
 --- a/pkg/sentry/fsimpl/gofer/gofer.go
 +++ b/pkg/sentry/fsimpl/gofer/gofer.go
 @@ -200,6 +200,9 @@ type FilesystemType struct{}
@@ -1251,8 +1308,29 @@ index cb4e020..efe2325 100644
  	vfsfs vfs.Filesystem
  
  	// mf is used to allocate memory that caches regular file contents. mf is
+diff --git a/pkg/sentry/fsimpl/gofer/inode_impl.go b/pkg/sentry/fsimpl/gofer/inode_impl.go
+index cd7ffc047..71fd129c4 100644
+--- a/pkg/sentry/fsimpl/gofer/inode_impl.go
++++ b/pkg/sentry/fsimpl/gofer/inode_impl.go
+@@ -501,7 +501,15 @@ func (i *inode) unlink(ctx context.Context, name string, flags uint32) error {
+ 	case *lisafsInode:
+ 		return it.controlFD.UnlinkAt(ctx, name, flags)
+ 	case *directfsInode:
+-		return unix.Unlinkat(it.controlFD, name, int(flags))
++		var st unix.Statx_t
++		linked := unix.Statx(it.controlFD, name, unix.AT_SYMLINK_NOFOLLOW, unix.STATX_INO, &st) == nil
++		if err := unix.Unlinkat(it.controlFD, name, int(flags)); err != nil {
++			return err
++		}
++		if linked {
++			removeEmulatedLink(inoKeyFromUnixStatx(&st))
++		}
++		return nil
+ 	default:
+ 		panic("unknown inode implementation")
+ 	}
 diff --git a/pkg/sentry/platform/mmap_min_addr.go b/pkg/sentry/platform/mmap_min_addr.go
-index 34548c9..b6717f4 100644
+index 34548c9b1..b6717f43c 100644
 --- a/pkg/sentry/platform/mmap_min_addr.go
 +++ b/pkg/sentry/platform/mmap_min_addr.go
 @@ -48,6 +48,10 @@ func (*MMapMinAddr) MinUserAddress() hostarch.Addr {
@@ -1267,7 +1345,7 @@ index 34548c9..b6717f4 100644
  		panic(fmt.Sprintf("couldn't open %s: %v", systemMMapMinAddrSource, err))
  	}
 diff --git a/pkg/sentry/platform/ptrace/stubfilter_precompiled.go b/pkg/sentry/platform/ptrace/stubfilter_precompiled.go
-index 47386b5..8ecc420 100644
+index 47386b548..8ecc42060 100644
 --- a/pkg/sentry/platform/ptrace/stubfilter_precompiled.go
 +++ b/pkg/sentry/platform/ptrace/stubfilter_precompiled.go
 @@ -42,32 +42,10 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
@@ -1586,7 +1664,7 @@ index 47386b5..8ecc420 100644
  					0x7fff0000,
  					0x00000006,
 diff --git a/pkg/sentry/platform/systrap/metrics.go b/pkg/sentry/platform/systrap/metrics.go
-index 9af6bf8..ab0b6b5 100644
+index 9af6bf890..ab0b6b52b 100644
 --- a/pkg/sentry/platform/systrap/metrics.go
 +++ b/pkg/sentry/platform/systrap/metrics.go
 @@ -15,6 +15,7 @@
@@ -1612,7 +1690,7 @@ index 9af6bf8..ab0b6b5 100644
  		time.Sleep(recordingPeriod)
  
 diff --git a/pkg/sentry/platform/systrap/shared_context.go b/pkg/sentry/platform/systrap/shared_context.go
-index ebb3892..aba3b4a 100644
+index ebb3892bf..aba3b4a1b 100644
 --- a/pkg/sentry/platform/systrap/shared_context.go
 +++ b/pkg/sentry/platform/systrap/shared_context.go
 @@ -15,6 +15,7 @@
@@ -1642,7 +1720,7 @@ index ebb3892..aba3b4a 100644
  }
  
 diff --git a/pkg/sentry/platform/systrap/stubfilter_precompiled.go b/pkg/sentry/platform/systrap/stubfilter_precompiled.go
-index 2c98676..cd84a45 100644
+index 2c98676d6..cd84a4521 100644
 --- a/pkg/sentry/platform/systrap/stubfilter_precompiled.go
 +++ b/pkg/sentry/platform/systrap/stubfilter_precompiled.go
 @@ -42,51 +42,51 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
@@ -2838,7 +2916,7 @@ index 2c98676..cd84a45 100644
  				},
  			}, true
 diff --git a/pkg/sentry/socket/hostinet/netlink.go b/pkg/sentry/socket/hostinet/netlink.go
-index f5e35d1..18fe4cb 100644
+index f5e35d116..18fe4cbcf 100644
 --- a/pkg/sentry/socket/hostinet/netlink.go
 +++ b/pkg/sentry/socket/hostinet/netlink.go
 @@ -33,6 +33,15 @@ import (
@@ -2871,7 +2949,7 @@ index f5e35d1..18fe4cb 100644
  		return nil, err
  	}
 diff --git a/pkg/sentry/socket/hostinet/stack.go b/pkg/sentry/socket/hostinet/stack.go
-index 6e44c67..ddc6734 100644
+index 6e44c6713..ddc67346e 100644
 --- a/pkg/sentry/socket/hostinet/stack.go
 +++ b/pkg/sentry/socket/hostinet/stack.go
 @@ -217,7 +217,6 @@ func (s *Stack) Interfaces() map[int32]inet.Interface {
@@ -2883,7 +2961,7 @@ index 6e44c67..ddc6734 100644
  	return ifs
  }
 diff --git a/pkg/sentry/socket/unix/transport/connectioned.go b/pkg/sentry/socket/unix/transport/connectioned.go
-index 27068a0..a2be471 100644
+index 27068a030..a2be471a3 100644
 --- a/pkg/sentry/socket/unix/transport/connectioned.go
 +++ b/pkg/sentry/socket/unix/transport/connectioned.go
 @@ -114,6 +114,10 @@ type connectionedEndpoint struct {
@@ -2924,7 +3002,7 @@ index 27068a0..a2be471 100644
 +	return e.hostPeer.Uid, e.hostPeer.Gid, true
 +}
 diff --git a/pkg/sentry/socket/unix/unix.go b/pkg/sentry/socket/unix/unix.go
-index bda9501..7db643d 100644
+index bda9501fa..7db643d8d 100644
 --- a/pkg/sentry/socket/unix/unix.go
 +++ b/pkg/sentry/socket/unix/unix.go
 @@ -543,6 +543,15 @@ func (s *Socket) GetPeerName(t *kernel.Task) (linux.SockAddr, uint32, *syserr.Er
@@ -2944,7 +3022,7 @@ index bda9501..7db643d 100644
  		// https://elixir.bootlin.com/linux/v6.16-rc7/source/net/core/sock.c#L1905
  		return &linux.ControlMessageCredentials{
 diff --git a/pkg/sentry/syscalls/linux/sys_ebpf.go b/pkg/sentry/syscalls/linux/sys_ebpf.go
-index 9381747..a6d6589 100644
+index 9381747cd..a6d658915 100644
 --- a/pkg/sentry/syscalls/linux/sys_ebpf.go
 +++ b/pkg/sentry/syscalls/linux/sys_ebpf.go
 @@ -71,6 +71,14 @@ func bpfProgLoad(t *kernel.Task, attr *linux.BPFAttrProgLoad) (uintptr, error) {
@@ -2963,7 +3041,7 @@ index 9381747..a6d6589 100644
  		// Unsupported program type
  		return 0, linuxerr.EINVAL
 diff --git a/runsc/boot/loader.go b/runsc/boot/loader.go
-index 26944f7..2966c31 100644
+index 26944f795..2966c314d 100644
 --- a/runsc/boot/loader.go
 +++ b/runsc/boot/loader.go
 @@ -1485,7 +1485,7 @@ func containerHostFSAccess(conf *config.Config, spec *specs.Spec, mountConfs []s
@@ -2985,7 +3063,7 @@ index 26944f7..2966c31 100644
  	} else {
  		hostnet := l.root.conf.Network == config.NetworkHost
 diff --git a/runsc/boot/vfs.go b/runsc/boot/vfs.go
-index 9e4395b..463328d 100644
+index 9e4395b5b..463328dbe 100644
 --- a/runsc/boot/vfs.go
 +++ b/runsc/boot/vfs.go
 @@ -41,6 +41,7 @@ import (
@@ -3014,7 +3092,7 @@ index 9e4395b..463328d 100644
  	if strings.HasPrefix(devSpec.Path, "/dev/vfio") || strings.HasPrefix(devSpec.Path, "/dev/accel") {
  		if devSpec.Path == "/dev/vfio/vfio" {
 diff --git a/runsc/cli/cli.go b/runsc/cli/cli.go
-index 1c53c1d..eb22584 100644
+index 1c53c1d3d..eb2258450 100644
 --- a/runsc/cli/cli.go
 +++ b/runsc/cli/cli.go
 @@ -305,6 +305,12 @@ func Run(sidecar *gvisorbinaries.Binary, commands map[util.SubCommand]string, he
@@ -3032,7 +3110,7 @@ index 1c53c1d..eb22584 100644
  	var (
 diff --git a/runsc/cli/uclamp_linux.go b/runsc/cli/uclamp_linux.go
 new file mode 100644
-index 0000000..a19c48a
+index 000000000..a19c48acc
 --- /dev/null
 +++ b/runsc/cli/uclamp_linux.go
 @@ -0,0 +1,61 @@
@@ -3097,8 +3175,26 @@ index 0000000..a19c48a
 +		}
 +	}
 +}
+diff --git a/runsc/cmd/exec.go b/runsc/cmd/exec.go
+index e6c7d7c2e..979e352de 100644
+--- a/runsc/cmd/exec.go
++++ b/runsc/cmd/exec.go
+@@ -399,6 +399,13 @@ func (ex *Exec) argsFromCLI(p *specs.Process, argv []string, enableRaw bool) (*c
+ 		kgid = ex.user.kgid
+ 	}
+ 
++	if specutils.NoHostNamespaces() && kuid != 0 && len(ex.caps) == 0 {
++		// LinDeck: the container's process is root with every capability; a
++		// process run as another user has none but the bounding set, as after
++		// execve(2) on Linux (bubblewrap refuses unexpected capabilities).
++		caps = &auth.TaskCapabilities{BoundingCaps: caps.BoundingCaps}
++	}
++
+ 	return &controlapi.ExecArgs{
+ 		Filename:         ex.execPath,
+ 		Argv:             argv,
 diff --git a/runsc/cmd/gofer.go b/runsc/cmd/gofer.go
-index f05a312..2c749f0 100644
+index f05a312e8..2c749f075 100644
 --- a/runsc/cmd/gofer.go
 +++ b/runsc/cmd/gofer.go
 @@ -176,6 +176,12 @@ func (g *Gofer) Execute(_ context.Context, f *flag.FlagSet, args ...any) subcomm
@@ -3166,7 +3262,7 @@ index f05a312..2c749f0 100644
 +	return m.Destination
 +}
 diff --git a/runsc/cmd/sandboxsetup/gofer_mount.go b/runsc/cmd/sandboxsetup/gofer_mount.go
-index 9939358..76c8550 100644
+index 993935889..76c8550e7 100644
 --- a/runsc/cmd/sandboxsetup/gofer_mount.go
 +++ b/runsc/cmd/sandboxsetup/gofer_mount.go
 @@ -15,6 +15,7 @@
@@ -3205,7 +3301,7 @@ index 9939358..76c8550 100644
  			return nil, err
  		}
 diff --git a/runsc/container/container.go b/runsc/container/container.go
-index d0ab5c3..2cbee8a 100644
+index d0ab5c39c..2cbee8ad1 100644
 --- a/runsc/container/container.go
 +++ b/runsc/container/container.go
 @@ -2072,7 +2072,7 @@ func (c *Container) createGoferProcess(conf *config.Config, specFile *os.File, m
@@ -3229,7 +3325,7 @@ index d0ab5c3..2cbee8a 100644
  		return nil, fmt.Errorf("failed to open %s: %v", mapFile, err)
  	}
 diff --git a/runsc/gofer/fs/lisafs.go b/runsc/gofer/fs/lisafs.go
-index e6a3c02..ff05005 100644
+index e6a3c0209..ff0500558 100644
 --- a/runsc/gofer/fs/lisafs.go
 +++ b/runsc/gofer/fs/lisafs.go
 @@ -39,6 +39,7 @@ import (
@@ -3267,7 +3363,7 @@ index e6a3c02..ff05005 100644
  
  func fstatTo(hostFD int) (lisafs.Statx, error) {
 diff --git a/runsc/gvisorbinaries/gvisorbinaries.go b/runsc/gvisorbinaries/gvisorbinaries.go
-index 3502032..f5cb6af 100644
+index 35020326e..f5cb6af29 100644
 --- a/runsc/gvisorbinaries/gvisorbinaries.go
 +++ b/runsc/gvisorbinaries/gvisorbinaries.go
 @@ -64,14 +64,14 @@ import (
@@ -3294,7 +3390,7 @@ index 3502032..f5cb6af 100644
  
  // binDirName is the name of the directory holding sidecar binaries.
 diff --git a/runsc/sandbox/sandbox.go b/runsc/sandbox/sandbox.go
-index c9b5bcb..f39993b 100644
+index c9b5bcb7c..f39993beb 100644
 --- a/runsc/sandbox/sandbox.go
 +++ b/runsc/sandbox/sandbox.go
 @@ -1448,7 +1448,7 @@ func (s *Sandbox) createSandboxProcess(conf *config.Config, args *Args) error {
@@ -3318,7 +3414,7 @@ index c9b5bcb..f39993b 100644
  		// If we have CAP_SYS_ADMIN, we can create an empty chroot and
  		// bind-mount the executable inside it.
 diff --git a/runsc/specutils/namespace.go b/runsc/specutils/namespace.go
-index 47145ee..35c79a1 100644
+index 47145ee65..35c79a107 100644
 --- a/runsc/specutils/namespace.go
 +++ b/runsc/specutils/namespace.go
 @@ -168,6 +168,11 @@ func StartInNS(cmd *exec.Cmd, nss []specs.LinuxNamespace) error {
@@ -3354,7 +3450,7 @@ index 47145ee..35c79a1 100644
 +	return os.Getenv("RUNSC_NO_HOST_NS") == "1"
 +}
 diff --git a/runsc/specutils/specutils.go b/runsc/specutils/specutils.go
-index e7d9c4b..1a59201 100644
+index e7d9c4b0a..1a592010e 100644
 --- a/runsc/specutils/specutils.go
 +++ b/runsc/specutils/specutils.go
 @@ -784,6 +784,10 @@ func ProcessIdentity(pid int) (uint64, error) {

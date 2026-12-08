@@ -84,7 +84,7 @@ final class Settings {
         return console(c, distribution(c));
     }
 
-    static boolean console(Context c, Distribution d) {
+    static boolean console(Context c, Installation d) {
         return "console".equals(perDistribution(c, "session_type", d, "desktop"));
     }
 
@@ -94,21 +94,21 @@ final class Settings {
             "startplasma-x11"};
 
     /** The distribution sessions, setup, Software, Terminal and Root command use. */
-    static Distribution distribution(Context c) {
-        return Distribution.of(prefs(c).getString("distribution", Distribution.DEBIAN.id));
+    static Installation distribution(Context c) {
+        return Installation.of(prefs(c).getString("distribution", Installation.DEFAULT.id));
     }
 
-    static void setDistribution(Context c, Distribution d) {
+    static void setDistribution(Context c, Installation d) {
         prefs(c).edit().putString("distribution", d.id).apply();
     }
 
-    static boolean installed(Context c, Distribution d) {
+    static boolean installed(Context c, Installation d) {
         return new java.io.File(new java.io.File(c.getFilesDir(), d.dir), ".lindeck-installed").isFile();
     }
 
-    static java.util.List<Distribution> installedDistributions(Context c) {
-        java.util.List<Distribution> out = new java.util.ArrayList<>();
-        for (Distribution d : Distribution.values()) if (installed(c, d)) out.add(d);
+    static java.util.List<Installation> installedDistributions(Context c) {
+        java.util.List<Installation> out = new java.util.ArrayList<>();
+        for (Installation d : Installation.values()) if (installed(c, d)) out.add(d);
         return out;
     }
 
@@ -118,12 +118,12 @@ final class Settings {
      * changed.
      */
     static boolean chooseInstalledDistribution(Context c) {
-        Distribution d = distribution(c);
+        Installation d = distribution(c);
         if (installed(c, d) || Jobs.active(SessionService.installJobKey(d)) != null) return false;
-        java.util.List<Distribution> list = installedDistributions(c);
+        java.util.List<Installation> list = installedDistributions(c);
         if (list.isEmpty()) return false;
-        Distribution choice = list.get(0);
-        for (Distribution i : list) {
+        Installation choice = list.get(0);
+        for (Installation i : list) {
             if (new Paths(c, i).desktopInstalled()) {
                 choice = i;
                 break;
@@ -138,7 +138,7 @@ final class Settings {
         return desktop(c, distribution(c));
     }
 
-    static String desktop(Context c, Distribution d) {
+    static String desktop(Context c, Installation d) {
         String desktop = perDistribution(c, "desktop", d, "mate");
         return d.hasDesktop(desktop) ? desktop : "mate";
     }
@@ -147,23 +147,23 @@ final class Settings {
         return screenReader(c, distribution(c));
     }
 
-    static String screenReader(Context c, Distribution d) {
+    static String screenReader(Context c, Installation d) {
         return perDistribution(c, "screen_reader", d, "linda");
     }
 
     /** Sets "session_type", "desktop" or "screen_reader" for one distribution. */
-    static void setPerDistribution(Context c, String key, Distribution d, String value) {
+    static void setPerDistribution(Context c, String key, Installation d, String value) {
         prefs(c).edit().putString(key + "." + d.id, value).apply();
     }
 
     /** Sets the value for every distribution: the welcome guide's choice. */
     static void setForAll(Context c, String key, String value) {
         SharedPreferences.Editor e = prefs(c).edit().putString(key, value);
-        for (Distribution d : Distribution.values()) e.remove(key + "." + d.id);
+        for (Installation d : Installation.values()) e.remove(key + "." + d.id);
         e.apply();
     }
 
-    private static String perDistribution(Context c, String key, Distribution d, String fallback) {
+    private static String perDistribution(Context c, String key, Installation d, String fallback) {
         SharedPreferences p = prefs(c);
         return p.getString(key + "." + d.id, p.getString(key, fallback));
     }

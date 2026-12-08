@@ -11,7 +11,10 @@ CONF
 
 # Bubblewrap can't create its sandbox under proot: LinDeck's bwrap runs commands without one.
 install -d /usr/local/bin
-install -m 755 /run/lindeck/distro/bwrap-shim.sh /usr/local/bin/bwrap
+# In a gVisor installation (LINDECK_MODE, set by LinDeck) bubblewrap works itself.
+if [ "${LINDECK_MODE:-}" != gvisor ]; then
+	install -m 755 /run/lindeck/distro/bwrap-shim.sh /usr/local/bin/bwrap
+fi
 
 # Read by desktop.sh, so every program in the session has these.
 install -d /etc/profile.d

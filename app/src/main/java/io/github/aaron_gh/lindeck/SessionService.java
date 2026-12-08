@@ -37,7 +37,7 @@ public class SessionService extends Service {
     static final String ACTION_REMOVE_DESKTOP = "remove_desktop";
     static final String EXTRA_DESKTOP = "desktop";
     static final String ACTION_CLEAN_LINDA_BUILD = "clean_linda_build";
-    /** Deletes the folder of EXTRA_DISTRIBUTION (Distribution.id); only while no session runs. */
+    /** Deletes the folder of EXTRA_DISTRIBUTION (Installation.id); only while no session runs. */
     static final String ACTION_REMOVE_DISTRIBUTION = "remove_distribution";
     static final String EXTRA_DISTRIBUTION = "distribution";
     static final String ACTION_COMMAND = "command";
@@ -155,7 +155,7 @@ public class SessionService extends Service {
     static Jobs.Job newJob(Context c, Intent intent) {
         String action = intent.getAction();
         if (action == null) return null;
-        Distribution d = distribution(c, intent);
+        Installation d = distribution(c, intent);
         String label = d.label;
         switch (action) {
             case ACTION_INSTALL:
@@ -172,7 +172,7 @@ public class SessionService extends Service {
                         c.getString(R.string.job_remove_desktop_done, name));
             }
             case ACTION_REMOVE_DISTRIBUTION: {
-                String name = Distribution.of(intent.getStringExtra(EXTRA_DISTRIBUTION)).label;
+                String name = Installation.of(intent.getStringExtra(EXTRA_DISTRIBUTION)).label;
                 return Jobs.add("remove-distribution", c.getString(R.string.job_remove_distribution, name),
                         c.getString(R.string.job_remove_distribution_done, name));
             }
@@ -193,20 +193,20 @@ public class SessionService extends Service {
     }
 
     /** EXTRA_DISTRIBUTION, or the chosen distribution. */
-    static Distribution distribution(Context c, Intent intent) {
+    static Installation distribution(Context c, Intent intent) {
         String id = intent.getStringExtra(EXTRA_DISTRIBUTION);
-        return id != null ? Distribution.of(id) : Settings.distribution(c);
+        return id != null ? Installation.of(id) : Settings.distribution(c);
     }
 
-    static String installJobKey(Distribution d) {
+    static String installJobKey(Installation d) {
         return "install:" + d.id;
     }
 
-    static String setupJobKey(Distribution d) {
+    static String setupJobKey(Installation d) {
         return "setup:" + d.id;
     }
 
-    static String removeDesktopJobKey(Distribution d) {
+    static String removeDesktopJobKey(Installation d) {
         return "remove-desktop:" + d.id;
     }
 
@@ -297,7 +297,7 @@ public class SessionService extends Service {
             case ACTION_REMOVE_DISTRIBUTION: {
                 String id = intent.getStringExtra(EXTRA_DISTRIBUTION);
                 if (id != null) task(j, () -> {
-                    int status = removeDistribution(Distribution.of(id));
+                    int status = removeDistribution(Installation.of(id));
                     LinuxFilesProvider.notifyRootsChanged(this);
                     return status;
                 });
@@ -425,12 +425,12 @@ public class SessionService extends Service {
         return START_NOT_STICKY;
     }
 
-    /** After the Distribution setting changed: setup, sessions and software use the chosen one. */
+    /** After the Installation setting changed: setup, sessions and software use the chosen one. */
     private void usePathsOfChosenDistribution() {
         if (paths.distribution == Settings.distribution(this)) return;
         paths = new Paths(this);
         proot = new Proot(paths);
-        Log.line("Distribution: " + paths.distribution.label);
+        Log.line("Installation: " + paths.distribution.label);
     }
 
     /**
@@ -469,7 +469,7 @@ public class SessionService extends Service {
      * only while no session runs.
      */
     private Task forDistribution(Intent intent, Task t) {
-        Distribution d = distribution(this, intent);
+        Installation d = distribution(this, intent);
         return () -> {
             if (d == paths.distribution) return t.run();
             if (state == State.RUNNING) {
@@ -594,11 +594,11 @@ public class SessionService extends Service {
         } else {
             Log.line(paths.distribution.label + " is already extracted");
         }
-        return setup();
+        return paths.distribution.distribution.managed() ? setup() : setup("/run/lindeck/distro/base-setup.sh");
     }
 
     /** Deletes a distribution's folder: step 1 counts its files, step 2 deletes them. */
-    private int removeDistribution(Distribution d) {
+    private int removeDistribution(Installation d) {
         Jobs.Job job = Jobs.current();
         File dir = new File(getFilesDir(), d.dir);
         if (!dir.exists()) return 0;
@@ -624,9 +624,29 @@ public class SessionService extends Service {
         return 0;
     }
 
+    /** Desktop setup, or the base setup where LinDeck has no desktop setup (Gentoo). */
     private int setup() throws Exception {
+        return setup(paths.distribution.distribution.desktopSetupAvailable()
+                ? "/run/lindeck/distro/setup.sh" : "/run/lindeck/distro/base-setup.sh");
+    }
+
+    private int setup(String script) throws Exception {
         if (!paths.rootfsInstalled()) throw new IOException("Install " + paths.distribution.label + " first");
-        return runScript("/run/lindeck/distro/setup.sh");
+        int status = runScript(script);
+        if (status == 0 && proot.gvisor != null) {
+            // The user's ID is set now (prepare): owners, systemd units and services for the sandbox.
+            prepare();
+            status = runSandboxSetup();
+        }
+        return status;
+    }
+
+    /** Hybrid and gVisor installations: sandbox-setup.sh as root in the sandbox. */
+    private int runSandboxSetup() throws Exception {
+        int status = proot.run(true, null, "/bin/bash", "/run/lindeck/distro/sandbox-setup.sh",
+                paths.distribution.mode.name().toLowerCase(java.util.Locale.ROOT));
+        if (status != 0) Log.line("sandbox-setup.sh: exit status " + status);
+        return status;
     }
 
     private int runScript(String script) throws Exception {
@@ -661,8 +681,13 @@ public class SessionService extends Service {
     private void writePulseClientConfig() throws IOException {
         File dir = new File(paths.rootfs, "etc/pulse/client.conf.d");
         if (!dir.isDirectory()) return;
-        String conf = "default-server = unix:/run/lindeck/pulse.sock\nautospawn = no\nenable-shm = yes\nenable-memfd = yes\n";
-        java.nio.file.Files.write(new File(dir, "lindeck.conf").toPath(), conf.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        // In a gVisor installation clients run in the sandbox, whose memory LinDeck's server can't map.
+        String shm = paths.distribution.mode == SandboxMode.GVISOR ? "no" : "yes";
+        String conf = "default-server = unix:/run/lindeck/pulse.sock\nautospawn = no\nenable-shm = " + shm
+                + "\nenable-memfd = " + shm + "\n";
+        File f = new File(dir, "lindeck.conf");
+        java.nio.file.Files.write(f.toPath(), conf.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        f.setReadable(true, false);
     }
 
     /**
@@ -673,9 +698,15 @@ public class SessionService extends Service {
         File bin = new File(paths.rootfs, "usr/local/bin");
         if (!bin.isDirectory()) return;
         File sudo = new File(bin, "sudo");
+        if (paths.distribution.mode == SandboxMode.GVISOR) {
+            // In the sandbox sudo itself works (set-user-ID root); the shim would hide it.
+            sudo.delete();
+            return;
+        }
         java.nio.file.Files.copy(new File(paths.distroScripts, "sudo-shim.py").toPath(), sudo.toPath(),
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         sudo.setExecutable(true, false);
+        sudo.setReadable(true, false);
     }
 
     private void startRootHelper() {
@@ -702,7 +733,8 @@ public class SessionService extends Service {
             prepare();
             // Installs from before app-compat.sh or its bwrap replacement existed: add them once.
             if (!new java.io.File(paths.rootfs, "etc/profile.d/lindeck-apps.sh").isFile()
-                    || !new java.io.File(paths.rootfs, "usr/local/bin/bwrap").isFile()) {
+                    || (paths.distribution.mode != SandboxMode.GVISOR
+                            && !new java.io.File(paths.rootfs, "usr/local/bin/bwrap").isFile())) {
                 proot.run(true, null, "/bin/bash", "/run/lindeck/distro/app-compat.sh");
             }
             // LINDA builds from before the wrapper: put it in place, and keep it current.
@@ -730,7 +762,12 @@ public class SessionService extends Service {
             }
             if (job != null) Jobs.step(job, getString(console ? R.string.job_step_start_console : R.string.job_step_start));
             clearTemporaryFiles();
-            if (proot.gvisor != null) proot.gvisor.start();
+            if (proot.gvisor != null) {
+                // systemd and the system services; in a hybrid installation, the bus the desktop uses.
+                proot.gvisor.startForSession();
+                runSandboxSetup();
+                env.put("LINDECK_MODE", paths.distribution.mode.name().toLowerCase(java.util.Locale.ROOT));
+            }
             Process p = proot.command(false, env, "/bin/bash",
                     console ? "/run/lindeck/distro/console.sh" : "/run/lindeck/distro/session.sh").start();
             session = p;
@@ -849,6 +886,7 @@ public class SessionService extends Service {
 
     private void stopSelfIfIdle() {
         if (state == State.IDLE) {
+            GVisor.stopAll();
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
         }

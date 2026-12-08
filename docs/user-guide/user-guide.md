@@ -72,7 +72,7 @@ The tabs:
 
 ### Install Linux and the desktop {#setup-install}
 
-1. In the **Distributions** tab, under **Not installed**, choose **Install** followed by the distribution's name, such as **Install Debian 13 and Desktop**. See [](#setup-distribution).
+1. In the **Distributions** tab, under **Not installed**, choose **Install** followed by the distribution's name and mode, such as **Install Debian 13 (proot) and Desktop**. See [](#setup-distribution) and [](#setup-mode).
 
 LinDeck downloads the distribution (about 50 MB, or 830 MB for Arch Linux ARM), then installs the desktop, the accessibility packages, Orca, Fenrir and Firefox (about 1.5 GB). This takes 15 to 30 minutes, depending on the connection and the phone. The main screen and the notification show each step with a progress bar, and the **Log** tab shows the output. See [](#getting-started-tasks).
 
@@ -87,7 +87,8 @@ The **Distributions** tab offers:
 - **Debian 13**: the distribution LinDeck is tested with most.
 - **Ubuntu 26.04 LTS**: Debian-based, with newer packages. Firefox comes from Mozilla's package repository; Ubuntu's own Firefox, Thunderbird and Chromium packages install Snaps, which don't run in LinDeck.
 - **Fedora 45**: newer packages, installed with dnf.
-- **Arch Linux ARM**: the newest packages, updated continuously, installed with pacman.
+- **Arch Linux ARM**: the newest packages, updated continuously, installed with pacman. LinDeck installs the base system, sets up pacman's keyring and adds the user account `user`; **Terminal** is a root shell, read by the Android screen reader. To add LinDeck's desktop, screen reader and apps, choose Arch Linux ARM in the **Distributions** tab, then **Install LinDeck's Desktop**. The **Software** screen works without the desktop. Arch Linux ARM installations made by earlier versions of LinDeck keep their desktop.
+- **Gentoo stage 3**: Gentoo's arm64 base system with systemd (about 250 MB to download). LinDeck installs it, checks Gentoo's release signature, and adds the user account `user`; it doesn't install a desktop, a screen reader or software. **Terminal** is a root shell, read by the Android screen reader, for following the Gentoo Handbook: set the profile, locale and time zone, then install software with emerge. **Start Session** and the **Software** screen aren't available for Gentoo. See the Gentoo Handbook for ARM64 at <https://wiki.gentoo.org/wiki/Handbook:ARM64>.
 
 Each distribution is installed in its own folder, with its own desktop, LINDA build, home folder, session type, desktop choice and screen reader choice. Installing another distribution doesn't change the ones already installed, or the one used for sessions.
 
@@ -101,6 +102,30 @@ Differences between distributions:
 - x86_64 support isn't available on Arch Linux ARM, which has no box64 package.
 - On Fedora and Arch Linux, LinDeck installs Fenrir from its source, at the release Debian has, into `/opt/fenrir`.
 - The Arch Linux ARM download is checked against the signature of the Arch Linux ARM Build System key.
+
+### Choose a mode {#setup-mode}
+
+Each distribution can be installed in three modes. Each installation has its own folder, home folder and settings, so the same distribution can be installed in all three.
+
+- **proot**: everything runs under proot. The desktop and the screen reader respond fastest. There is no systemd, Docker, Flatpak or other program that needs Linux namespaces.
+- **Hybrid**: the desktop, the screen reader and desktop apps run under proot, at proot's speed. Flatpak apps don't run in a hybrid installation. systemd and the system services (the D-Bus system bus, logind, polkit, udisks, Docker) run in a gVisor sandbox. Desktop programs use the sandbox's system bus, so `systemctl` works in a terminal. Package installs (`sudo`, the **Software** screen, **Terminal** and **Root command**) run in the sandbox, so file owners are real and package scripts start their services.
+- **gVisor**: everything runs in a gVisor sandbox with systemd, Linux namespaces and cgroups: Docker, `sudo` and bubblewrap work as on a computer. The screen reader responds more slowly: on a Galaxy Z Fold7, speech for a menu starts about 130 ms after Alt+F1, against 85 ms with proot.
+
+| | proot | Hybrid | gVisor |
+|---|---|---|---|
+| Desktop and screen reader | fastest | fastest | slower |
+| systemd and system services | no | yes | yes |
+| Docker | no | yes | yes |
+| Flatpak apps | no | no | yes |
+| x86_64 programs (box64) | yes | in the desktop | no |
+
+The sandbox runs while a session runs, and for tasks such as package installs. Stopping the session stops systemd and its services.
+
+In a hybrid installation, a systemd service can run a program in the desktop session: in the unit, use `ExecStart=/run/lindeck/distro/desktop-run.py -- ` followed by the command. The program's output goes to the journal, and stopping the service ends it.
+
+Flatpak apps run in a gVisor installation, in their own sandbox (bubblewrap). Android doesn't allow apps to make hard links, so Flatpak's installed files are copies of the files in its repository: Flatpak takes about twice the storage it takes on a computer. To keep the locale data small, set your languages before installing apps, for example `flatpak config --set languages en` (or `--user` for your own installation).
+
+Docker stores image layers with the `vfs` storage driver, which keeps a full copy of each layer, and containers use the phone's network (`docker run --network host`); the Docker settings are in `/etc/docker/daemon.json`.
 
 ### Remove a distribution {#setup-remove-distribution}
 
@@ -423,7 +448,7 @@ With x86_64 support installed, programs for 64-bit x86 computers run through box
 - Programs for 32-bit x86 don't run.
 - With x86_64 support, `apt update` also downloads the amd64 package lists, about 10 MB.
 
-Flatpak and Snap packages aren't available.
+Flatpak apps run only in gVisor installations (see [](#setup-mode)). Snap packages aren't available.
 
 ## Audio input {#audio-input}
 

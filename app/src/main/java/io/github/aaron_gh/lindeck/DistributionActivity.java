@@ -24,7 +24,7 @@ import java.util.List;
 public class DistributionActivity extends AppCompatActivity implements SessionService.StateListener, Jobs.Listener {
     static final String EXTRA_ID = "distribution";
 
-    private Distribution distribution;
+    private Installation distribution;
     private Paths paths;
     private LinearLayout root;
     private Button install;
@@ -37,7 +37,7 @@ public class DistributionActivity extends AppCompatActivity implements SessionSe
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        distribution = Distribution.of(getIntent().getStringExtra(EXTRA_ID));
+        distribution = Installation.of(getIntent().getStringExtra(EXTRA_ID));
         paths = new Paths(this, distribution);
         setTitle(distribution.label);
         root = Ui.column(this);
@@ -83,7 +83,7 @@ public class DistributionActivity extends AppCompatActivity implements SessionSe
         }
         boolean idle = SessionService.state() == SessionService.State.IDLE;
         String label = distribution.label;
-        if (install != null) Jobs.button(install, SessionService.installJobKey(distribution), getString(R.string.install, label), idle);
+        if (install != null) Jobs.button(install, SessionService.installJobKey(distribution), distribution.installLabel(this), idle);
         if (setup != null) Jobs.button(setup, SessionService.setupJobKey(distribution), getString(R.string.run_setup), idle);
         if (removeDesktop != null) {
             Jobs.button(removeDesktop, SessionService.removeDesktopJobKey(distribution), getString(R.string.remove_desktop), true);
@@ -100,14 +100,18 @@ public class DistributionActivity extends AppCompatActivity implements SessionSe
         int status = !installed ? (present() ? R.string.distribution_status_partial : R.string.distribution_status_none)
                 : paths.desktopInstalled() ? R.string.distribution_status_ready : R.string.distribution_status_no_desktop;
         String text = getString(status);
+        if (installed && !distribution.distribution.managed() && !paths.desktopInstalled()) {
+            text = getString(distribution.distribution.desktopSetupAvailable() ? R.string.status_base
+                    : R.string.status_unmanaged, distribution.label);
+        }
         if (installed && Settings.distribution(this) == distribution) text += " " + getString(R.string.distribution_status_session);
         root.addView(Ui.text(this, text));
 
         if (!installed) {
-            install = Ui.button(this, getString(R.string.install, distribution.label), () ->
+            install = Ui.button(this, distribution.installLabel(this), () ->
                     SessionService.request(this, intent(SessionService.ACTION_INSTALL)));
             root.addView(install);
-        } else {
+        } else if (distribution.distribution.managed() || paths.desktopInstalled()) {
             settings();
             root.addView(Ui.heading(this, getString(R.string.distribution_maintenance)));
             setup = Ui.button(this, getString(R.string.run_setup), () ->
@@ -115,6 +119,11 @@ public class DistributionActivity extends AppCompatActivity implements SessionSe
             root.addView(setup);
             removeDesktop = Ui.button(this, getString(R.string.remove_desktop), this::chooseDesktopToRemove);
             root.addView(removeDesktop);
+        } else if (distribution.distribution.desktopSetupAvailable()) {
+            // Arch Linux ARM's base system: LinDeck's desktop on request.
+            setup = Ui.button(this, getString(R.string.install_lindeck_desktop), () ->
+                    SessionService.request(this, intent(SessionService.ACTION_SETUP)));
+            root.addView(setup);
         }
         if (present()) {
             remove = Ui.button(this, getString(R.string.remove_this_distribution, distribution.label), this::confirmRemove);

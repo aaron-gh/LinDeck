@@ -1,0 +1,66 @@
+#!/bin/bash
+# Hybrid and gVisor installations: runs as root in the gVisor sandbox after setup.sh and at each
+# session start. Usage: sandbox-setup.sh hybrid|gvisor
+set -u
+MODE=${1:-gvisor}
+
+# File owners are real in the sandbox. The home folder is the user's (whose ID LinDeck sets to the
+# app's); files LinDeck writes from Android must be readable by everyone.
+uid=$(id -u user 2>/dev/null) && [ "$(stat -c %u /home/user 2>/dev/null)" != "$uid" ] && chown -R user:user /home/user
+chmod 644 /etc/resolv.conf /etc/hosts /etc/hostname /etc/passwd /etc/group 2>/dev/null
+chmod 755 / 2>/dev/null
+[ -f /etc/pulse/client.conf.d/lindeck.conf ] && chmod 644 /etc/pulse/client.conf.d/lindeck.conf
+
+# gVisor installations: bubblewrap and sudo work in the sandbox; LinDeck's proot replacements go.
+if [ "$MODE" = gvisor ]; then
+	grep -qs 'Installed by LinDeck' /usr/local/bin/bwrap && rm -f /usr/local/bin/bwrap
+fi
+
+# systemd in a sandbox: no kernel modules, sysctl, udev or consoles. Fenrir is started by the
+# console session (ttyhost.py), not as a service.
+if [ -d /etc/systemd/system ]; then
+	for unit in systemd-udevd.service systemd-udevd-control.socket systemd-udevd-kernel.socket \
+		systemd-sysctl.service systemd-modules-load.service run-lock.mount console-getty.service \
+		getty@tty1.service fenrir.service; do
+		ln -sfn /dev/null "/etc/systemd/system/$unit"
+	done
+fi
+
+# Docker: image layers on app storage need the vfs storage driver (overlayfs needs device nodes and
+# trusted.* attributes); there are no iptables or bridges, so containers use --network host.
+mkdir -p /etc/docker
+[ -f /etc/docker/daemon.json ] || cat >/etc/docker/daemon.json <<'EOF'
+{
+  "storage-driver": "vfs",
+  "iptables": false,
+  "ip6tables": false,
+  "bridge": "none",
+  "ip-forward": false
+}
+EOF
+
+# polkit: members of the sudo group manage the system, as LinDeck's user is (systemctl, udisks).
+if [ -d /etc/polkit-1 ]; then
+	mkdir -p /etc/polkit-1/rules.d
+	cat >/etc/polkit-1/rules.d/50-lindeck.rules <<'EOF'
+// LinDeck: members of the sudo group may manage the system.
+polkit.addRule(function(action, subject) {
+    if (subject.isInGroup("sudo")) return polkit.Result.YES;
+});
+EOF
+	chmod 644 /etc/polkit-1/rules.d/50-lindeck.rules
+	id polkitd >/dev/null 2>&1 && chown polkitd:root /etc/polkit-1/rules.d
+	chmod 700 /etc/polkit-1/rules.d
+fi
+
+# Hybrid: the desktop (proot) uses the sandbox's system bus, through a second socket in LinDeck's
+# private run folder (bound at /run/dbus/system_bus_socket under proot).
+if [ "$MODE" = hybrid ] && [ -d /etc/systemd/system ]; then
+	mkdir -p /etc/systemd/system/dbus.socket.d
+	cat >/etc/systemd/system/dbus.socket.d/lindeck.conf <<'EOF'
+[Socket]
+ListenStream=/run/lindeck/system_bus_socket
+SocketMode=0666
+EOF
+fi
+exit 0

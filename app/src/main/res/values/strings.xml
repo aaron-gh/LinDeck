@@ -10,8 +10,16 @@
     <string name="status_running">Session running</string>
 
     <string name="install">Install %1$s and Desktop</string>
+    <string name="install_base">Install %1$s</string>
+    <string name="status_unmanaged">%1$s: a root shell is in Terminal. LinDeck installed the base system only.</string>
+    <string name="status_base">%1$s: a root shell is in Terminal. LinDeck installed the base system only; Install LinDeck\'s Desktop in the Distributions tab adds the desktop and screen reader.</string>
+    <string name="install_lindeck_desktop">Install LinDeck\'s Desktop</string>
+    <string name="software_unmanaged">Install software on Gentoo with emerge in Terminal.</string>
     <string name="distribution">Distribution</string>
-    <string name="distributions_hint">Each distribution is installed separately, with its own desktop, apps and home folder. Choose an installed distribution to set its session type, desktop and screen reader.</string>
+    <string name="distributions_hint">Each installation has its own desktop, apps and home folder. A distribution can be installed in more than one mode. Choose an installation to set its session type, desktop and screen reader.</string>
+    <string name="distributions_modes">proot: the fastest desktop and screen reader. No systemd, Docker or Flatpak apps.
+Hybrid: the desktop and screen reader run under proot; systemd, Docker and system services run in a gVisor sandbox. Services can start programs on the desktop, and the desktop uses the sandbox\'s system bus. Flatpak apps don\'t run.
+gVisor: everything runs in a gVisor sandbox with systemd, Docker, Flatpak apps and Linux namespaces. The screen reader responds more slowly.</string>
     <string name="distributions_installed">Installed</string>
     <string name="distributions_not_installed">Not installed</string>
     <string name="distribution_in_use">%1$s, used for sessions</string>

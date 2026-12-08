@@ -5,6 +5,7 @@ import android.system.Os;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.apache.commons.compress.compressors.xz.XZCompressorInputStream;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -63,9 +64,21 @@ final class RootfsInstaller {
             + "5b1573337912045b7ccb77d3a21c09f17cb966fd60f0734cd88c923253457f295858c7b2aa98d943e73a60e20221fa7e"
             + "773a94993ec2c25b1c1aff9cbcc3c1cb384a59441fcdea8726cc84928aa59497", 16);
     private static final BigInteger ARCH_KEY_EXPONENT = BigInteger.valueOf(65537);
+    /** Gentoo's weekly arm64 builds; the index names the latest stage 3 and its size. */
+    private static final String GENTOO_BASE = "https://distfiles.gentoo.org/releases/arm64/autobuilds/";
+    private static final String GENTOO_LATEST = "latest-stage3-arm64-systemd.txt";
+    /** Signing subkey of Gentoo Linux Release Engineering (Automated Weekly Release Key), 13EB BDBE ... 2D18 2910. */
+    private static final String GENTOO_KEY_FINGERPRINT = "534E4209AB49EEE1C19D96162C44695DB9F6043D";
+    private static final BigInteger GENTOO_KEY_MODULUS = new BigInteger(
+            "abaf1f100ed384acbae387c537dddfa19ff7734c7866d8efa3381cffc53fc5421e0c92ef7791667980ba6fe271e435f5"
+            + "480ab86501d123703b351e45499539c78e3e6a2f5570e9257a00c20a6e1041e456be17c4f8e001eab4e138e28811dd35"
+            + "2020388c187190fa2d0b8f244cf87674ff5ebbb8d12260e838387b0ce3d60df3a77c8e624ab032c053866d811ef61d77"
+            + "2c6cb358504e098352cb31b8cf6c846b364dc6ca030082cedb613e0b10ce7f48fe8802a0c5e6fd09e3c30fb5f060d7ee"
+            + "169c61394fa8b9e1fb2c9eba39802498d5cfa59aec3e3803663422a2281779708e1a3838942d444741ceaecc5fc1036a"
+            + "a8ac48f87ab104cdb30a20c95241fb17", 16);
 
     private final Paths paths;
-    private final Distribution distribution;
+    private final Installation distribution;
     private final java.util.function.DoubleConsumer progress;
     /** Bytes of the download, and bytes read so far, for progress. */
     private long downloadSize;
@@ -85,7 +98,9 @@ final class RootfsInstaller {
             deleteTree(paths.rootfs);
         }
         String source;
-        if (distribution.image == null) {
+        if (distribution.distribution == Distribution.GENTOO) {
+            source = installGentoo();
+        } else if (distribution.image == null) {
             installArchive();
             source = ARCH_ARCHIVE.substring(ARCH_ARCHIVE.lastIndexOf('/') + 1);
         } else {
@@ -130,6 +145,71 @@ final class RootfsInstaller {
             }
         } catch (JSONException e) {
             throw new IOException("Unexpected registry response: " + e.getMessage(), e);
+        }
+    }
+
+    /** Downloads Gentoo's latest arm64 systemd stage 3, checking its signature; returns its file name. */
+    private String installGentoo() throws IOException {
+        String path = null;
+        for (String line : getText(GENTOO_BASE + GENTOO_LATEST, null).split("\n")) {
+            String[] parts = line.trim().split(" ");
+            if (parts.length == 2 && parts[0].matches("[0-9TZ]+/stage3-arm64-systemd-[0-9TZ]+\\.tar\\.xz")) {
+                path = parts[0];
+                break;
+            }
+        }
+        if (path == null) throw new IOException("No stage 3 in " + GENTOO_LATEST);
+        PgpSignature signature = new PgpSignature(dearmor(getText(GENTOO_BASE + path + ".asc", null)),
+                GENTOO_KEY_FINGERPRINT, GENTOO_KEY_MODULUS, BigInteger.valueOf(65537));
+        HttpURLConnection c = open(GENTOO_BASE + path, null);
+        long size = c.getContentLengthLong();
+        downloadSize = size;
+        downloaded = 0;
+        Log.line(String.format(Locale.ROOT, "Downloading Gentoo stage 3 %s, %d MB", path, size / 1_000_000));
+        paths.rootfs.mkdirs();
+        try (InputStream raw = new BufferedInputStream(c.getInputStream(), 1 << 16)) {
+            SignedInputStream signed = new SignedInputStream(raw, signature);
+            extractTar(new TarArchiveInputStream(new XZCompressorInputStream(
+                    new BufferedInputStream(new ProgressInputStream(signed, size), 1 << 16))));
+            byte[] skip = new byte[1 << 16];
+            while (signed.read(skip) >= 0) {
+                // Read any remaining bytes so the signature covers the whole archive.
+            }
+        } finally {
+            c.disconnect();
+        }
+        if (!signature.verify()) {
+            deleteTree(paths.rootfs);
+            throw new IOException("Gentoo stage 3: signature mismatch");
+        }
+        return path.substring(path.lastIndexOf('/') + 1);
+    }
+
+    /** The packet in an ASCII-armored OpenPGP block (RFC 4880 section 6.2). */
+    static byte[] dearmor(String armored) throws IOException {
+        StringBuilder b64 = new StringBuilder();
+        boolean body = false;
+        boolean headers = false;
+        for (String line : armored.split("\r?\n")) {
+            if (line.startsWith("-----BEGIN PGP")) {
+                headers = true;
+                continue;
+            }
+            if (line.startsWith("-----END PGP")) break;
+            if (headers) {
+                if (line.isEmpty()) {
+                    headers = false;
+                    body = true;
+                }
+                continue;
+            }
+            if (body && !line.startsWith("=")) b64.append(line.trim());
+        }
+        if (b64.length() == 0) throw new IOException("Not an armored OpenPGP block");
+        try {
+            return java.util.Base64.getDecoder().decode(b64.toString());
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Bad armored OpenPGP block", e);
         }
     }
 
@@ -226,6 +306,7 @@ final class RootfsInstaller {
             }
             if (e.isDirectory()) {
                 out.mkdirs();
+                setOwner(out, e);
                 dirModes.add(new Object[]{out, mode | 0700});
             } else if (e.isSymbolicLink()) {
                 deleteQuietly(out);
@@ -237,6 +318,7 @@ final class RootfsInstaller {
                 deleteQuietly(out);
                 if (src.isFile()) {
                     Files.copy(src.toPath(), out.toPath());
+                    setOwner(out, e);
                     chmod(out, mode | 0600);
                 }
             } else if (e.isFile()) {
@@ -246,6 +328,7 @@ final class RootfsInstaller {
                     int n;
                     while ((n = tar.read(buf)) > 0) os.write(buf, 0, n);
                 }
+                setOwner(out, e);
                 chmod(out, mode | 0600);
                 // pacman asks for a newer package database than its own file's time.
                 out.setLastModified(e.getModTime().getTime());
@@ -255,12 +338,33 @@ final class RootfsInstaller {
         for (int i = dirModes.size() - 1; i >= 0; i--) chmod((File) dirModes.get(i)[0], (Integer) dirModes.get(i)[1]);
     }
 
+    /**
+     * Hybrid and gVisor installations: the entry's owner, in the attribute the gVisor sandbox reads
+     * owners from (native/gvisor/SOURCES.md). Files without one belong to root.
+     */
+    private void setOwner(File f, TarArchiveEntry e) {
+        if (!paths.distribution.sandboxed()) return;
+        long uid = e.getLongUserId();
+        long gid = e.getLongGroupId();
+        if (uid == 0 && gid == 0) return;
+        try {
+            Os.setxattr(f.getAbsolutePath(), OWNER_XATTR, (uid + ":" + gid).getBytes(StandardCharsets.UTF_8), 0);
+        } catch (ErrnoException ex) {
+            Log.line("Owner of " + f + ": " + ex.getMessage());
+        }
+    }
+
+    /** The extended attribute that holds a file's owner in hybrid and gVisor installations. */
+    static final String OWNER_XATTR = "user.lindeck.owner";
+
     /** Files the image lacks or that must differ under proot on Android. */
     private void configure() throws IOException {
         File etc = new File(paths.rootfs, "etc");
         write(new File(etc, "resolv.conf"), "nameserver 1.1.1.1\nnameserver 8.8.8.8\n");
         write(new File(etc, "hosts"), "127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n127.0.1.1 lindeck\n");
         write(new File(etc, "hostname"), "lindeck\n");
+        // Readable by every user (in a gVisor sandbox, files LinDeck writes belong to root).
+        for (String name : new String[]{"resolv.conf", "hosts", "hostname"}) chmod(new File(etc, name), 0644);
         // Android's supplementary groups (inet and the app's own) have no names in Debian.
         StringBuilder groups = new StringBuilder();
         for (String gid : androidGroups()) groups.append("aid_").append(gid).append(":x:").append(gid).append(":root,user\n");

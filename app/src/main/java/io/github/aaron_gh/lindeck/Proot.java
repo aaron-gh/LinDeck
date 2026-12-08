@@ -19,12 +19,12 @@ final class Proot {
     static final String SHARED_STORAGE = "/storage/emulated/0";
 
     private final Paths paths;
-    /** Test switch: the session's gVisor sandbox (see {@link GVisor}); null when off. */
+    /** The installation's gVisor sandbox (hybrid and gVisor installations); null for proot. */
     final GVisor gvisor;
 
     Proot(Paths paths) {
         this.paths = paths;
-        gvisor = GVisor.enabled(paths.files) ? new GVisor(paths) : null;
+        gvisor = GVisor.of(paths);
     }
 
     /**
@@ -37,7 +37,16 @@ final class Proot {
 
     /** [fakeUserIds]: for a user command, fake UID 1000 as before (see {@link #fakeIds}). */
     ProcessBuilder command(boolean asRoot, boolean fakeUserIds, Map<String, String> env, String... argv) {
-        if (gvisor != null && gvisor.running() && !gvisor.servicesOnly()) return gvisor.command(asRoot, env, argv);
+        if (gvisor != null && gvisor.runsInSandbox(asRoot)) {
+            try {
+                gvisor.ensureStarted();
+            } catch (IOException | InterruptedException e) {
+                Log.line("gVisor sandbox: " + e.getMessage());
+                return new ProcessBuilder("/system/bin/sh", "-c", "echo 'The gVisor sandbox did not start.' >&2; exit 125")
+                        .redirectErrorStream(true);
+            }
+            return gvisor.command(asRoot, env, argv);
+        }
         paths.prootTmp.mkdirs();
         paths.run.mkdirs();
         List<String> cmd = new ArrayList<>();
@@ -63,7 +72,7 @@ final class Proot {
         bind(cmd, new File(paths.rootfs, "tmp").getAbsolutePath(), "/dev/shm");
         bind(cmd, paths.run.getAbsolutePath(), "/run/lindeck");
         // Hybrid layout: the gVisor sandbox's system bus is the session's.
-        if (gvisor != null && gvisor.servicesOnly() && gvisor.systemBusSocket().exists()) {
+        if (gvisor != null && gvisor.hybrid() && gvisor.systemBusSocket().exists()) {
             bind(cmd, gvisor.systemBusSocket().getAbsolutePath(), "/run/dbus/system_bus_socket");
         }
         // Android's /dev/bus/usb can't be read; BRLTTY finds a lent USB braille display here.

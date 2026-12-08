@@ -41,7 +41,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
     private Button runCommand;
     private Button cleanLinda;
     /** Install buttons in the Distributions tab. */
-    private final java.util.Map<Distribution, Button> installButtons = new java.util.EnumMap<>(Distribution.class);
+    private final java.util.Map<Installation, Button> installButtons = new java.util.LinkedHashMap<>();
     /** What the distribution lists were built for: the installed and present distributions. */
     private String distributionsBuilt = "";
     private Button checkUpdates;
@@ -125,7 +125,14 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         findViewById(R.id.gesture_pad).setOnClickListener(v -> startActivity(new Intent(this, GesturePadActivity.class)));
         findViewById(R.id.type_text).setOnClickListener(v -> startActivity(new Intent(this, TypeTextActivity.class)));
         findViewById(R.id.terminal).setOnClickListener(v -> startActivity(new Intent(this, TerminalActivity.class)));
-        findViewById(R.id.software).setOnClickListener(v -> startActivity(new Intent(this, SoftwareActivity.class)));
+        findViewById(R.id.software).setOnClickListener(v -> {
+            if (!paths.distribution.distribution.softwareSupported()) {
+                new androidx.appcompat.app.AlertDialog.Builder(this).setMessage(R.string.software_unmanaged)
+                        .setPositiveButton(android.R.string.ok, null).show();
+                return;
+            }
+            startActivity(new Intent(this, SoftwareActivity.class));
+        });
         findViewById(R.id.audio_input).setOnClickListener(v -> startActivity(new Intent(this, AudioInputActivity.class)));
         findViewById(R.id.accessibility).setOnClickListener(v ->
                 startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
@@ -160,8 +167,8 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
 
         ((RadioGroup) findViewById(R.id.session_distribution)).setOnCheckedChangeListener((g, id) -> {
             View b = g.findViewById(id);
-            if (b == null || !(b.getTag() instanceof Distribution)) return;
-            Distribution d = (Distribution) b.getTag();
+            if (b == null || !(b.getTag() instanceof Installation)) return;
+            Installation d = (Installation) b.getTag();
             if (d == Settings.distribution(this)) return;
             Settings.setDistribution(this, d);
             paths = new Paths(this);
@@ -194,11 +201,11 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
      */
     private void refreshChoices() {
         if (SessionService.state() == SessionService.State.IDLE) Settings.chooseInstalledDistribution(this);
-        Distribution chosen = Settings.distribution(this);
+        Installation chosen = Settings.distribution(this);
         if (paths.distribution != chosen) paths = new Paths(this);
-        java.util.List<Distribution> installed = Settings.installedDistributions(this);
+        java.util.List<Installation> installed = Settings.installedDistributions(this);
         StringBuilder now = new StringBuilder(chosen.id);
-        for (Distribution d : Distribution.values()) {
+        for (Installation d : Installation.values()) {
             now.append(' ').append(installed.contains(d) ? 'i' : new java.io.File(getFilesDir(), d.dir).exists() ? 'p' : '-');
         }
         if (!now.toString().equals(distributionsBuilt)) {
@@ -209,10 +216,10 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         updateControls();
     }
 
-    private void buildSessionDistributions(java.util.List<Distribution> installed, Distribution chosen) {
+    private void buildSessionDistributions(java.util.List<Installation> installed, Installation chosen) {
         RadioGroup group = findViewById(R.id.session_distribution);
         group.removeAllViews();
-        for (Distribution d : installed) {
+        for (Installation d : installed) {
             android.widget.RadioButton b = new android.widget.RadioButton(this);
             b.setId(View.generateViewId());
             b.setText(d.label);
@@ -223,21 +230,27 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         findViewById(R.id.session_distribution_box).setVisibility(installed.size() > 1 ? View.VISIBLE : View.GONE);
     }
 
-    private void buildDistributions(java.util.List<Distribution> installed, Distribution chosen) {
+    private void buildDistributions(java.util.List<Installation> installed, Installation chosen) {
         android.widget.LinearLayout list = findViewById(R.id.distributions);
         list.removeAllViews();
         installButtons.clear();
         list.addView(Ui.text(this, getString(R.string.distributions_hint)));
+        list.addView(Ui.text(this, getString(R.string.distributions_modes)));
         if (!installed.isEmpty()) list.addView(Ui.heading(this, getString(R.string.distributions_installed)));
-        for (Distribution d : installed) {
+        for (Installation d : installed) {
             String label = installed.size() > 1 && d == chosen ? getString(R.string.distribution_in_use, d.label) : d.label;
             list.addView(Ui.button(this, label, () -> openDistribution(d)));
         }
-        if (installed.size() == Distribution.values().length) return;
+        if (installed.size() == Installation.values().size()) return;
         list.addView(Ui.heading(this, getString(R.string.distributions_not_installed)));
-        for (Distribution d : Distribution.values()) {
+        Distribution heading = null;
+        for (Installation d : Installation.values()) {
             if (installed.contains(d)) continue;
-            Button install = Ui.button(this, getString(R.string.install, d.label), () -> SessionService.request(this,
+            if (d.distribution != heading) {
+                heading = d.distribution;
+                list.addView(Ui.heading(this, heading.label));
+            }
+            Button install = Ui.button(this, d.installLabel(this), () -> SessionService.request(this,
                     new Intent(this, SessionService.class).setAction(SessionService.ACTION_INSTALL)
                             .putExtra(SessionService.EXTRA_DISTRIBUTION, d.id)));
             installButtons.put(d, install);
@@ -248,7 +261,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         }
     }
 
-    private void openDistribution(Distribution d) {
+    private void openDistribution(Installation d) {
         startActivity(new Intent(this, DistributionActivity.class).putExtra(DistributionActivity.EXTRA_ID, d.id));
     }
 
@@ -366,6 +379,9 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         } else {
             String label = paths.distribution.label;
             text = getString(R.string.status_idle) + ". " + (paths.desktopInstalled() ? label + "."
+                    : paths.rootfsInstalled() && !paths.distribution.distribution.managed()
+                    ? getString(paths.distribution.distribution.desktopSetupAvailable()
+                            ? R.string.status_base : R.string.status_unmanaged, label)
                     : paths.rootfsInstalled() ? getString(R.string.status_desktop_not_installed, label)
                     : Settings.installedDistributions(this).isEmpty() ? getString(R.string.status_no_distribution)
                     : getString(R.string.status_not_installed, label));
@@ -376,8 +392,8 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         RadioGroup distributions = findViewById(R.id.session_distribution);
         for (int i = 0; i < distributions.getChildCount(); i++) distributions.getChildAt(i).setEnabled(idle);
         boolean rootfs = paths.rootfsInstalled();
-        for (java.util.Map.Entry<Distribution, Button> e : installButtons.entrySet()) {
-            Jobs.button(e.getValue(), SessionService.installJobKey(e.getKey()), getString(R.string.install, e.getKey().label), idle);
+        for (java.util.Map.Entry<Installation, Button> e : installButtons.entrySet()) {
+            Jobs.button(e.getValue(), SessionService.installJobKey(e.getKey()), e.getKey().installLabel(this), idle);
         }
         Jobs.button(buildLinda, "build-linda", getString(R.string.build_linda), idle && paths.desktopInstalled());
         Jobs.button(cleanLinda, "clean-linda", getString(R.string.clean_linda_build), rootfs);

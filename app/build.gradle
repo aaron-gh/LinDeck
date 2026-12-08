@@ -114,6 +114,8 @@ dependencies {
     implementation libs.androidx.recyclerview
     implementation libs.material
     implementation libs.commons.compress
+    // Gentoo's stage 3 is a .tar.xz.
+    implementation libs.xz
     testImplementation libs.junit
     testImplementation libs.org.json
 }

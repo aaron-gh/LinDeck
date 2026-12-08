@@ -6,6 +6,8 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 
 ## Features
 
+- Three modes for each installation: proot (the fastest desktop and screen reader), hybrid (the desktop under proot; systemd, Docker and system services in a gVisor sandbox) and gVisor (everything in the sandbox, with systemd, Docker and Linux namespaces).
+- Gentoo stage 3, for users who build their system themselves: LinDeck installs the base system with a root shell in **Terminal**.
 - Debian 13, Ubuntu 26.04 LTS, Fedora 45 or Arch Linux ARM, each installed separately, with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma desktop (Plasma on Debian and Ubuntu only).
 - LINDA, the NVDA screen reader for Linux, or Orca. A console mode runs a shell with the Fenrir screen reader and Speakup keys.
 - Every key of a hardware keyboard goes to Linux, including Alt+Tab and the Windows key. Meta+Grave, or holding Back, switches the keyboard between Linux and Android.
@@ -45,6 +47,7 @@ While keyboard capture is on, LinDeck takes every key from SandFly through SandF
 LinDeck is licensed under the GNU General Public License, version 3 or later. It includes:
 
 - proot from Termux (GPL-2.0-or-later), with LinDeck's changes in `native/proot`.
+- gVisor (Apache-2.0), with LinDeck's changes in `native/gvisor`.
 - talloc (LGPL-3.0-or-later).
 - PulseAudio libraries and modules (LGPL-2.1-or-later), built by GameNative, from VoxDeck.
 - The gesture recognizer of VoxDeck, from Portputer (Apache-2.0).
@@ -55,6 +58,7 @@ To build LinDeck:
 
 ```
 native/proot/build.sh        # proot and its loader, from third_party/ (see native/proot/SOURCES.md)
+native/gvisor/build.sh       # gVisor for hybrid and gVisor installations (Go and the NDK; see native/gvisor/SOURCES.md)
 ./gradlew :app:assembleDebug     # or :app:assembleRelease
 ./gradlew :app:testDebugUnitTest
 ```

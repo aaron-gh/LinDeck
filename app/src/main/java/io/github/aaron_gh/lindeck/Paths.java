@@ -8,7 +8,7 @@ import java.io.File;
 final class Paths {
     final File files;
     /** The chosen distribution when this object was made, or the one given. */
-    final Distribution distribution;
+    final Installation distribution;
     final File rootfs;
     /** Bound to /run/lindeck in the distribution: sockets and the scripts from the assets. */
     final File run;
@@ -34,10 +34,10 @@ final class Paths {
         this(context, Settings.distribution(context));
     }
 
-    Paths(Context context, Distribution distribution) {
+    Paths(Context context, Installation distribution) {
         files = context.getFilesDir();
         this.distribution = distribution;
-        rootfs = new File(files, distribution.dir + (GVisor.enabled(files) ? "-gv" : ""));
+        rootfs = new File(files, distribution.dir);
         run = new File(files, "run");
         distroScripts = new File(run, "distro");
         prootTmp = new File(files, "proot-tmp");

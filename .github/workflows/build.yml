@@ -31,6 +31,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      # gVisor (hybrid and gVisor installations): runsc, the Sentry and its pre-start helper, from
+      # the pinned source with LinDeck's patch (native/gvisor), into the app's jniLibs.
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+
+      - name: Build gVisor
+        run: ANDROID_NDK="$ANDROID_NDK_LATEST_HOME" native/gvisor/build.sh
+
       # Pull requests from forks have no secrets and are signed with a new debug key.
       - name: Install the signing key
         env:

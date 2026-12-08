@@ -80,7 +80,7 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
             return false;
         });
         findViewById(R.id.update_all).setOnClickListener(v -> run("upgrade"));
-        Distribution distribution = paths.distribution;
+        Installation distribution = paths.distribution;
         ((android.widget.Button) findViewById(R.id.install_deb)).setText(
                 getString(R.string.software_install_file, distribution.packageExtension));
         findViewById(R.id.install_deb).setOnClickListener(v -> {
@@ -278,7 +278,7 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         String name = "lindeck-" + safeName(uri, "package." + extension);
         // pacman also takes .pkg.tar.xz and other compressions.
         boolean known = name.endsWith("." + extension)
-                || (paths.distribution == Distribution.ARCH && name.matches(".*\\.pkg\\.tar(\\.[a-z0-9]+)?"));
+                || (paths.distribution.distribution == Distribution.ARCH && name.matches(".*\\.pkg\\.tar(\\.[a-z0-9]+)?"));
         if (!known) name += "." + extension;
         String path = "/tmp/" + name;
         Jobs.Job job = copyJob("install-file", path);

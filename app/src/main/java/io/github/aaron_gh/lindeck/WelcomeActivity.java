@@ -334,29 +334,49 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
 
     private void install() {
         page(R.string.welcome_8_title, R.string.welcome_8_text);
+        // The installation: a distribution and a mode.
+        Installation chosen = Settings.distribution(this);
+        boolean idle = SessionService.state() == SessionService.State.IDLE;
         RadioGroup distributions = new RadioGroup(this);
         for (Distribution d : Distribution.values()) {
             RadioButton b = new RadioButton(this);
             b.setId(View.generateViewId());
             b.setText(d.label);
             b.setTag(d);
-            b.setEnabled(SessionService.state() == SessionService.State.IDLE);
+            b.setEnabled(idle);
             distributions.addView(b);
-            if (d == Settings.distribution(this)) distributions.check(b.getId());
+            if (d == chosen.distribution) distributions.check(b.getId());
         }
-        distributions.setOnCheckedChangeListener((g, id) -> {
-            Distribution d = (Distribution) g.findViewById(id).getTag();
-            if (d == Settings.distribution(this)) return;
-            Settings.setDistribution(this, d);
+        content.addView(distributions);
+        text(getString(R.string.welcome_mode));
+        RadioGroup modes = new RadioGroup(this);
+        for (SandboxMode m : SandboxMode.values()) {
+            RadioButton b = new RadioButton(this);
+            b.setId(View.generateViewId());
+            b.setText(getString(m == SandboxMode.PROOT ? R.string.mode_proot
+                    : m == SandboxMode.HYBRID ? R.string.mode_hybrid : R.string.mode_gvisor));
+            b.setTag(m);
+            b.setEnabled(idle);
+            modes.addView(b);
+            if (m == chosen.mode) modes.check(b.getId());
+        }
+        content.addView(modes);
+        RadioGroup.OnCheckedChangeListener choose = (g, id) -> {
+            Distribution d = (Distribution) distributions.findViewById(distributions.getCheckedRadioButtonId()).getTag();
+            SandboxMode m = (SandboxMode) modes.findViewById(modes.getCheckedRadioButtonId()).getTag();
+            Installation i = Installation.of(d, m);
+            if (i == Settings.distribution(this)) return;
+            Settings.setDistribution(this, i);
             paths = new Paths(this);
             show(page);
-        });
-        content.addView(distributions);
+        };
+        distributions.setOnCheckedChangeListener(choose);
+        modes.setOnCheckedChangeListener(choose);
         String label = paths.distribution.label;
         if (paths.desktopInstalled()) {
             text(getString(R.string.welcome_distribution_installed, label));
         } else {
-            installButton = action(getString(R.string.install, label), () -> SessionService.request(this,
+            installButton = action(paths.distribution.installLabel(this), () -> SessionService.request(this,
                     new Intent(this, SessionService.class).setAction(SessionService.ACTION_INSTALL)
                             .putExtra(SessionService.EXTRA_DISTRIBUTION, paths.distribution.id)));
         }
@@ -373,7 +393,7 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         boolean idle = SessionService.state() == SessionService.State.IDLE;
         if (installButton != null) {
             Jobs.button(installButton, SessionService.installJobKey(paths.distribution),
-                    getString(R.string.install, paths.distribution.label), idle);
+                    paths.distribution.installLabel(this), idle);
         }
         if (buildButton != null) {
             Jobs.button(buildButton, "build-linda", getString(R.string.build_linda), idle && paths.desktopInstalled());

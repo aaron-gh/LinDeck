@@ -19,12 +19,21 @@ enum Distribution {
             new String[]{"application/x-rpm", "application/x-redhat-package-manager"},
             new String[]{"firefox", "chromium", "thunderbird", "libreoffice", "vlc", "audacity", "gimp", "pidgin",
                     "hexchat", "transmission-gtk", "geany", "gedit", "evince", "calibre", "claws-mail", "mousepad"}),
-    /** No official arm64 container image: Arch Linux ARM's root file system archive. */
+    /**
+     * No official arm64 container image: Arch Linux ARM's root file system archive. A base system;
+     * Install LinDeck's Desktop adds the desktop.
+     */
     ARCH("arch", "Arch Linux ARM", "rootfs-arch", null, null, "pkg.tar.zst",
             new String[]{"application/zstd", "application/x-zstd-compressed-tar"},
             new String[]{"firefox", "chromium", "thunderbird", "libreoffice-fresh", "vlc", "audacity", "gimp",
                     "pidgin", "hexchat", "transmission-gtk", "geany", "gedit", "evince", "calibre", "claws-mail",
-                    "mousepad"});
+                    "mousepad"}),
+    /**
+     * Gentoo's stage 3 (arm64, systemd): LinDeck installs the base system and a user, and the rest is
+     * up to the user, with emerge in Terminal. No desktop setup or Software screen.
+     */
+    GENTOO("gentoo", "Gentoo stage 3", "rootfs-gentoo", null, null, "gpkg.tar",
+            new String[]{"application/x-tar"}, new String[0]);
 
     /** ID in settings and in distro.sh (DISTRO). */
     final String id;
@@ -64,6 +73,24 @@ enum Distribution {
 
     /** box64 is packaged for Debian, Ubuntu and Fedora. */
     boolean hasX86Support() {
-        return this != ARCH;
+        return this != ARCH && this != GENTOO;
+    }
+
+    /**
+     * LinDeck installs the desktop with the distribution. Arch Linux ARM and Gentoo, built by their
+     * users, get the base system, a user and a root shell in Terminal.
+     */
+    boolean managed() {
+        return this != GENTOO && this != ARCH;
+    }
+
+    /** Install LinDeck's Desktop (setup.sh) is offered for a distribution LinDeck doesn't manage. */
+    boolean desktopSetupAvailable() {
+        return this != GENTOO;
+    }
+
+    /** The Software screen (software.py) knows the package manager. */
+    boolean softwareSupported() {
+        return this != GENTOO;
     }
 }

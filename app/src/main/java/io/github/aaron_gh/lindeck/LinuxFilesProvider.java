@@ -63,7 +63,7 @@ public class LinuxFilesProvider extends DocumentsProvider {
     public Cursor queryRoots(String[] projection) {
         MatrixCursor c = new MatrixCursor(projection != null ? projection : ROOT_COLUMNS);
         Context ctx = getContext();
-        for (Distribution d : Distribution.values()) {
+        for (Installation d : Installation.values()) {
             File rootfs = new File(files(), d.dir);
             if (!installed(rootfs)) continue;
             MatrixCursor.RowBuilder row = c.newRow();
@@ -91,7 +91,7 @@ public class LinuxFilesProvider extends DocumentsProvider {
             int colon = documentId.indexOf(':');
             if (colon < 0) throw new FileNotFoundException(documentId);
             distribution = documentId.substring(0, colon);
-            Distribution d = Distribution.of(distribution);
+            Installation d = Installation.of(distribution);
             if (!d.id.equals(distribution)) throw new FileNotFoundException(documentId);
             rootfs = new File(files(), d.dir);
             path = documentId.substring(colon + 1);
@@ -207,7 +207,7 @@ public class LinuxFilesProvider extends DocumentsProvider {
         if (!id.target().exists()) throw new FileNotFoundException(documentId);
         MatrixCursor c = new MatrixCursor(projection != null ? projection : DOCUMENT_COLUMNS);
         String name = id.path.isEmpty()
-                ? getContext().getString(R.string.linux_files_home, Distribution.of(id.distribution).label) : id.name();
+                ? getContext().getString(R.string.linux_files_home, Installation.of(id.distribution).label) : id.name();
         addRow(c, documentId, name);
         return c;
     }
@@ -311,6 +311,16 @@ public class LinuxFilesProvider extends DocumentsProvider {
             made = false;
         }
         if (!made) throw new FileNotFoundException("Can't create " + f);
+        if (Installation.of(parent.distribution).sandboxed()) {
+            // In the gVisor sandbox a file without an owner attribute belongs to root: give it to the user.
+            try {
+                android.system.Os.setxattr(f.getAbsolutePath(), RootfsInstaller.OWNER_XATTR,
+                        (android.os.Process.myUid() + ":" + android.system.Os.getgid())
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8), 0);
+            } catch (android.system.ErrnoException e) {
+                Log.line("Owner of " + f + ": " + e.getMessage());
+            }
+        }
         notifyChildren(parentDocumentId);
         return parent.child(name);
     }
