@@ -9,6 +9,8 @@
 
     <string name="job_install">Installing %1$s and Desktop</string>
     <string name="job_install_done">%1$s and the desktop are installed.</string>
+    <string name="job_install_base">Installing %1$s</string>
+    <string name="job_install_base_done">%1$s is installed.</string>
     <string name="job_download">Downloading %1$s</string>
     <string name="job_setup">Running Desktop Setup in %1$s</string>
     <string name="job_setup_done">Desktop setup in %1$s finished.</string>

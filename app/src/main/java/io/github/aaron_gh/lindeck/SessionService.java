@@ -159,6 +159,10 @@ public class SessionService extends Service {
         String label = d.label;
         switch (action) {
             case ACTION_INSTALL:
+                if (!d.distribution.managed()) {
+                    return Jobs.add(installJobKey(d), c.getString(R.string.job_install_base, label),
+                            c.getString(R.string.job_install_base_done, label));
+                }
                 return Jobs.add(installJobKey(d), c.getString(R.string.job_install, label), c.getString(R.string.job_install_done, label));
             case ACTION_SETUP:
                 return Jobs.add(setupJobKey(d), c.getString(R.string.job_setup, label), c.getString(R.string.job_setup_done, label));

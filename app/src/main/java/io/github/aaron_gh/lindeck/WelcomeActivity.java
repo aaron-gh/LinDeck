@@ -375,6 +375,8 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         String label = paths.distribution.label;
         if (paths.desktopInstalled()) {
             text(getString(R.string.welcome_distribution_installed, label));
+        } else if (!paths.distribution.distribution.managed() && paths.rootfsInstalled()) {
+            text(getString(R.string.job_install_base_done, label));
         } else {
             installButton = action(paths.distribution.installLabel(this), () -> SessionService.request(this,
                     new Intent(this, SessionService.class).setAction(SessionService.ACTION_INSTALL)

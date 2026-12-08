@@ -5,10 +5,19 @@
 set -e
 . /etc/os-release
 if [ "$ID" = archarm ] || [ "$ID" = arch ]; then
+	if [ -z "${LINDECK_MODE:-}" ]; then
+		# proot (gVisor sets LINDECK_MODE): pacman's Landlock sandbox and its download user
+		# (setuid) don't work, and proot reports no free space for the disk space check.
+		sed -i -e 's/^DownloadUser/#DownloadUser/' -e 's/^CheckSpace/#CheckSpace/' -e '/^DisableSandbox/d' \
+			-e '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+	fi
 	if [ ! -s /etc/pacman.d/gnupg/pubring.gpg ] && [ ! -s /etc/pacman.d/gnupg/pubring.kbx ]; then
 		pacman-key --init
 		pacman-key --populate archlinuxarm
 	fi
+	# The image's kernel, firmware and initramfs are for booting a device.
+	boot=$(pacman -Qq linux-aarch64 linux-firmware mkinitcpio 2>/dev/null || true)
+	[ -z "$boot" ] || pacman -Rns --noconfirm $boot
 	groups=wheel,audio,video
 	guide=https://wiki.archlinux.org/title/General_recommendations
 else
