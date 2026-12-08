@@ -155,7 +155,10 @@ final class GVisor {
     private synchronized void start() throws IOException, InterruptedException {
         File bundle = new File(paths.files, "gvisor/bundle-" + installation.id);
         new File(paths.files, "gvisor/state").mkdirs();
-        new File(paths.files, "gvisor/log").mkdirs();
+        File logDir = new File(paths.files, "gvisor/log");
+        logDir.mkdirs();
+        deleteOldLogs(logDir);
+        long startTime = System.currentTimeMillis();
         bundle.mkdirs();
         systemdInit = hasSystemd();
         try (FileOutputStream out = new FileOutputStream(new File(bundle, "config.json"))) {
@@ -189,7 +192,44 @@ final class GVisor {
             Thread.sleep(100);
         }
         stop();
+        logStartFailure(logDir, startTime);
         throw new IOException("gVisor sandbox did not start");
+    }
+
+    /** runsc writes a log file for each start and command: those not written in the last day go. */
+    private static void deleteOldLogs(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        long old = System.currentTimeMillis() - 24 * 60 * 60 * 1000L;
+        for (File f : files) {
+            if (f.isFile() && f.lastModified() < old) f.delete();
+        }
+    }
+
+    /** The warnings and errors of this start's sandbox, gofer and runsc logs, for the Log tab. */
+    private static void logStartFailure(File dir, long startTime) {
+        File[] files = dir.listFiles((d, name) -> name.endsWith(".boot.txt") || name.endsWith(".gofer.txt")
+                || name.endsWith(".run.txt"));
+        if (files == null) return;
+        for (File f : files) {
+            if (f.lastModified() < startTime - 1000) continue;
+            List<String> lines = new ArrayList<>();
+            try {
+                for (String line : java.nio.file.Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
+                    // glog levels: W (warning), E (error), F (fatal); panics and their stacks.
+                    if (line.startsWith("W") || line.startsWith("E") || line.startsWith("F")
+                            || line.contains("panic") || line.contains("fatal")) {
+                        lines.add(line);
+                    }
+                }
+            } catch (IOException e) {
+                continue;
+            }
+            String kind = f.getName().replaceAll("^.*\\.(boot|gofer|run)\\.txt$", "$1");
+            for (String line : lines.subList(Math.max(0, lines.size() - 15), lines.size())) {
+                Log.line("gVisor " + kind + ": " + line);
+            }
+        }
     }
 
     synchronized void stop() {
