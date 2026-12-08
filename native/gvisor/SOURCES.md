@@ -39,6 +39,10 @@ With `RUNSC_NO_HOST_NS=1`:
   mounts); an unmount isn't refused because of copies of the mount in other mount namespaces that
   Linux wouldn't count as busy; file capabilities (`security.capability`) are kept in
   `user.lindeck.capability` where owners are emulated.
+- For systemd's `SystemCallFilter=`: `seccomp(SECCOMP_GET_ACTION_AVAIL)` reports the supported
+  actions, and the `SECCOMP_FILTER_FLAG_LOG` and `SPEC_ALLOW` flags are accepted and ignored.
+- `renameat2(RENAME_NOREPLACE)` with `--file-access=shared` goes to the host's `renameat2` (directfs);
+  OSTree (Flatpak) uses it.
 - FUSE: `mmap` maps a copy of the file in sandbox memory (squashfuse, for snaps), and a server
   without the xattr operations reports EOPNOTSUPP instead of ENOSYS.
 - Tuning switches, off by default: `RUNSC_SYSTRAP_FASTPATH=always`, `RUNSC_SYSTRAP_SPIN_NS`,

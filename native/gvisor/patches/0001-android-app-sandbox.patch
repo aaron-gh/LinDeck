@@ -8,6 +8,19 @@ index 4fedb33d9..9ca43c148 100644
  	KEYCTL_DESCRIBE             = 6
 +	KEYCTL_LINK                 = 8
  )
+diff --git a/pkg/abi/linux/seccomp.go b/pkg/abi/linux/seccomp.go
+index fbee42fcd..25118a370 100644
+--- a/pkg/abi/linux/seccomp.go
++++ b/pkg/abi/linux/seccomp.go
+@@ -33,6 +33,8 @@ const (
+ 	SECCOMP_GET_NOTIF_SIZES  = 3
+ 
+ 	SECCOMP_FILTER_FLAG_TSYNC        = 1
++	SECCOMP_FILTER_FLAG_LOG          = 1 << 1
++	SECCOMP_FILTER_FLAG_SPEC_ALLOW   = 1 << 2
+ 	SECCOMP_FILTER_FLAG_NEW_LISTENER = 1 << 3
+ 
+ 	SECCOMP_USER_NOTIF_FLAG_CONTINUE = 1
 diff --git a/pkg/sentry/devices/kgslproxy/dmaheap.go b/pkg/sentry/devices/kgslproxy/dmaheap.go
 new file mode 100644
 index 000000000..f0f65c818
@@ -1632,6 +1645,23 @@ index 000000000..68a3fcadf
 +		stat.Nlink = n
 +	}
 +}
+diff --git a/pkg/sentry/fsimpl/gofer/filesystem.go b/pkg/sentry/fsimpl/gofer/filesystem.go
+index 36dd1ec3c..2a7ce81c5 100644
+--- a/pkg/sentry/fsimpl/gofer/filesystem.go
++++ b/pkg/sentry/fsimpl/gofer/filesystem.go
+@@ -1510,9 +1510,10 @@ func (fs *filesystem) RenameAt(ctx context.Context, rp *vfs.ResolvingPath, oldPa
+ 	if err := vfs.CheckRenameFlags(opts.Flags); err != nil {
+ 		return err
+ 	}
+-	if fs.opts.interop == InteropModeShared && opts.Flags&linux.RENAME_NOREPLACE != 0 {
++	if fs.opts.interop == InteropModeShared && opts.Flags&linux.RENAME_NOREPLACE != 0 && !fs.opts.directfs.enabled {
+ 		// Requires 9P support to synchronize with other remote filesystem
+-		// users.
++		// users. (LinDeck: directfs passes the flag to the host's renameat2,
++		// which is atomic; OSTree, for Flatpak, uses it.)
+ 		return linuxerr.EINVAL
+ 	}
+ 	exchange := opts.Flags&linux.RENAME_EXCHANGE != 0
 diff --git a/pkg/sentry/fsimpl/gofer/gofer.go b/pkg/sentry/fsimpl/gofer/gofer.go
 index cb4e0208a..f21a32e05 100644
 --- a/pkg/sentry/fsimpl/gofer/gofer.go
@@ -3468,6 +3498,56 @@ index fe366f298..662ed1cca 100644
  		return linuxerr.EINVAL
  	}
  	r, w, err := pipefs.NewConnectedPipeFDs(t, t.Kernel().PipeMount(), uint32(flags&linux.O_NONBLOCK))
+diff --git a/pkg/sentry/syscalls/linux/sys_seccomp.go b/pkg/sentry/syscalls/linux/sys_seccomp.go
+index b5e87aed5..8946e2bbf 100644
+--- a/pkg/sentry/syscalls/linux/sys_seccomp.go
++++ b/pkg/sentry/syscalls/linux/sys_seccomp.go
+@@ -19,6 +19,7 @@ import (
+ 	"gvisor.dev/gvisor/pkg/bpf"
+ 	"gvisor.dev/gvisor/pkg/errors/linuxerr"
+ 	"gvisor.dev/gvisor/pkg/hostarch"
++	"gvisor.dev/gvisor/pkg/marshal/primitive"
+ 	"gvisor.dev/gvisor/pkg/sentry/arch"
+ 	"gvisor.dev/gvisor/pkg/sentry/kernel"
+ )
+@@ -41,6 +42,24 @@ type userSockFprog struct {
+ 
+ // seccomp applies a seccomp policy to the current task.
+ func seccomp(t *kernel.Task, mode, flags uint64, addr hostarch.Addr) (*kernel.SyscallControl, error) {
++	if mode == linux.SECCOMP_GET_ACTION_AVAIL {
++		// LinDeck: libseccomp asks before using an action; without an answer it
++		// takes SECCOMP_RET_KILL_PROCESS as unsupported and systemd's
++		// SystemCallFilter= fails.
++		if flags != 0 {
++			return nil, linuxerr.EINVAL
++		}
++		var action primitive.Uint32
++		if _, err := action.CopyIn(t, addr); err != nil {
++			return nil, err
++		}
++		switch linux.BPFAction(action) {
++		case linux.SECCOMP_RET_KILL_PROCESS, linux.SECCOMP_RET_KILL_THREAD, linux.SECCOMP_RET_TRAP,
++			linux.SECCOMP_RET_ERRNO, linux.SECCOMP_RET_TRACE, linux.SECCOMP_RET_LOG, linux.SECCOMP_RET_ALLOW:
++			return nil, nil
++		}
++		return nil, linuxerr.EOPNOTSUPP
++	}
+ 	// We only support SECCOMP_SET_MODE_FILTER at the moment.
+ 	if mode != linux.SECCOMP_SET_MODE_FILTER {
+ 		// Unsupported mode.
+@@ -49,7 +68,11 @@ func seccomp(t *kernel.Task, mode, flags uint64, addr hostarch.Addr) (*kernel.Sy
+ 
+ 	tsync := flags&linux.SECCOMP_FILTER_FLAG_TSYNC != 0
+ 
+-	// The only flag we support now is SECCOMP_FILTER_FLAG_TSYNC.
++	// The only flag we support now is SECCOMP_FILTER_FLAG_TSYNC. LinDeck:
++	// SECCOMP_FILTER_FLAG_LOG and SECCOMP_FILTER_FLAG_SPEC_ALLOW, which only
++	// affect logging and speculation mitigations, are accepted and ignored
++	// (systemd's SystemCallFilter= sets them through libseccomp).
++	flags &^= linux.SECCOMP_FILTER_FLAG_LOG | linux.SECCOMP_FILTER_FLAG_SPEC_ALLOW
+ 	if flags&^linux.SECCOMP_FILTER_FLAG_TSYNC != 0 {
+ 		// Unsupported flag.
+ 		return nil, linuxerr.EINVAL
 diff --git a/pkg/sentry/vfs/mount.go b/pkg/sentry/vfs/mount.go
 index 77c3f4c8d..5f625cb94 100644
 --- a/pkg/sentry/vfs/mount.go
