@@ -11,6 +11,22 @@ chmod 644 /etc/resolv.conf /etc/hosts /etc/hostname /etc/passwd /etc/group 2>/de
 chmod 755 / 2>/dev/null
 [ -f /etc/pulse/client.conf.d/lindeck.conf ] && chmod 644 /etc/pulse/client.conf.d/lindeck.conf
 
+# Locales: localedef keeps writing its archive after hard-linking it into place, and hard links in
+# the sandbox are copies (Android forbids them), so the archive stays empty. Each locale in
+# /etc/locale.gen is made as a folder instead (glibc reads folders after the archive).
+if [ -f /etc/locale.gen ] && command -v localedef >/dev/null; then
+	grep -E '^[[:space:]]*[^#[:space:]]' /etc/locale.gen | while read -r name charset; do
+		lang=${name%%.*}
+		lang=${lang%%@*}
+		mod=
+		case "$name" in *@*) mod=@${name#*@} ;; esac
+		folder=/usr/lib/locale/$lang.$(printf '%s' "${charset:-UTF-8}" | tr -d -- - | tr A-Z a-z)$mod
+		[ -d "$folder" ] || localedef --no-archive -i "$lang$mod" -f "${charset:-UTF-8}" "$folder" 2>/dev/null \
+			|| echo "sandbox-setup.sh: locale $name not made"
+	done
+	[ -f /usr/lib/locale/locale-archive ] && chmod 644 /usr/lib/locale/locale-archive
+fi
+
 # gVisor installations: bubblewrap and sudo work in the sandbox; LinDeck's proot replacements go.
 if [ "$MODE" = gvisor ]; then
 	grep -qs 'Installed by LinDeck' /usr/local/bin/bwrap && rm -f /usr/local/bin/bwrap
