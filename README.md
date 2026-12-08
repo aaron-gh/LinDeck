@@ -9,7 +9,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 - Three modes for each installation: proot (the fastest desktop and screen reader), hybrid (the desktop under proot; systemd, Docker and system services in a gVisor sandbox) and gVisor (everything in the sandbox, with systemd, Docker, Flatpak, Snap and Linux namespaces).
 - Debian 13, Ubuntu 26.04 LTS or Fedora 45, each installed separately, with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma desktop (Plasma on Debian and Ubuntu only).
 - Arch Linux ARM and Gentoo stage 3 as base systems, for users who build their system themselves, with a root shell in **Terminal**. LinDeck's session starts the desktop you install; on Arch Linux ARM, LinDeck can also install its own desktop.
-- LINDA, the NVDA screen reader for Linux, or Orca. A console mode runs a shell with the Fenrir screen reader and Speakup keys.
+- LINDA, the NVDA screen reader for Linux, downloaded ready to run or built on the phone, or Orca. A console mode runs a shell with the Fenrir screen reader and Speakup keys.
 - Every key of a hardware keyboard goes to Linux, including Alt+Tab and the Windows key. Meta+Grave, or holding Back, switches the keyboard between Linux and Android.
 - Keyboard profiles add commands to keys that are pressed, held or pressed twice. Profiles for phone keyboards add Ctrl, Escape, Tab, numbers and symbols, and other profiles put LINDA commands, navigation keys and desktop shortcuts on single letters.
 - Gesture profiles turn touch gestures into keys, such as the browse mode letters for web pages.
@@ -28,14 +28,14 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 
 - Android 12 or later on a phone with a 64-bit ARM processor.
 - A hardware keyboard: Bluetooth, USB, or the built-in keyboard of a keyboard phone.
-- About 2.5 GB of storage for each installation with a desktop, and 2.6 GB more while LINDA is being built.
+- About 2.5 GB of storage for each installation with a desktop, and 2.6 GB more while LINDA is built on the phone.
 - An internet connection for the first setup.
 
 ## Get started
 
 1. Download `lindeck.apk` from the [latest release](https://github.com/aaron-gh/LinDeck/releases/latest), install it, and open LinDeck.
 2. Follow the welcome guide. It turns on LinDeck Keyboard, the accessibility service that sends keys to Linux, and installs the distribution you choose and the desktop.
-3. Choose **Build LINDA** to build LINDA on the phone. Until then, Orca reads the desktop.
+3. Choose **Install LINDA** to download LINDA (Debian, Ubuntu and Fedora), or **Build LINDA** to build it on the phone (Arch Linux ARM). Until then, Orca reads the desktop.
 4. Choose **Start Session**.
 
 See [Get started](docs/user-guide/user-guide.md#getting-started) in the user guide.
@@ -61,6 +61,7 @@ To build LinDeck:
 ```
 native/proot/build.sh        # proot and its loader, from third_party/ (see native/proot/SOURCES.md)
 native/gvisor/build.sh       # gVisor for hybrid and gVisor installations (Go and the NDK; see native/gvisor/SOURCES.md)
+tools/linda-build/build.sh   # LINDA for Install LINDA, in the distribution's arm64 container (CI: .github/workflows/linda.yml)
 ./gradlew :app:assembleDebug     # or :app:assembleRelease
 ./gradlew :app:testDebugUnitTest
 ```

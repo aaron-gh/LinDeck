@@ -10,7 +10,7 @@ LinDeck doesn't need root. It runs Linux with proot, which redirects the files a
 
 - A phone with Android 12 or later and a 64-bit ARM processor. Nearly every phone sold since 2019 qualifies.
 - A hardware keyboard: a Bluetooth or USB keyboard, or the built-in keyboard of a keyboard phone such as the Zinwa Q25.
-- Storage: about 2.5 GB for Debian, Ubuntu or Fedora with the MATE desktop, LINDA and Firefox. Arch Linux ARM's base system takes about 2 GB, and 3.5 GB with LinDeck's desktop; Gentoo's stage 3 takes about 1.2 GB. Each installation takes its own storage. Building LINDA needs about 2.6 GB more until you remove its build files. See [](#screen-readers-clean).
+- Storage: about 2.5 GB for Debian, Ubuntu or Fedora with the MATE desktop, LINDA and Firefox. Arch Linux ARM's base system takes about 2 GB, and 3.5 GB with LinDeck's desktop; Gentoo's stage 3 takes about 1.2 GB. Each installation takes its own storage. Building LINDA on the phone, instead of installing it, needs about 2.6 GB more until you remove its build files. See [](#screen-readers-clean).
 - An internet connection for the first setup, which downloads about 1.5 GB.
 
 Note: Android 12 and later stop apps that run more than 32 child processes. A Linux desktop runs more than that. See [](#setup-child-processes).
@@ -36,7 +36,7 @@ The welcome guide explains what LinDeck does and takes you through the first set
 6. The keyboard capture shortcut.
 7. The session type, desktop and screen reader.
 8. The keyboard mode.
-9. Choosing a distribution and its mode, installing it, and building LINDA.
+9. Choosing a distribution and its mode, installing it, and installing LINDA.
 
 Choose **Next** and **Back** to move between pages, and **Skip** to close the guide. Every setting in the guide is also in the tabs of the main screen. To open the guide again, choose **Welcome Guide** in the **App** tab.
 
@@ -63,7 +63,7 @@ The tabs:
 - **Session**: **Start Session**, **Restart Session**, **Distribution** (with more than one distribution installed), **Desktop View**, **Type Text**, **Open Gesture Pad** and **Keyboard Capture**.
 - **Settings**: **Keyboard layout**, **Screen size** and **Clipboard Sync**. Changes take effect the next time a session starts.
 - **Input**: the state of LinDeck Keyboard, **Accessibility Settings**, **Keyboard Capture in Other Apps**, **Keyboard and Gesture Profiles** and **Audio Input**.
-- **Linux**: **Software**, **Open Linux Files**, **Storage Access**, **Build LINDA**, **Remove LINDA Build Files**, **Terminal** and **Root command**. They apply to the distribution used for sessions.
+- **Linux**: **Software**, **Open Linux Files**, **Storage Access**, **Install LINDA**, **Build LINDA**, **Remove LINDA Build Files**, **Terminal** and **Root command**. They apply to the distribution used for sessions.
 - **Distributions**: the installed distributions, and **Install** for the others, in each mode. Choose an installed distribution to set its **Session type**, **Desktop** and **Screen reader in session**, run **Run Desktop Setup Again** or **Remove a Desktop**, or remove it. Arch Linux ARM and Gentoo have **Set Up LinDeck's Session** instead, and Arch Linux ARM also **Install LinDeck's Desktop**.
 - **App**: **User Guide**, **Welcome Guide**, **Battery Optimization Exemption** and **Updates**.
 - **Log**: the output of sessions, installs and commands. See [](#log).
@@ -92,7 +92,7 @@ The **Distributions** tab offers:
 
 Each distribution is installed in its own folder, with its own desktop, LINDA build, home folder, session type, desktop choice and screen reader choice. Installing another distribution doesn't change the ones already installed, or the one used for sessions.
 
-With more than one distribution installed, the **Session** tab shows **Distribution**, which lists the installed distributions. To switch, stop the session, choose the other distribution, and start a session. **Build LINDA**, the **Software** screen, **Open Linux Files**, **Terminal** and **Root command** apply to the distribution chosen there.
+With more than one distribution installed, the **Session** tab shows **Distribution**, which lists the installed distributions. To switch, stop the session, choose the other distribution, and start a session. **Install LINDA**, **Build LINDA**, the **Software** screen, **Open Linux Files**, **Terminal** and **Root command** apply to the distribution chosen there.
 
 Differences between distributions:
 
@@ -268,18 +268,29 @@ LinDeck removes the desktop and the packages that were installed only for it.
 
 In the **Distributions** tab, choose the distribution, and under **Screen reader in session**, choose:
 
-- **LINDA**: NVDA for Linux. Its commands, settings and add-ons are those of NVDA. Until LINDA is built, Orca starts instead.
+- **LINDA**: NVDA for Linux. Its commands, settings and add-ons are those of NVDA. Until LINDA is installed, Orca starts instead.
 - **Orca**: the GNOME screen reader.
 - **None**: no screen reader in Linux.
 
 The screen reader speaks through Linux, with eSpeak NG. Your Android screen reader keeps reading Android.
 
-### Build LINDA {#screen-readers-build}
+### Install LINDA {#screen-readers-install}
 
-LINDA is built from its source on the phone.
+On Debian 13, Ubuntu 26.04 and Fedora 45, LinDeck downloads LINDA built for the distribution.
 
 1. Install Linux and the desktop first. See [](#setup-install).
-2. In the **Linux** tab, choose **Build LINDA**. It isn't available on Gentoo.
+2. In the **Linux** tab, choose **Install LINDA**.
+
+It downloads 60 to 120 MB, installs the distribution packages LINDA needs, and takes a few minutes. When it ends, start or restart a session. To update LINDA, choose **Install LINDA** again: LinDeck's LINDA builds are updated each week when LINDA changes.
+
+If the distribution's packages are older than the ones LINDA was built with, **Install LINDA** says so: update the packages (**Update All Packages** on the **Software** screen) and try again, or build LINDA.
+
+### Build LINDA {#screen-readers-build}
+
+**Build LINDA** builds LINDA from its source on the phone, with the newest LINDA source. On Arch Linux ARM, it is the way to get LINDA. It isn't available on Gentoo.
+
+1. Install Linux and the desktop first. See [](#setup-install).
+2. In the **Linux** tab, choose **Build LINDA**.
 
 The build downloads LINDA, the Rust compiler and the build packages, and takes about an hour and a half on a phone such as the Zinwa Q25. When it ends, start or restart a session.
 
@@ -287,7 +298,7 @@ If LINDA's setting **Start after I sign in** is on, LINDA starts with the deskto
 
 ### Remove LINDA's build files {#screen-readers-clean}
 
-After LINDA is built, its source, the Rust compiler and the build packages are no longer needed. They take about 2.6 GB.
+After **Build LINDA**, LINDA's source, the Rust compiler and the build packages are no longer needed. They take about 2.6 GB.
 
 1. In the **Linux** tab, choose **Remove LINDA Build Files**.
 2. Choose **Remove**.

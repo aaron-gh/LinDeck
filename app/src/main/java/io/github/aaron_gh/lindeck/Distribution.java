@@ -89,6 +89,14 @@ enum Distribution {
         return this != GENTOO;
     }
 
+    /**
+     * Install LINDA downloads a build for this distribution (tools/linda-build): not for Arch Linux
+     * ARM, whose libraries change too often, or Gentoo.
+     */
+    boolean prebuiltLinda() {
+        return this == DEBIAN || this == UBUNTU || this == FEDORA;
+    }
+
     /** The Software screen (software.py) knows the package manager. */
     boolean softwareSupported() {
         return this != GENTOO;

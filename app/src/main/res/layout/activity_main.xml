@@ -278,6 +278,12 @@
                     android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                 <Button
+                    android:id="@+id/install_linda"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/install_linda" />
+
+                <Button
                     android:id="@+id/build_linda"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

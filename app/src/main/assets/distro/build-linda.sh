@@ -67,6 +67,11 @@ if [ -d "$SRC/.git" ]; then
 else
 	git clone --depth 1 "$REPO" "$SRC"
 fi
+# A given commit (tools/linda-build: every distribution's build from the same source).
+if [ -n "${LINDA_COMMIT:-}" ]; then
+	git -C "$SRC" fetch --depth 1 origin "$LINDA_COMMIT"
+	git -C "$SRC" checkout -q FETCH_HEAD
+fi
 
 step "Setting up Python for LINDA"
 case "$DISTRO" in

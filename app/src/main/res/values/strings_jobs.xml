@@ -18,6 +18,8 @@
     <string name="job_session_setup_done">LinDeck\'s session is set up in %1$s.</string>
     <string name="job_build_linda">Building LINDA</string>
     <string name="job_build_linda_done">LINDA is built. Start or restart the session to use it.</string>
+    <string name="job_install_linda">Installing LINDA</string>
+    <string name="job_install_linda_done">LINDA is installed. Start or restart the session to use it.</string>
     <string name="job_clean_linda">Removing LINDA Build Files</string>
     <string name="job_clean_linda_done">LINDA\'s build files are removed.</string>
     <string name="job_remove_desktop">Removing %1$s</string>

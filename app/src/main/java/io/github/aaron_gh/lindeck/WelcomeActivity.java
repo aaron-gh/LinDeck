@@ -385,7 +385,9 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         if (paths.lindaInstalled()) {
             text(getString(R.string.welcome_linda_built));
         } else if (!Settings.console(this) && "linda".equals(Settings.screenReader(this))) {
-            buildButton = action(R.string.build_linda, () -> SessionService.request(this, SessionService.ACTION_BUILD_LINDA));
+            buildButton = paths.distribution.distribution.prebuiltLinda()
+                    ? action(R.string.install_linda, () -> SessionService.request(this, SessionService.ACTION_INSTALL_LINDA))
+                    : action(R.string.build_linda, () -> SessionService.request(this, SessionService.ACTION_BUILD_LINDA));
         }
         content.addView(new JobsView(this));
         updateInstallButtons();
@@ -398,7 +400,9 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
                     paths.distribution.installLabel(this), idle);
         }
         if (buildButton != null) {
-            Jobs.button(buildButton, "build-linda", getString(R.string.build_linda), idle && paths.desktopInstalled());
+            boolean prebuilt = paths.distribution.distribution.prebuiltLinda();
+            Jobs.button(buildButton, prebuilt ? "install-linda" : "build-linda",
+                    getString(prebuilt ? R.string.install_linda : R.string.build_linda), idle && paths.desktopInstalled());
         }
     }
 
@@ -412,7 +416,7 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         runOnUiThread(() -> {
             // After a task: the page shows what is installed now.
             if (page == INSTALL_PAGE && state == SessionService.State.IDLE && Jobs.active(SessionService.installJobKey(paths.distribution)) == null
-                    && Jobs.active("build-linda") == null && (installButton != null && paths.desktopInstalled()
+                    && Jobs.active("build-linda") == null && Jobs.active("install-linda") == null && (installButton != null && paths.desktopInstalled()
                     || buildButton != null && paths.lindaInstalled())) {
                 show(page);
             } else {

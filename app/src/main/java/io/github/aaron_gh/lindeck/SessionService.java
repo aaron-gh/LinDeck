@@ -32,6 +32,8 @@ public class SessionService extends Service {
     /** Arch Linux ARM and Gentoo: LinDeck's session with the desktop the user installed (session-setup.sh). */
     static final String ACTION_SESSION_SETUP = "session_setup";
     static final String ACTION_BUILD_LINDA = "build_linda";
+    /** Downloads LINDA built for the distribution (install-linda.sh). */
+    static final String ACTION_INSTALL_LINDA = "install_linda";
     static final String ACTION_START = "start";
     static final String ACTION_STOP = "stop";
     /** Stops the session, waits for every process to end, and starts it again from a clean /tmp. */
@@ -173,6 +175,8 @@ public class SessionService extends Service {
                         c.getString(R.string.job_session_setup_done, label));
             case ACTION_BUILD_LINDA:
                 return Jobs.add("build-linda", c.getString(R.string.job_build_linda), c.getString(R.string.job_build_linda_done));
+            case ACTION_INSTALL_LINDA:
+                return Jobs.add("install-linda", c.getString(R.string.job_install_linda), c.getString(R.string.job_install_linda_done));
             case ACTION_CLEAN_LINDA_BUILD:
                 return Jobs.add("clean-linda", c.getString(R.string.job_clean_linda), c.getString(R.string.job_clean_linda_done));
             case ACTION_REMOVE_DESKTOP: {
@@ -348,6 +352,9 @@ public class SessionService extends Service {
             case ACTION_BUILD_LINDA:
                 // Builds compile in parallel: every CPU.
                 task(j, () -> runRoot(false, "/bin/bash", "/run/lindeck/distro/build-linda.sh"));
+                break;
+            case ACTION_INSTALL_LINDA:
+                task(j, () -> runRoot("/bin/bash", "/run/lindeck/distro/install-linda.sh"));
                 break;
             case ACTION_COMMAND: {
                 String cmd = intent.getStringExtra(EXTRA_COMMAND);

@@ -38,6 +38,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
     private Button session;
     private Button restart;
     private Button buildLinda;
+    private Button installLinda;
     private Button runCommand;
     private Button cleanLinda;
     /** Install buttons in the Distributions tab. */
@@ -103,6 +104,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
                 .show());
         findViewById(R.id.desktop_view).setOnClickListener(v -> startActivity(new Intent(this, DesktopViewActivity.class)));
         buildLinda = findViewById(R.id.build_linda);
+        installLinda = findViewById(R.id.install_linda);
         runCommand = findViewById(R.id.run_command);
         capture = findViewById(R.id.capture);
         captureOtherApps = findViewById(R.id.capture_other_apps);
@@ -113,6 +115,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
             else SessionService.send(this, SessionService.ACTION_STOP);
         });
         buildLinda.setOnClickListener(v -> SessionService.request(this, SessionService.ACTION_BUILD_LINDA));
+        installLinda.setOnClickListener(v -> SessionService.request(this, SessionService.ACTION_INSTALL_LINDA));
         runCommand.setOnClickListener(v -> runCommand());
         command.setOnEditorActionListener((v, id, e) -> {
             if (id == EditorInfo.IME_ACTION_GO) {
@@ -395,6 +398,9 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         for (java.util.Map.Entry<Installation, Button> e : installButtons.entrySet()) {
             Jobs.button(e.getValue(), SessionService.installJobKey(e.getKey()), e.getKey().installLabel(this), idle);
         }
+        boolean prebuilt = paths.distribution.distribution.prebuiltLinda();
+        installLinda.setVisibility(prebuilt ? View.VISIBLE : View.GONE);
+        Jobs.button(installLinda, "install-linda", getString(R.string.install_linda), idle && paths.desktopInstalled());
         // build-linda.sh installs the build packages with the package manager: not on Gentoo.
         Jobs.button(buildLinda, "build-linda", getString(R.string.build_linda),
                 idle && paths.desktopInstalled() && paths.distribution.distribution.softwareSupported());

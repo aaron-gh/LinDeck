@@ -1,0 +1,94 @@
+name: LINDA builds
+
+# Builds LINDA for Debian 13, Ubuntu 26.04 and Fedora 45 (tools/linda-build/build.sh) and publishes the
+# builds with linda.json, which Install LINDA reads (install-linda.sh), in the pre-release "linda".
+# LinDeck's update check reads only the latest release and "dev", so this release doesn't affect it.
+# Runs every Monday when LINDA has new commits, and by hand: Actions > LINDA builds > Run workflow.
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if LINDA has no new commits
+        type: boolean
+        default: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          commit=$(git ls-remote https://github.com/getlinda/linda HEAD | cut -f1)
+          built=$(gh release download linda -R "$GITHUB_REPOSITORY" -p linda.json -O - 2>/dev/null | jq -r .commit || true)
+          echo "LINDA $commit; published build: ${built:-none}"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          if [ "$FORCE" = true ] || [ "$commit" != "$built" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:trixie', 'ubuntu:resolute', 'fedora:45']
+    runs-on: ubuntu-24.04-arm
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        env:
+          LINDA_COMMIT: ${{ needs.check.outputs.commit }}
+        run: bash tools/linda-build/build.sh out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linda-${{ strategy.job-index }}
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: linda-*
+          path: out
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.check.outputs.commit }}
+        run: |
+          set -euo pipefail
+          cd out
+          jq -s --arg commit "$COMMIT" --arg built "$(date -u +%Y-%m-%d)" \
+            '{commit: $commit, built: $built, builds: (map({key: .distribution, value: .}) | from_entries)}' \
+            linda-*.json > linda.json
+          cat linda.json
+          if ! gh release view linda -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create linda -R "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "LINDA for LinDeck" \
+              --notes "LINDA built for Debian 13, Ubuntu 26.04 and Fedora 45 (aarch64) by tools/linda-build/build.sh. Install LINDA in LinDeck downloads the build for the distribution; linda.json lists them."
+          fi
+          # The archives first, so linda.json never lists one that isn't there yet.
+          gh release upload linda -R "$GITHUB_REPOSITORY" --clobber linda-*.tar.gz
+          gh release upload linda -R "$GITHUB_REPOSITORY" --clobber linda.json
