@@ -4006,7 +4006,7 @@ index 35020326e..f5cb6af29 100644
  
  // binDirName is the name of the directory holding sidecar binaries.
 diff --git a/runsc/sandbox/sandbox.go b/runsc/sandbox/sandbox.go
-index c9b5bcb7c..f39993beb 100644
+index c9b5bcb7c..8d19951da 100644
 --- a/runsc/sandbox/sandbox.go
 +++ b/runsc/sandbox/sandbox.go
 @@ -1448,7 +1448,7 @@ func (s *Sandbox) createSandboxProcess(conf *config.Config, args *Args) error {
@@ -4029,6 +4029,19 @@ index c9b5bcb7c..f39993beb 100644
  
  		// If we have CAP_SYS_ADMIN, we can create an empty chroot and
  		// bind-mount the executable inside it.
+@@ -1618,6 +1620,12 @@ func (s *Sandbox) createSandboxProcess(conf *config.Config, args *Args) error {
+ 			cmd.Stderr = os.Stderr
+ 		}
+ 	}
++	if specutils.NoHostNamespaces() && cmd.Stderr == nil {
++		// LinDeck: the Sentry's own errors, such as the Go runtime's report when Android's seccomp
++		// policy refuses a system call (SIGSYS, with the registers), go to runsc's standard error,
++		// which LinDeck logs. Its log file doesn't get them.
++		cmd.Stderr = os.Stderr
++	}
+ 	if err := s.configureStdios(conf, stdios[:]); err != nil {
+ 		return fmt.Errorf("configuring stdios: %w", err)
+ 	}
 diff --git a/runsc/specutils/namespace.go b/runsc/specutils/namespace.go
 index 47145ee65..35c79a107 100644
 --- a/runsc/specutils/namespace.go

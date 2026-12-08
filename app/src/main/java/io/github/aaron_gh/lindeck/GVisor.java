@@ -216,17 +216,15 @@ final class GVisor {
             List<String> lines = new ArrayList<>();
             try {
                 for (String line : java.nio.file.Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
-                    // glog levels: W (warning), E (error), F (fatal); panics and their stacks.
-                    if (line.startsWith("W") || line.startsWith("E") || line.startsWith("F")
-                            || line.contains("panic") || line.contains("fatal")) {
-                        lines.add(line);
-                    }
+                    // Everything but info lines (glog "I"): warnings, errors and a crash's output, such
+                    // as "SIGSYS: bad system call" with the registers (x8 is the system call number).
+                    if (!line.isEmpty() && !line.matches("^I\\d{4} .*")) lines.add(line);
                 }
             } catch (IOException e) {
                 continue;
             }
             String kind = f.getName().replaceAll("^.*\\.(boot|gofer|run)\\.txt$", "$1");
-            for (String line : lines.subList(Math.max(0, lines.size() - 15), lines.size())) {
+            for (String line : lines.subList(Math.max(0, lines.size() - 40), lines.size())) {
                 Log.line("gVisor " + kind + ": " + line);
             }
         }
