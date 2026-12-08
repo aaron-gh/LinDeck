@@ -2,15 +2,15 @@
 
 ## Get started {#getting-started}
 
-LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora or Arch Linux ARM), with a desktop, a screen reader, sound and Linux apps. You use it with a keyboard: LinDeck sends the keys of a hardware keyboard to Linux, so a desktop screen reader such as LINDA reads the Linux desktop, apps and web pages the way it does on a computer. If you prefer a command line, LinDeck can run a shell with the Fenrir console screen reader instead of a desktop.
+LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora, Arch Linux ARM or Gentoo), with a desktop, a screen reader, sound and Linux apps. You use it with a keyboard: LinDeck sends the keys of a hardware keyboard to Linux, so a desktop screen reader such as LINDA reads the Linux desktop, apps and web pages the way it does on a computer. If you prefer a command line, LinDeck can run a shell with the Fenrir console screen reader instead of a desktop.
 
-LinDeck doesn't need root. It runs Linux with proot, which redirects the files and system calls of Linux programs into the app's own storage.
+LinDeck doesn't need root. It runs Linux with proot, which redirects the files and system calls of Linux programs into the app's own storage, or in a gVisor sandbox, which runs systemd and programs that need Linux namespaces, such as Docker and Flatpak. See [](#setup-mode).
 
 ### What you need {#getting-started-needs}
 
 - A phone with Android 12 or later and a 64-bit ARM processor. Nearly every phone sold since 2019 qualifies.
 - A hardware keyboard: a Bluetooth or USB keyboard, or the built-in keyboard of a keyboard phone such as the Zinwa Q25.
-- Storage: about 2.5 GB for Debian, Ubuntu or Fedora with the MATE desktop, LINDA and Firefox, and about 3.5 GB for Arch Linux ARM. Each distribution you install takes its own storage. Building LINDA needs about 2.6 GB more until you remove its build files. See [](#screen-readers-clean).
+- Storage: about 2.5 GB for Debian, Ubuntu or Fedora with the MATE desktop, LINDA and Firefox. Arch Linux ARM's base system takes about 2 GB, and 3.5 GB with LinDeck's desktop; Gentoo's stage 3 takes about 1.2 GB. Each installation takes its own storage. Building LINDA needs about 2.6 GB more until you remove its build files. See [](#screen-readers-clean).
 - An internet connection for the first setup, which downloads about 1.5 GB.
 
 Note: Android 12 and later stop apps that run more than 32 child processes. A Linux desktop runs more than that. See [](#setup-child-processes).
@@ -36,7 +36,7 @@ The welcome guide explains what LinDeck does and takes you through the first set
 6. The keyboard capture shortcut.
 7. The session type, desktop and screen reader.
 8. The keyboard mode.
-9. Choosing a distribution, installing it, and building LINDA.
+9. Choosing a distribution and its mode, installing it, and building LINDA.
 
 Choose **Next** and **Back** to move between pages, and **Skip** to close the guide. Every setting in the guide is also in the tabs of the main screen. To open the guide again, choose **Welcome Guide** in the **App** tab.
 
@@ -64,7 +64,7 @@ The tabs:
 - **Settings**: **Keyboard layout**, **Screen size** and **Clipboard Sync**. Changes take effect the next time a session starts.
 - **Input**: the state of LinDeck Keyboard, **Accessibility Settings**, **Keyboard Capture in Other Apps**, **Keyboard and Gesture Profiles** and **Audio Input**.
 - **Linux**: **Software**, **Open Linux Files**, **Storage Access**, **Build LINDA**, **Remove LINDA Build Files**, **Terminal** and **Root command**. They apply to the distribution used for sessions.
-- **Distributions**: the installed distributions, and **Install** for the others. Choose an installed distribution to set its **Session type**, **Desktop** and **Screen reader in session**, run **Run Desktop Setup Again**, **Remove a Desktop**, or remove it.
+- **Distributions**: the installed distributions, and **Install** for the others, in each mode. Choose an installed distribution to set its **Session type**, **Desktop** and **Screen reader in session**, run **Run Desktop Setup Again** or **Remove a Desktop**, or remove it. Arch Linux ARM and Gentoo have **Set Up LinDeck's Session** instead, and Arch Linux ARM also **Install LinDeck's Desktop**.
 - **App**: **User Guide**, **Welcome Guide**, **Battery Optimization Exemption** and **Updates**.
 - **Log**: the output of sessions, installs and commands. See [](#log).
 
@@ -74,7 +74,7 @@ The tabs:
 
 1. In the **Distributions** tab, under **Not installed**, choose **Install** followed by the distribution's name and mode, such as **Install Debian 13 (proot) and Desktop**. See [](#setup-distribution) and [](#setup-mode).
 
-LinDeck downloads the distribution (about 50 MB, or 830 MB for Arch Linux ARM), then installs the desktop, the accessibility packages, Orca, Fenrir and Firefox (about 1.5 GB). This takes 15 to 30 minutes, depending on the connection and the phone. The main screen and the notification show each step with a progress bar, and the **Log** tab shows the output. See [](#getting-started-tasks).
+LinDeck downloads the distribution (about 50 MB), then installs the desktop, the accessibility packages, Orca, Fenrir and Firefox (about 1.5 GB). Arch Linux ARM (an 830 MB download) and Gentoo (250 MB) are installed as base systems without a desktop; see [](#setup-distribution). This takes 15 to 30 minutes, depending on the connection and the phone. The main screen and the notification show each step with a progress bar, and the **Log** tab shows the output. See [](#getting-started-tasks).
 
 You can turn off the screen while LinDeck installs.
 
@@ -99,8 +99,9 @@ Differences between distributions:
 - LINDA runs on Python 3.13. Debian 13 has it, with wxPython and PyGObject. Ubuntu 26.04 and Arch Linux have Python 3.14 and Fedora 45 has 3.15, so there **Build LINDA** also installs Python 3.13 (Fedora's python3.13 package, otherwise a standalone Python 3.13 in `/opt/python`), builds PyGObject for it, and downloads LinDeck's wxPython for Python 3.13 (about 20 MB) from LinDeck's releases.
 
 - KDE Plasma is available on Debian and Ubuntu only. Fedora 45 and Arch Linux have Plasma 6.8, which has no X11 session.
-- x86_64 support isn't available on Arch Linux ARM, which has no box64 package.
-- On Fedora and Arch Linux, LinDeck installs Fenrir from its source, at the release Debian has, into `/opt/fenrir`.
+- x86_64 support isn't available on Arch Linux ARM and Gentoo, which have no box64 package, or in gVisor installations.
+- On Fedora and Arch Linux, LinDeck installs Fenrir from its source, at the release Debian has, into `/opt/fenrir`. On Gentoo it does the same for console mode, after you install git, speech-dispatcher and Fenrir's Python modules (evdev, pyudev, dbus-python, pyte, setproctitle, pexpect and pyperclip) with emerge.
+- **Build LINDA** isn't available on Gentoo.
 - The Arch Linux ARM download is checked against the signature of the Arch Linux ARM Build System key.
 
 ### Choose a mode {#setup-mode}
@@ -243,7 +244,7 @@ The session type takes effect the next time a session starts.
 
 ### Choose a desktop {#sessions-desktop}
 
-In the **Distributions** tab, choose the distribution, and under **Desktop**, choose one of these desktops. LinDeck installs a desktop the first time you start a session with it.
+In the **Distributions** tab, choose the distribution, and under **Desktop**, choose one of these desktops. On Debian, Ubuntu and Fedora, LinDeck installs a desktop the first time you start a session with it. On Arch Linux ARM and Gentoo, the list shows the desktops that are installed; install others with pacman or emerge. See [](#setup-own-desktop).
 
 - **MATE**: a traditional desktop with a menu bar and panels. LINDA is developed on MATE.
 - **Xfce**: a light desktop similar to MATE.
@@ -252,9 +253,11 @@ In the **Distributions** tab, choose the distribution, and under **Desktop**, ch
 - **GNOME Flashback**: the GNOME panels and apps with the Metacity window manager.
 - **KDE Plasma**: the Plasma desktop. It needs more storage and memory than the others. Debian and Ubuntu only.
 
-GNOME Shell, the standard GNOME desktop, isn't available: it needs Wayland or graphics acceleration, and a system service manager, which LinDeck doesn't have.
+GNOME Shell, the standard GNOME desktop, isn't available: it needs Wayland or graphics acceleration, which LinDeck doesn't have.
 
 ### Remove a desktop {#sessions-remove-desktop}
+
+On Debian, Ubuntu and Fedora:
 
 1. In the **Distributions** tab, choose the distribution, then choose **Remove a Desktop**. The list shows the desktops that are installed, except the one chosen under **Desktop**.
 2. Choose a desktop, then choose **Remove**.
@@ -276,7 +279,7 @@ The screen reader speaks through Linux, with eSpeak NG. Your Android screen read
 LINDA is built from its source on the phone.
 
 1. Install Linux and the desktop first. See [](#setup-install).
-2. In the **Linux** tab, choose **Build LINDA**.
+2. In the **Linux** tab, choose **Build LINDA**. It isn't available on Gentoo.
 
 The build downloads LINDA, the Rust compiler and the build packages, and takes about an hour and a half on a phone such as the Zinwa Q25. When it ends, start or restart a session.
 
@@ -438,14 +441,14 @@ Selected text in Linux (the primary selection, pasted with the middle mouse butt
 
 ## Software {#software}
 
-Each distribution has thousands of apps. To install and remove them, choose **Software** in the **Linux** tab. It uses the package manager of the chosen distribution: apt on Debian and Ubuntu, dnf on Fedora, pacman on Arch Linux ARM.
+Each distribution has thousands of apps. To install and remove them, choose **Software** in the **Linux** tab. It uses the package manager of the chosen distribution: apt on Debian and Ubuntu, dnf on Fedora, pacman on Arch Linux ARM. On Gentoo, install software with emerge in **Terminal**.
 
 - To find an app, type a word in the search field and choose **Search**. With no search, the list shows suggested apps such as Firefox, Thunderbird and LibreOffice.
 - To install or remove an app, choose it in the list.
 - **Installed Applications** lists the apps with a menu entry. Choose one to open it in the running session.
 - **Install .deb File** (Debian and Ubuntu), **Install .rpm File** (Fedora) or **Install .pkg.tar.zst File** (Arch Linux ARM) installs a package file from the phone's storage.
 - **Install AppImage** installs an AppImage for 64-bit ARM or x86_64. An x86_64 AppImage installs x86_64 support first if it isn't installed.
-- **Install x86_64 Support** installs box64, and on Debian and Ubuntu adds amd64 packages to apt. The button is hidden once box64 is installed, and on Arch Linux ARM.
+- **Install x86_64 Support** installs box64, and on Debian and Ubuntu adds amd64 packages to apt. The button is hidden once box64 is installed, on Arch Linux ARM, and in gVisor installations.
 - **Update All Packages** updates the distribution and every app.
 
 Installs and removals show at the top of the **Software** screen with a progress bar. While a package installs or is removed, the list shows it as "installing" or "removing". See [](#getting-started-tasks).
@@ -488,7 +491,7 @@ The source is 48 kHz, 16-bit stereo. Changes apply during a session. While Linux
 
 ## Console mode {#console}
 
-In console mode, LinDeck runs a shell with the Fenrir console screen reader instead of a desktop. Fenrir uses the Speakup key layout. In the **Distributions** tab, choose the distribution, choose **Console** under **Session type**, then start a session. LinDeck installs Fenrir the first time if it isn't installed.
+In console mode, LinDeck runs a shell with the Fenrir console screen reader instead of a desktop. Fenrir uses the Speakup key layout. In the **Distributions** tab, choose the distribution, choose **Console** under **Session type**, then start a session. LinDeck installs Fenrir the first time if it isn't installed. On Arch Linux ARM and Gentoo, choose **Set Up LinDeck's Session** or **Install LinDeck's Desktop** first; on Gentoo, also see [](#setup-distribution).
 
 The review keys are on the numeric keypad:
 

@@ -1,32 +1,34 @@
 # LinDeck
 
-LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora or Arch Linux ARM), with a desktop, a screen reader, sound and Linux apps. You use it with a keyboard: LinDeck sends the keys of a hardware keyboard to Linux, so a desktop screen reader such as LINDA reads the Linux desktop, apps and web pages the way it does on a computer. LinDeck doesn't need root.
+LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora, Arch Linux ARM or Gentoo), with a desktop, a screen reader, sound and Linux apps. You use it with a keyboard: LinDeck sends the keys of a hardware keyboard to Linux, so a desktop screen reader such as LINDA reads the Linux desktop, apps and web pages the way it does on a computer. LinDeck doesn't need root.
 
 The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature. The same guide is in the app: choose **User Guide** in the **App** tab.
 
 ## Features
 
 - Three modes for each installation: proot (the fastest desktop and screen reader), hybrid (the desktop under proot; systemd, Docker and system services in a gVisor sandbox) and gVisor (everything in the sandbox, with systemd, Docker, Flatpak, Snap and Linux namespaces).
-- Gentoo stage 3, for users who build their system themselves: LinDeck installs the base system with a root shell in **Terminal**.
-- Debian 13, Ubuntu 26.04 LTS, Fedora 45 or Arch Linux ARM, each installed separately, with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma desktop (Plasma on Debian and Ubuntu only).
+- Debian 13, Ubuntu 26.04 LTS or Fedora 45, each installed separately, with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma desktop (Plasma on Debian and Ubuntu only).
+- Arch Linux ARM and Gentoo stage 3 as base systems, for users who build their system themselves, with a root shell in **Terminal**. LinDeck's session starts the desktop you install; on Arch Linux ARM, LinDeck can also install its own desktop.
 - LINDA, the NVDA screen reader for Linux, or Orca. A console mode runs a shell with the Fenrir screen reader and Speakup keys.
 - Every key of a hardware keyboard goes to Linux, including Alt+Tab and the Windows key. Meta+Grave, or holding Back, switches the keyboard between Linux and Android.
 - Keyboard profiles add commands to keys that are pressed, held or pressed twice. Profiles for phone keyboards add Ctrl, Escape, Tab, numbers and symbols, and other profiles put LINDA commands, navigation keys and desktop shortcuts on single letters.
 - Gesture profiles turn touch gestures into keys, such as the browse mode letters for web pages.
 - **Type Text** sends text typed or dictated with Android to Linux.
+- Braille displays connected to SandFly work in Linux through BRLTTY, with Orca and LINDA.
+- **Terminal**: a root shell whose output the Android screen reader reads, with command history.
 - Linux sound plays through Android, and Linux programs record from Android audio input devices, with a choice of device and audio source (Microphone, Camcorder, Unprocessed and others).
 - **Desktop View** shows the desktop on the phone's screen, with touch as a touchpad or direct pointing, and a connected mouse.
 - Android's Files app and file pickers show the Linux home folder. With All files access, Linux has the phone's storage at `/sdcard`.
 - Clipboard sync: text copied in Linux goes to the Android clipboard, and Android text goes to Linux.
 - The **Software** screen installs the distribution's apps, package files and AppImages. `sudo` works in a terminal.
-- x86_64 Linux programs and AppImages run through box64, after **Install x86_64 Support** on the **Software** screen (not on Arch Linux ARM).
+- x86_64 Linux programs and AppImages run through box64, after **Install x86_64 Support** on the **Software** screen (not on Arch Linux ARM, Gentoo or in gVisor installations).
 - LinDeck updates itself from GitHub releases, with a choice of stable releases or development builds.
 
 ## Requirements
 
 - Android 12 or later on a phone with a 64-bit ARM processor.
 - A hardware keyboard: Bluetooth, USB, or the built-in keyboard of a keyboard phone.
-- About 2.5 GB of storage, and 2.6 GB more while LINDA is being built.
+- About 2.5 GB of storage for each installation with a desktop, and 2.6 GB more while LINDA is being built.
 - An internet connection for the first setup.
 
 ## Get started
@@ -63,6 +65,8 @@ native/gvisor/build.sh       # gVisor for hybrid and gVisor installations (Go an
 ./gradlew :app:testDebugUnitTest
 ```
 
+Installation IDs are the distribution (`debian`, `ubuntu`, `fedora`, `arch`, `gentoo`) for proot, with `-hybrid` or `-gvisor` for the other modes. `hostcommand` runs Android's `sh` in the app process, in the app's files folder. In debug builds, `files/run/gvisor-flags` adds `runsc` flags, such as `--debug --strace`, at the next sandbox start; the logs are in `files/gvisor/log`.
+
 Builds are signed with the key in `~/.android/lindeck-release.jks` (or `LINDECK_KEYSTORE`), with its password in `LINDECK_KEY_PASSWORD` or, on a Mac, the Keychain item "LinDeck Android signing key". Without the key, builds are signed with the debug key and don't update published builds.
 
 Each push to `master` publishes a development build as the `dev` pre-release. A tag `v<version>` that matches `lindeckVersion` in `app/build.gradle` publishes a stable release, with notes from `release-notes/<version>.md`.
@@ -70,9 +74,11 @@ Each push to `master` publishes a development build as the `dev` pre-release. A 
 Debug builds accept these commands from adb:
 
 ```
-adb shell am start-foreground-service -a start|stop|restart|install|setup|build_linda -n io.github.aaron_gh.lindeck/.SessionService
+adb shell am start-foreground-service -a start|stop|restart|build_linda -n io.github.aaron_gh.lindeck/.SessionService
+adb shell am start-foreground-service -a install|setup|session_setup|remove_distribution --es distribution debian-hybrid -n io.github.aaron_gh.lindeck/.SessionService
 adb shell am start-foreground-service -a command --es command 'uname -a' -n io.github.aaron_gh.lindeck/.SessionService
 adb shell am start-foreground-service -a usercommand --es command 'id' -n io.github.aaron_gh.lindeck/.SessionService
+adb shell am start-foreground-service -a hostcommand --es command 'ls gvisor/log' -n io.github.aaron_gh.lindeck/.SessionService
 adb shell am start-foreground-service -a text --es text 'ls\n' -n io.github.aaron_gh.lindeck/.SessionService
 adb shell am start-foreground-service -a key --ei key 110 -n io.github.aaron_gh.lindeck/.SessionService
 adb shell am start-foreground-service -a clipboard -n io.github.aaron_gh.lindeck/.SessionService

@@ -6,8 +6,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Turns the user guide's Markdown into HTML: headings with {#id} anchors, paragraphs, lists, code
- * blocks, **bold**, `code` and links. A link with no text to "#id", "[](#id)", takes the title of
+ * Turns the user guide's Markdown into HTML: headings with {#id} anchors, paragraphs, lists, tables
+ * (the first row is the header), code blocks, **bold**, `code` and links. A link with no text to "#id", "[](#id)", takes the title of
  * that heading, as in the SandFly user guide.
  */
 final class Markdown {
@@ -27,6 +27,7 @@ final class Markdown {
         StringBuilder para = new StringBuilder();
         String list = null;
         boolean code = false;
+        boolean table = false;
         for (String line : md.split("\n")) {
             if (line.startsWith("```")) {
                 flush(out, para, titles);
@@ -38,6 +39,29 @@ final class Markdown {
             if (code) {
                 out.append(escape(line)).append('\n');
                 continue;
+            }
+            if (line.startsWith("|")) {
+                if (!table) {
+                    flush(out, para, titles);
+                    list = closeList(out, list);
+                    out.append("<table>\n");
+                }
+                // The row under the header, such as |---|---|, only marks it.
+                if (!line.matches("^[|:\\s-]+$")) {
+                    String cell = table ? "td" : "th";
+                    out.append("<tr>");
+                    for (String c : line.replaceAll("^\\||\\|\\s*$", "").split("\\|", -1)) {
+                        out.append('<').append(cell).append('>').append(inline(c.trim(), titles))
+                                .append("</").append(cell).append('>');
+                    }
+                    out.append("</tr>\n");
+                }
+                table = true;
+                continue;
+            }
+            if (table) {
+                out.append("</table>\n");
+                table = false;
             }
             Matcher h = HEADING.matcher(line);
             if (h.matches()) {
@@ -78,6 +102,7 @@ final class Markdown {
         }
         flush(out, para, titles);
         closeList(out, list);
+        if (table) out.append("</table>\n");
         return out.toString();
     }
 

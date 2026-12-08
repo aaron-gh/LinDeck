@@ -19,6 +19,12 @@ public class MarkdownTest {
         assertTrue(html, html.contains("<pre><code>adb shell\n</code></pre>"));
     }
 
+    @Test public void tables() {
+        String html = Markdown.toHtml("Modes:\n\n| | proot | gVisor |\n|---|---|---|\n| Docker | no | **yes** |\n\nAfter.\n");
+        assertTrue(html, html.contains("<p>Modes:</p>\n<table>\n<tr><th></th><th>proot</th><th>gVisor</th></tr>\n"
+                + "<tr><td>Docker</td><td>no</td><td><strong>yes</strong></td></tr>\n</table>\n<p>After.</p>"));
+    }
+
     @Test public void everyLinkInTheUserGuideHasATarget() throws Exception {
         String md = new String(Files.readAllBytes(Paths.get("../docs/user-guide/user-guide.md")), StandardCharsets.UTF_8);
         java.util.regex.Matcher links = java.util.regex.Pattern.compile("\\]\\(#([\\w-]+)\\)").matcher(md);

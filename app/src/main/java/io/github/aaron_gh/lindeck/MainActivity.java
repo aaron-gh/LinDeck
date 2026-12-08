@@ -395,7 +395,9 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         for (java.util.Map.Entry<Installation, Button> e : installButtons.entrySet()) {
             Jobs.button(e.getValue(), SessionService.installJobKey(e.getKey()), e.getKey().installLabel(this), idle);
         }
-        Jobs.button(buildLinda, "build-linda", getString(R.string.build_linda), idle && paths.desktopInstalled());
+        // build-linda.sh installs the build packages with the package manager: not on Gentoo.
+        Jobs.button(buildLinda, "build-linda", getString(R.string.build_linda),
+                idle && paths.desktopInstalled() && paths.distribution.distribution.softwareSupported());
         Jobs.button(cleanLinda, "clean-linda", getString(R.string.clean_linda_build), rootfs);
         findViewById(R.id.open_linux_files).setEnabled(paths.desktopInstalled());
         Jobs.button(runCommand, "command", getString(R.string.run_command), !(state == SessionService.State.WORKING) && rootfs);

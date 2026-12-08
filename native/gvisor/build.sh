@@ -25,6 +25,9 @@ for p in "$here"/patches/*.patch; do
 	if git -C "$src" apply --check "$p" 2>/dev/null; then
 		git -C "$src" apply "$p"
 		echo "Applied $(basename "$p")"
+	elif ! git -C "$src" apply --reverse --check "$p" 2>/dev/null; then
+		echo "$(basename "$p") doesn't apply to $src" >&2
+		exit 1
 	fi
 done
 

@@ -4,7 +4,7 @@ plugins {
 
 // LinDeck's version. A stable release is built with -Plindeck.release=true and tagged
 // v<version>; other builds are <version>-dev. Raise it after each stable release.
-def lindeckVersion = "0.1.1"
+def lindeckVersion = "0.2.0"
 def isRelease = providers.gradleProperty("lindeck.release").getOrElse("false") == "true"
 
 def gitOutput = { List<String> args ->
