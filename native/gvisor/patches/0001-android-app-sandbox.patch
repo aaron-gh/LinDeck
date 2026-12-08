@@ -1,0 +1,3370 @@
+diff --git a/pkg/sentry/devices/kgslproxy/dmaheap.go b/pkg/sentry/devices/kgslproxy/dmaheap.go
+new file mode 100644
+index 0000000..f0f65c8
+--- /dev/null
++++ b/pkg/sentry/devices/kgslproxy/dmaheap.go
+@@ -0,0 +1,209 @@
++package kgslproxy
++
++import (
++	"runtime"
++	"unsafe"
++
++	"golang.org/x/sys/unix"
++	"gvisor.dev/gvisor/pkg/abi/linux"
++	"gvisor.dev/gvisor/pkg/context"
++	"gvisor.dev/gvisor/pkg/errors/linuxerr"
++	"gvisor.dev/gvisor/pkg/fdnotifier"
++	"gvisor.dev/gvisor/pkg/hostarch"
++	"gvisor.dev/gvisor/pkg/log"
++	"gvisor.dev/gvisor/pkg/sentry/arch"
++	"gvisor.dev/gvisor/pkg/sentry/fsutil"
++	"gvisor.dev/gvisor/pkg/sentry/kernel"
++	"gvisor.dev/gvisor/pkg/sentry/kernel/auth"
++	"gvisor.dev/gvisor/pkg/sentry/memmap"
++	"gvisor.dev/gvisor/pkg/sentry/vfs"
++	"gvisor.dev/gvisor/pkg/usermem"
++	"gvisor.dev/gvisor/pkg/waiter"
++)
++
++// DMA heaps (/dev/dma_heap/*): Turnip allocates exportable GPU memory there.
++
++type dmaHeapDevice struct{ path string }
++
++// RegisterDmaHeap registers a DMA heap device; opens go to path on the host.
++func RegisterDmaHeap(vfsObj *vfs.VirtualFilesystem, path string, major, minor uint32) error {
++	if vfsObj.IsDeviceRegistered(vfs.CharDevice, major, minor) {
++		return nil
++	}
++	return vfsObj.RegisterDevice(vfs.CharDevice, major, minor, &dmaHeapDevice{path: path}, &vfs.RegisterDeviceOptions{GroupName: "dma_heap"})
++}
++
++// Open implements vfs.Device.Open.
++func (dev *dmaHeapDevice) Open(ctx context.Context, mnt *vfs.Mount, vfsd *vfs.Dentry, opts vfs.OpenOptions) (*vfs.FileDescription, error) {
++	hostFD, err := unix.Open(dev.path, unix.O_RDONLY|unix.O_CLOEXEC, 0)
++	if err != nil {
++		log.Warningf("kgslproxy: open %s: %v", dev.path, err)
++		return nil, err
++	}
++	fd := &dmaHeapFD{hostFD: int32(hostFD)}
++	if err := fd.vfsfd.Init(fd, opts.Flags, auth.CredentialsFromContext(ctx), mnt, vfsd, &vfs.FileDescriptionOptions{
++		UseDentryMetadata: true,
++		SpecialFile:       true,
++	}); err != nil {
++		unix.Close(hostFD)
++		return nil, err
++	}
++	return &fd.vfsfd, nil
++}
++
++type dmaHeapFD struct {
++	vfsfd vfs.FileDescription
++	vfs.FileDescriptionDefaultImpl
++	vfs.DentryMetadataFileDescriptionImpl
++	vfs.NoLockFD
++
++	hostFD int32
++}
++
++// Release implements vfs.FileDescriptionImpl.Release.
++func (fd *dmaHeapFD) Release(context.Context) { unix.Close(int(fd.hostFD)) }
++
++const dmaHeapAllocSize = 24 // len u64, fd u32 @8, fd_flags u32 @12, heap_flags u64 @16
++
++// Ioctl implements vfs.FileDescriptionImpl.Ioctl: DMA_HEAP_IOCTL_ALLOC.
++func (fd *dmaHeapFD) Ioctl(ctx context.Context, uio usermem.IO, sysno uintptr, args arch.SyscallArguments) (uintptr, error) {
++	t := kernel.TaskFromContext(ctx)
++	cmd := args[1].Uint()
++	argPtr := args[2].Pointer()
++	if t == nil || iocTypeOf(cmd) != 'H' || linux.IOC_NR(cmd) != 0 || linux.IOC_SIZE(cmd) != dmaHeapAllocSize {
++		return 0, linuxerr.ENOTTY
++	}
++	arg := make([]byte, dmaHeapAllocSize)
++	if _, err := t.CopyInBytes(argPtr, arg); err != nil {
++		return 0, err
++	}
++	flags := le.Uint32(arg[12:])
++	le.PutUint32(arg[12:], flags|unix.O_CLOEXEC)
++	r, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd.hostFD), uintptr(cmd), uintptr(unsafe.Pointer(&arg[0])))
++	runtime.KeepAlive(arg)
++	if errno != 0 {
++		return r, errno
++	}
++	gfd, err := newDmabufFD(t, int32(le.Uint32(arg[8:])), flags&unix.O_CLOEXEC != 0)
++	if err != nil {
++		return 0, err
++	}
++	le.PutUint32(arg[8:], uint32(gfd))
++	le.PutUint32(arg[12:], flags)
++	if _, err := t.CopyOutBytes(argPtr, arg); err != nil {
++		return 0, err
++	}
++	return r, nil
++}
++
++// dmabufFD is a host dma-buf FD.
++type dmabufFD struct {
++	vfsfd vfs.FileDescription
++	vfs.FileDescriptionDefaultImpl
++	vfs.DentryMetadataFileDescriptionImpl
++	vfs.NoLockFD
++	memmap.MappableNoTrackMappings
++	memmap.MappableNoHugepages
++
++	hostFD     int32
++	queue      waiter.Queue
++	memmapFile fsutil.MmapNoInternalFile
++}
++
++func newDmabufFD(t *kernel.Task, hostFD int32, cloexec bool) (int32, error) {
++	fd := &dmabufFD{hostFD: hostFD}
++	if err := fdnotifier.AddFD(hostFD, &fd.queue); err != nil {
++		unix.Close(int(hostFD))
++		return -1, err
++	}
++	vd := t.Kernel().VFS().NewAnonVirtualDentry("dmabuf")
++	defer vd.DecRef(t)
++	if err := fd.vfsfd.Init(fd, linux.O_RDWR, auth.CredentialsFromContext(t), vd.Mount(), vd.Dentry(), &vfs.FileDescriptionOptions{
++		UseDentryMetadata: true,
++	}); err != nil {
++		fdnotifier.RemoveFD(hostFD)
++		unix.Close(int(hostFD))
++		return -1, err
++	}
++	fd.memmapFile.SetFD(int(hostFD))
++	defer fd.vfsfd.DecRef(t)
++	return t.NewFDFrom(0, &fd.vfsfd, kernel.FDFlags{CloseOnExec: cloexec})
++}
++
++// Release implements vfs.FileDescriptionImpl.Release.
++func (fd *dmabufFD) Release(context.Context) {
++	fdnotifier.RemoveFD(fd.hostFD)
++	fd.memmapFile.Closer = &fd.memmapFile
++	fd.memmapFile.MappableRelease()
++}
++
++// EventRegister implements waiter.Waitable.EventRegister.
++func (fd *dmabufFD) EventRegister(e *waiter.Entry) error {
++	fd.queue.EventRegister(e)
++	if err := fdnotifier.UpdateFD(fd.hostFD); err != nil {
++		fd.queue.EventUnregister(e)
++		return err
++	}
++	return nil
++}
++
++// EventUnregister implements waiter.Waitable.EventUnregister.
++func (fd *dmabufFD) EventUnregister(e *waiter.Entry) {
++	fd.queue.EventUnregister(e)
++	_ = fdnotifier.UpdateFD(fd.hostFD)
++}
++
++// Readiness implements waiter.Waitable.Readiness.
++func (fd *dmabufFD) Readiness(mask waiter.EventMask) waiter.EventMask {
++	return fdnotifier.NonBlockingPoll(fd.hostFD, mask)
++}
++
++// Epollable implements vfs.FileDescriptionImpl.Epollable.
++func (fd *dmabufFD) Epollable() bool { return true }
++
++// Seek implements vfs.FileDescriptionImpl.Seek (lseek(SEEK_END) gives the size).
++func (fd *dmabufFD) Seek(ctx context.Context, offset int64, whence int32) (int64, error) {
++	return unix.Seek(int(fd.hostFD), offset, int(whence))
++}
++
++// ConfigureMMap implements vfs.FileDescriptionImpl.ConfigureMMap.
++func (fd *dmabufFD) ConfigureMMap(ctx context.Context, opts *memmap.MMapOpts) error {
++	return vfs.GenericProxyDeviceConfigureMMap(&fd.vfsfd, fd, opts)
++}
++
++// Translate implements memmap.Mappable.Translate.
++func (fd *dmabufFD) Translate(ctx context.Context, required, optional memmap.MappableRange, at hostarch.AccessType) ([]memmap.Translation, error) {
++	return []memmap.Translation{{Source: optional, File: &fd.memmapFile, Offset: optional.Start, Perms: hostarch.AnyAccess}}, nil
++}
++
++// InvalidateUnsavable implements memmap.Mappable.InvalidateUnsavable.
++func (fd *dmabufFD) InvalidateUnsavable(ctx context.Context) error { return nil }
++
++// Ioctl implements vfs.FileDescriptionImpl.Ioctl: dma-buf ioctls ('b') with
++// no pointers (DMA_BUF_IOCTL_SYNC, SET_NAME).
++func (fd *dmabufFD) Ioctl(ctx context.Context, uio usermem.IO, sysno uintptr, args arch.SyscallArguments) (uintptr, error) {
++	t := kernel.TaskFromContext(ctx)
++	cmd := args[1].Uint()
++	argPtr := args[2].Pointer()
++	if t == nil || iocTypeOf(cmd) != 'b' {
++		return 0, linuxerr.ENOTTY
++	}
++	size := linux.IOC_SIZE(cmd)
++	arg := make([]byte, size+8)
++	if iocDirOf(cmd)&linux.IOC_WRITE != 0 && size > 0 {
++		if _, err := t.CopyInBytes(argPtr, arg[:size]); err != nil {
++			return 0, err
++		}
++	}
++	r, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd.hostFD), uintptr(cmd), uintptr(unsafe.Pointer(&arg[0])))
++	runtime.KeepAlive(arg)
++	if errno != 0 {
++		return r, errno
++	}
++	if iocDirOf(cmd)&linux.IOC_READ != 0 && size > 0 {
++		if _, err := t.CopyOutBytes(argPtr, arg[:size]); err != nil {
++			return 0, err
++		}
++	}
++	return r, nil
++}
+diff --git a/pkg/sentry/devices/kgslproxy/kgslproxy.go b/pkg/sentry/devices/kgslproxy/kgslproxy.go
+new file mode 100644
+index 0000000..db4cbc0
+--- /dev/null
++++ b/pkg/sentry/devices/kgslproxy/kgslproxy.go
+@@ -0,0 +1,639 @@
++// Package kgslproxy passes the Qualcomm KGSL GPU device (/dev/kgsl-3d0)
++// through to the host. Ioctl arguments that hold pointers to application
++// memory are copied into Sentry memory and the pointers replaced; GPU buffers
++// are mapped from the host device FD. Fence FDs returned by the device are
++// host FDs wrapped in Sentry files.
++package kgslproxy
++
++import (
++	"encoding/binary"
++	"fmt"
++	"runtime"
++	"unsafe"
++
++	"golang.org/x/sys/unix"
++	"gvisor.dev/gvisor/pkg/abi/linux"
++	"gvisor.dev/gvisor/pkg/context"
++	"gvisor.dev/gvisor/pkg/errors/linuxerr"
++	"gvisor.dev/gvisor/pkg/fdnotifier"
++	"gvisor.dev/gvisor/pkg/hostarch"
++	"gvisor.dev/gvisor/pkg/log"
++	"gvisor.dev/gvisor/pkg/sentry/arch"
++	"gvisor.dev/gvisor/pkg/sentry/fsutil"
++	"gvisor.dev/gvisor/pkg/sentry/kernel"
++	"gvisor.dev/gvisor/pkg/sentry/kernel/auth"
++	"gvisor.dev/gvisor/pkg/sentry/memmap"
++	"gvisor.dev/gvisor/pkg/sentry/vfs"
++	"gvisor.dev/gvisor/pkg/usermem"
++	"gvisor.dev/gvisor/pkg/waiter"
++)
++
++const (
++	iocType = 0x09
++
++	nrGetProperty     = 0x02
++	nrTimestampEvent  = 0x33
++	nrPerfcounterRead = 0x3B
++	nrGpuobjAlloc     = 0x45
++	nrGpuobjFree      = 0x46
++	nrGpuobjImport    = 0x48
++	nrGpuCommand      = 0x4A
++	nrBindRanges      = 0x56
++	nrAuxCommand      = 0x57
++
++	syncpointFence    = 1
++	syncpointTimeline = 2
++
++	timestampEventFence = 2
++
++	auxBind      = 1 << 0
++	auxTimeline  = 1 << 1
++
++	gpuobjFreeOnEvent = 1
++	gpuEventFence     = 2
++)
++
++var le = binary.LittleEndian
++
++func iocTypeOf(cmd uint32) uint32 { return (cmd >> linux.IOC_TYPESHIFT) & 0xff }
++func iocDirOf(cmd uint32) uint32  { return cmd >> linux.IOC_DIRSHIFT }
++
++type kgslDevice struct {
++	path string
++}
++
++// Register registers the device for major:minor; opens go to path on the host.
++func Register(vfsObj *vfs.VirtualFilesystem, path string, major, minor uint32) error {
++	if vfsObj.IsDeviceRegistered(vfs.CharDevice, major, minor) {
++		return nil
++	}
++	return vfsObj.RegisterDevice(vfs.CharDevice, major, minor, &kgslDevice{path: path}, &vfs.RegisterDeviceOptions{
++		GroupName: "kgsl",
++	})
++}
++
++// Open implements vfs.Device.Open.
++func (dev *kgslDevice) Open(ctx context.Context, mnt *vfs.Mount, vfsd *vfs.Dentry, opts vfs.OpenOptions) (*vfs.FileDescription, error) {
++	hostFD, err := unix.Open(dev.path, unix.O_RDWR|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
++	if err != nil {
++		log.Warningf("kgslproxy: open %s: %v", dev.path, err)
++		return nil, err
++	}
++	fd := &kgslFD{hostFD: int32(hostFD)}
++	if err := fdnotifier.AddFD(int32(hostFD), &fd.queue); err != nil {
++		unix.Close(hostFD)
++		return nil, err
++	}
++	if err := fd.vfsfd.Init(fd, opts.Flags, auth.CredentialsFromContext(ctx), mnt, vfsd, &vfs.FileDescriptionOptions{
++		UseDentryMetadata: true,
++		SpecialFile:       true,
++	}); err != nil {
++		fdnotifier.RemoveFD(int32(hostFD))
++		unix.Close(hostFD)
++		return nil, err
++	}
++	fd.memmapFile.SetFD(hostFD)
++	return &fd.vfsfd, nil
++}
++
++type kgslFD struct {
++	vfsfd vfs.FileDescription
++	vfs.FileDescriptionDefaultImpl
++	vfs.DentryMetadataFileDescriptionImpl
++	vfs.NoLockFD
++	memmap.MappableNoTrackMappings
++	memmap.MappableNoHugepages
++
++	hostFD     int32
++	queue      waiter.Queue
++	memmapFile fsutil.MmapNoInternalFile
++}
++
++// Release implements vfs.FileDescriptionImpl.Release.
++func (fd *kgslFD) Release(context.Context) {
++	fdnotifier.RemoveFD(fd.hostFD)
++	fd.memmapFile.Closer = &fd.memmapFile
++	fd.memmapFile.MappableRelease() // eventually closes fd.hostFD
++}
++
++// EventRegister implements waiter.Waitable.EventRegister.
++func (fd *kgslFD) EventRegister(e *waiter.Entry) error {
++	fd.queue.EventRegister(e)
++	if err := fdnotifier.UpdateFD(fd.hostFD); err != nil {
++		fd.queue.EventUnregister(e)
++		return err
++	}
++	return nil
++}
++
++// EventUnregister implements waiter.Waitable.EventUnregister.
++func (fd *kgslFD) EventUnregister(e *waiter.Entry) {
++	fd.queue.EventUnregister(e)
++	_ = fdnotifier.UpdateFD(fd.hostFD)
++}
++
++// Readiness implements waiter.Waitable.Readiness.
++func (fd *kgslFD) Readiness(mask waiter.EventMask) waiter.EventMask {
++	return fdnotifier.NonBlockingPoll(fd.hostFD, mask)
++}
++
++// Epollable implements vfs.FileDescriptionImpl.Epollable.
++func (fd *kgslFD) Epollable() bool { return true }
++
++// ConfigureMMap implements vfs.FileDescriptionImpl.ConfigureMMap.
++func (fd *kgslFD) ConfigureMMap(ctx context.Context, opts *memmap.MMapOpts) error {
++	return vfs.GenericProxyDeviceConfigureMMap(&fd.vfsfd, fd, opts)
++}
++
++// Translate implements memmap.Mappable.Translate.
++func (fd *kgslFD) Translate(ctx context.Context, required, optional memmap.MappableRange, at hostarch.AccessType) ([]memmap.Translation, error) {
++	return []memmap.Translation{{
++		Source: optional,
++		File:   &fd.memmapFile,
++		Offset: optional.Start,
++		Perms:  hostarch.AnyAccess,
++	}}, nil
++}
++
++// InvalidateUnsavable implements memmap.Mappable.InvalidateUnsavable.
++func (fd *kgslFD) InvalidateUnsavable(ctx context.Context) error { return nil }
++
++// marshal holds Sentry copies of application buffers for one ioctl.
++type marshal struct {
++	t    *kernel.Task
++	bufs [][]byte
++	outs []func() error
++}
++
++func (m *marshal) in(addr uint64, n uint64) ([]byte, error) {
++	if n > 64<<20 {
++		return nil, linuxerr.EINVAL
++	}
++	b := make([]byte, n+1) // +1: never a nil pointer for n == 0
++	if n > 0 && addr != 0 {
++		if _, err := m.t.CopyInBytes(hostarch.Addr(addr), b[:n]); err != nil {
++			return nil, err
++		}
++	}
++	m.bufs = append(m.bufs, b)
++	return b, nil
++}
++
++// inOut copies a buffer in and back out after the ioctl.
++func (m *marshal) inOut(addr uint64, n uint64) ([]byte, error) {
++	b, err := m.in(addr, n)
++	if err != nil {
++		return nil, err
++	}
++	if addr != 0 && n > 0 {
++		m.outs = append(m.outs, func() error {
++			_, err := m.t.CopyOutBytes(hostarch.Addr(addr), b[:n])
++			return err
++		})
++	}
++	return b, nil
++}
++
++func ptr(b []byte) uint64 { return uint64(uintptr(unsafe.Pointer(&b[0]))) }
++
++// ptrOrNull is ptr(b), or 0 when the application passed NULL.
++func ptrOrNull(app uint64, b []byte) uint64 {
++	if app == 0 {
++		return 0
++	}
++	return ptr(b)
++}
++
++// hostFenceFD returns the host FD behind application fence fd.
++func hostFenceFD(t *kernel.Task, fd int32) (int32, error) {
++	f := t.GetFile(fd)
++	if f == nil {
++		return -1, linuxerr.EBADF
++	}
++	defer f.DecRef(t)
++	switch impl := f.Impl().(type) {
++	case *fenceFD:
++		return impl.hostFD, nil
++	case *dmabufFD:
++		return impl.hostFD, nil
++	}
++	return -1, linuxerr.EINVAL
++}
++
++// replaceFD rewrites the int32 application FD at b[off:] with its host FD.
++func replaceFD(t *kernel.Task, b []byte, off int) error {
++	h, err := hostFenceFD(t, int32(le.Uint32(b[off:])))
++	if err != nil {
++		return err
++	}
++	le.PutUint32(b[off:], uint32(h))
++	return nil
++}
++
++// Ioctl implements vfs.FileDescriptionImpl.Ioctl.
++func (fd *kgslFD) Ioctl(ctx context.Context, uio usermem.IO, sysno uintptr, args arch.SyscallArguments) (uintptr, error) {
++	t := kernel.TaskFromContext(ctx)
++	if t == nil {
++		return 0, linuxerr.EINVAL
++	}
++	cmd := args[1].Uint()
++	argPtr := args[2].Pointer()
++	if iocTypeOf(cmd) != iocType {
++		return 0, linuxerr.ENOTTY
++	}
++	size := linux.IOC_SIZE(cmd)
++	dir := iocDirOf(cmd)
++	arg := make([]byte, size+8)
++	if dir&linux.IOC_WRITE != 0 && size > 0 {
++		if _, err := t.CopyInBytes(argPtr, arg[:size]); err != nil {
++			return 0, err
++		}
++	}
++	m := &marshal{t: t}
++	var after func() error
++	var err error
++	switch linux.IOC_NR(cmd) {
++	case nrGetProperty: // type u32, value ptr @8, sizebytes @16
++		var v []byte
++		if v, err = m.inOut(le.Uint64(arg[8:]), le.Uint64(arg[16:])); err != nil {
++			return 0, err
++		}
++		le.PutUint64(arg[8:], ptrOrNull(le.Uint64(arg[8:]), v))
++	case nrGpuCommand: // cmdlist @8 (size @16, n @20), objlist @24 (@32, @36), synclist @40 (@48, @52)
++		if err = m.list(arg, 8, 16, 20); err == nil {
++			err = m.list(arg, 24, 32, 36)
++		}
++		if err == nil {
++			err = m.syncList(arg, 40, 48, 52)
++		}
++	case nrAuxCommand: // cmdlist @8 (@16, @20), synclist @24 (@32, @36)
++		if err = m.auxList(arg, 8, 16, 20); err == nil {
++			err = m.syncList(arg, 24, 32, 36)
++		}
++	case nrTimestampEvent: // type i32 @0, priv ptr @16, len @24
++		var p []byte
++		if p, err = m.in(le.Uint64(arg[16:]), le.Uint64(arg[24:])); err != nil {
++			return 0, err
++		}
++		le.PutUint64(arg[16:], ptrOrNull(le.Uint64(arg[16:]), p))
++		if int32(le.Uint32(arg[0:])) == timestampEventFence {
++			app := le.Uint64(argPtr2(t, argPtr, 16, &err))
++			if err != nil {
++				return 0, err
++			}
++			after = func() error {
++				hfd := int32(le.Uint32(p[0:]))
++				gfd, err := newFenceFD(t, hfd)
++				if err != nil {
++					unix.Close(int(hfd))
++					return err
++				}
++				var out [4]byte
++				le.PutUint32(out[:], uint32(gfd))
++				_, err = t.CopyOutBytes(hostarch.Addr(app), out[:])
++				return err
++			}
++		}
++	case nrPerfcounterRead: // reads ptr @0, count @8; 16-byte groups
++		var r []byte
++		if r, err = m.inOut(le.Uint64(arg[0:]), 16*uint64(le.Uint32(arg[8:]))); err != nil {
++			return 0, err
++		}
++		le.PutUint64(arg[0:], ptrOrNull(le.Uint64(arg[0:]), r))
++	case nrGpuobjAlloc: // metadata_len @36, metadata @40
++		if n := le.Uint32(arg[36:]); n > 0 {
++			var b []byte
++			if b, err = m.in(le.Uint64(arg[40:]), uint64(n)); err != nil {
++				return 0, err
++			}
++			le.PutUint64(arg[40:], ptr(b))
++		}
++	case nrGpuobjFree: // flags @0, priv @8, id @16, type @20, len @24
++		if le.Uint64(arg[0:])&gpuobjFreeOnEvent != 0 {
++			var b []byte
++			if b, err = m.in(le.Uint64(arg[8:]), uint64(le.Uint32(arg[24:]))); err != nil {
++				return 0, err
++			}
++			if le.Uint32(arg[20:]) == gpuEventFence {
++				if err = replaceFD(t, b, 0); err != nil {
++					return 0, err
++				}
++			}
++			le.PutUint64(arg[8:], ptrOrNull(le.Uint64(arg[8:]), b))
++		}
++	case nrGpuobjImport: // priv @0, priv_len @8, flags @16, type @24
++		var b []byte
++		if b, err = m.in(le.Uint64(arg[0:]), le.Uint64(arg[8:])); err != nil {
++			return 0, err
++		}
++		// Only dma-buf imports (fd at offset 0) can be translated; user
++		// memory imports name addresses in the application's address space.
++		if le.Uint32(arg[24:]) != 3 /* KGSL_USER_MEM_TYPE_DMABUF */ {
++			return 0, linuxerr.EINVAL
++		}
++		if err = replaceFD(t, b, 0); err != nil {
++			return 0, err
++		}
++		le.PutUint64(arg[0:], ptr(b))
++	case nrBindRanges: // ranges @0, nents @8, size @12
++		err = m.list(arg, 0, 12, 8)
++	}
++	if err != nil {
++		return 0, err
++	}
++
++	r, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd.hostFD), uintptr(cmd), uintptr(unsafe.Pointer(&arg[0])))
++	runtime.KeepAlive(m)
++	runtime.KeepAlive(arg)
++	if errno != 0 {
++		return r, errno
++	}
++	if dir&linux.IOC_READ != 0 && size > 0 {
++		out := arg[:size]
++		// Restore application pointers before copying the struct back.
++		restorePointers(t, cmd, argPtr, out)
++		if _, err := t.CopyOutBytes(argPtr, out); err != nil {
++			return 0, err
++		}
++	}
++	for _, f := range m.outs {
++		if err := f(); err != nil {
++			return 0, err
++		}
++	}
++	if after != nil {
++		if err := after(); err != nil {
++			return 0, err
++		}
++	}
++	return r, nil
++}
++
++// argPtr2 reads the u64 at offset off of the application's argument struct.
++func argPtr2(t *kernel.Task, argPtr hostarch.Addr, off int, errp *error) []byte {
++	b := make([]byte, 8)
++	_, *errp = t.CopyInBytes(argPtr+hostarch.Addr(off), b)
++	return b
++}
++
++// restorePointers puts the application's pointer values back into out, so
++// the struct copied back does not expose Sentry addresses.
++func restorePointers(t *kernel.Task, cmd uint32, argPtr hostarch.Addr, out []byte) {
++	orig := make([]byte, len(out))
++	if _, err := t.CopyInBytes(argPtr, orig); err != nil {
++		return
++	}
++	var offs []int
++	switch linux.IOC_NR(cmd) {
++	case nrGetProperty:
++		offs = []int{8}
++	case nrGpuCommand:
++		offs = []int{8, 24, 40}
++	case nrAuxCommand:
++		offs = []int{8, 24}
++	case nrTimestampEvent:
++		offs = []int{16}
++	case nrPerfcounterRead, nrGpuobjImport, nrBindRanges:
++		offs = []int{0}
++	case nrGpuobjAlloc:
++		offs = []int{40}
++	case nrGpuobjFree:
++		offs = []int{8}
++	}
++	for _, o := range offs {
++		if o+8 <= len(out) {
++			copy(out[o:o+8], orig[o:o+8])
++		}
++	}
++}
++
++// list copies an array (pointer at p, element size at s, count at n).
++func (m *marshal) list(arg []byte, p, s, n int) error {
++	sz := uint64(le.Uint32(arg[s:])) * uint64(le.Uint32(arg[n:]))
++	if sz == 0 || le.Uint64(arg[p:]) == 0 {
++		// KGSL rejects a non-NULL list with no entries: keep it as it is.
++		return nil
++	}
++	b, err := m.in(le.Uint64(arg[p:]), sz)
++	if err != nil {
++		return err
++	}
++	le.PutUint64(arg[p:], ptr(b))
++	return nil
++}
++
++// syncList copies a kgsl_command_syncpoint array and each entry's blob.
++func (m *marshal) syncList(arg []byte, p, s, n int) error {
++	esz := int(le.Uint32(arg[s:]))
++	cnt := int(le.Uint32(arg[n:]))
++	if cnt == 0 {
++		return nil
++	}
++	if esz < 20 {
++		return linuxerr.EINVAL
++	}
++	l, err := m.in(le.Uint64(arg[p:]), uint64(esz*cnt))
++	if err != nil {
++		return err
++	}
++	for i := 0; i < cnt; i++ {
++		e := l[i*esz:]
++		blob, err := m.in(le.Uint64(e[0:]), le.Uint64(e[8:]))
++		if err != nil {
++			return err
++		}
++		switch le.Uint32(e[16:]) {
++		case syncpointFence:
++			if err := replaceFD(m.t, blob, 0); err != nil {
++				return err
++			}
++		case syncpointTimeline: // timelines ptr @0, count @8, size @12
++			if err := m.list(blob, 0, 12, 8); err != nil {
++				return err
++			}
++		}
++		le.PutUint64(e[0:], ptrOrNull(le.Uint64(e[0:]), blob))
++	}
++	le.PutUint64(arg[p:], ptr(l))
++	return nil
++}
++
++// auxList copies a kgsl_gpu_aux_command_generic array and its blobs.
++func (m *marshal) auxList(arg []byte, p, s, n int) error {
++	esz := int(le.Uint32(arg[s:]))
++	cnt := int(le.Uint32(arg[n:]))
++	if cnt == 0 {
++		return nil
++	}
++	if esz < 20 {
++		return linuxerr.EINVAL
++	}
++	l, err := m.in(le.Uint64(arg[p:]), uint64(esz*cnt))
++	if err != nil {
++		return err
++	}
++	for i := 0; i < cnt; i++ {
++		e := l[i*esz:]
++		blob, err := m.in(le.Uint64(e[0:]), le.Uint64(e[8:]))
++		if err != nil {
++			return err
++		}
++		switch le.Uint32(e[16:]) {
++		case auxBind: // rangeslist @0, numranges @8 (u64), rangesize @16 (u64)
++			sz := le.Uint64(blob[8:]) * le.Uint64(blob[16:])
++			r, err := m.in(le.Uint64(blob[0:]), sz)
++			if err != nil {
++				return err
++			}
++			le.PutUint64(blob[0:], ptr(r))
++		case auxTimeline: // timelines @0, count @8, size @12
++			if err := m.list(blob, 0, 12, 8); err != nil {
++				return err
++			}
++		}
++		le.PutUint64(e[0:], ptrOrNull(le.Uint64(e[0:]), blob))
++	}
++	le.PutUint64(arg[p:], ptr(l))
++	return nil
++}
++
++// fenceFD is a host sync_file FD from KGSL.
++type fenceFD struct {
++	vfsfd vfs.FileDescription
++	vfs.FileDescriptionDefaultImpl
++	vfs.DentryMetadataFileDescriptionImpl
++	vfs.NoLockFD
++
++	hostFD int32
++	queue  waiter.Queue
++}
++
++func newFenceFD(t *kernel.Task, hostFD int32) (int32, error) {
++	ff := &fenceFD{hostFD: hostFD}
++	if err := fdnotifier.AddFD(hostFD, &ff.queue); err != nil {
++		return -1, err
++	}
++	vfsObj := t.Kernel().VFS()
++	vd := vfsObj.NewAnonVirtualDentry("[kgsl_fence]")
++	defer vd.DecRef(t)
++	if err := ff.vfsfd.Init(ff, linux.O_RDWR, auth.CredentialsFromContext(t), vd.Mount(), vd.Dentry(), &vfs.FileDescriptionOptions{
++		UseDentryMetadata: true,
++	}); err != nil {
++		fdnotifier.RemoveFD(hostFD)
++		return -1, err
++	}
++	defer ff.vfsfd.DecRef(t)
++	return t.NewFDFrom(0, &ff.vfsfd, kernel.FDFlags{CloseOnExec: true})
++}
++
++// Release implements vfs.FileDescriptionImpl.Release.
++func (ff *fenceFD) Release(context.Context) {
++	fdnotifier.RemoveFD(ff.hostFD)
++	unix.Close(int(ff.hostFD))
++}
++
++// EventRegister implements waiter.Waitable.EventRegister.
++func (ff *fenceFD) EventRegister(e *waiter.Entry) error {
++	ff.queue.EventRegister(e)
++	if err := fdnotifier.UpdateFD(ff.hostFD); err != nil {
++		ff.queue.EventUnregister(e)
++		return err
++	}
++	return nil
++}
++
++// EventUnregister implements waiter.Waitable.EventUnregister.
++func (ff *fenceFD) EventUnregister(e *waiter.Entry) {
++	ff.queue.EventUnregister(e)
++	_ = fdnotifier.UpdateFD(ff.hostFD)
++}
++
++// Readiness implements waiter.Waitable.Readiness.
++func (ff *fenceFD) Readiness(mask waiter.EventMask) waiter.EventMask {
++	return fdnotifier.NonBlockingPoll(ff.hostFD, mask)
++}
++
++// Epollable implements vfs.FileDescriptionImpl.Epollable.
++func (ff *fenceFD) Epollable() bool { return true }
++
++// sync_file ioctls ('>').
++const (
++	syncIocType     = 0x3e
++	syncNrMerge     = 3
++	syncNrFileInfo  = 4
++	syncMergeSize   = 48 // name[32], fd2 @32, fence @36, flags @40, pad @44
++	syncFileInfoMin = 56 // name[32], status @32, flags @36, num_fences @40, pad @44, sync_fence_info ptr @48
++	syncFenceInfo   = 72 // obj_name[32], driver_name[32], status, flags, timestamp_ns
++)
++
++// Ioctl implements vfs.FileDescriptionImpl.Ioctl.
++func (ff *fenceFD) Ioctl(ctx context.Context, uio usermem.IO, sysno uintptr, args arch.SyscallArguments) (uintptr, error) {
++	t := kernel.TaskFromContext(ctx)
++	cmd := args[1].Uint()
++	argPtr := args[2].Pointer()
++	if t == nil || iocTypeOf(cmd) != syncIocType {
++		return 0, linuxerr.ENOTTY
++	}
++	size := linux.IOC_SIZE(cmd)
++	arg := make([]byte, size+8)
++	if _, err := t.CopyInBytes(argPtr, arg[:size]); err != nil {
++		return 0, err
++	}
++	var info []byte
++	switch linux.IOC_NR(cmd) {
++	case syncNrMerge:
++		if size < syncMergeSize {
++			return 0, linuxerr.EINVAL
++		}
++		if err := replaceFD(t, arg, 32); err != nil {
++			return 0, err
++		}
++	case syncNrFileInfo:
++		if size < syncFileInfoMin {
++			return 0, linuxerr.EINVAL
++		}
++		if n := le.Uint32(arg[40:]); n > 0 && le.Uint64(arg[48:]) != 0 {
++			info = make([]byte, int(n)*syncFenceInfo)
++			le.PutUint64(arg[48:], ptr(info))
++		}
++	default:
++		return 0, linuxerr.ENOTTY
++	}
++	appInfo := make([]byte, 8)
++	if info != nil {
++		if _, err := t.CopyInBytes(argPtr+48, appInfo); err != nil {
++			return 0, err
++		}
++	}
++	r, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(ff.hostFD), uintptr(cmd), uintptr(unsafe.Pointer(&arg[0])))
++	runtime.KeepAlive(info)
++	if errno != 0 {
++		return r, errno
++	}
++	switch linux.IOC_NR(cmd) {
++	case syncNrMerge:
++		gfd, err := newFenceFD(t, int32(le.Uint32(arg[36:])))
++		if err != nil {
++			return 0, err
++		}
++		le.PutUint32(arg[36:], uint32(gfd))
++		// Restore the application's fd2.
++		orig := make([]byte, 4)
++		if _, err := t.CopyInBytes(argPtr+32, orig); err == nil {
++			copy(arg[32:36], orig)
++		}
++	case syncNrFileInfo:
++		if info != nil {
++			if _, err := t.CopyOutBytes(hostarch.Addr(le.Uint64(appInfo)), info); err != nil {
++				return 0, err
++			}
++			copy(arg[48:56], appInfo)
++		}
++	}
++	if _, err := t.CopyOutBytes(argPtr, arg[:size]); err != nil {
++		return 0, err
++	}
++	return r, nil
++}
++
++var _ = fmt.Sprintf
+diff --git a/pkg/sentry/fsimpl/gofer/directfs_inode.go b/pkg/sentry/fsimpl/gofer/directfs_inode.go
+index 7535d61..52881c3 100644
+--- a/pkg/sentry/fsimpl/gofer/directfs_inode.go
++++ b/pkg/sentry/fsimpl/gofer/directfs_inode.go
+@@ -26,6 +26,7 @@ import (
+ 	"gvisor.dev/gvisor/pkg/abi/linux"
+ 	"gvisor.dev/gvisor/pkg/atomicbitops"
+ 	"gvisor.dev/gvisor/pkg/context"
++	"gvisor.dev/gvisor/pkg/errors/linuxerr"
+ 	"gvisor.dev/gvisor/pkg/fsutil"
+ 	"gvisor.dev/gvisor/pkg/hostarch"
+ 	"gvisor.dev/gvisor/pkg/lisafs"
+@@ -117,6 +118,10 @@ type directfsInode struct {
+ 	// destruction, which is synchronized with dentry.handleMu.
+ 	controlFD int
+ 
++	// Owner from user.lindeck.owner, as read at ctime ownerCtime.
++	ownerCtime         int64
++	ownerUID, ownerGID uint32
++
+ 	// controlFDLisa is a lisafs control FD on this dentry.
+ 	// This is used to fallback to using lisafs RPCs in the following cases:
+ 	// * For path-based syscalls (like connect(2) and bind(2)) on sockets.
+@@ -155,6 +160,9 @@ func (fs *filesystem) newDirectfsDentryImpl(controlFD int, expectedKey inoKey, e
+ 		_ = unix.Close(controlFD)
+ 		return nil, false, err
+ 	}
++	if fs.usesXattrOwners(controlFD) {
++		applyOwnerXattr(controlFD, &stat)
++	}
+ 	if err := checkSupportedFileType(uint32(stat.Mode)); err != nil {
+ 		log.Warningf("checkSupportedFileType() failed for controlFD %d with mode %#o: %v", controlFD, stat.Mode, err)
+ 		_ = unix.Close(controlFD)
+@@ -389,6 +397,16 @@ func (i *directfsInode) updateMetadataLocked(h handle) error {
+ // from the remote filesystem.
+ // +checklocks:i.inode.metadataMu
+ func (i *directfsInode) updateMetadataFromStatxLocked(stat *unix.Statx_t) {
++	if i.controlFD >= 0 && hasOwnerXattr(stat.Mode) && i.fs.usesXattrOwners(i.controlFD) {
++		// stat may come from a path walk; read the owner once per ctime.
++		ct := stat.Ctime.Sec*1e9 + int64(stat.Ctime.Nsec)
++		if ct != i.ownerCtime {
++			applyOwnerXattr(i.controlFD, stat)
++			i.ownerCtime, i.ownerUID, i.ownerGID = ct, stat.Uid, stat.Gid
++		} else {
++			stat.Uid, stat.Gid = i.ownerUID, i.ownerGID
++		}
++	}
+ 	if got, want := uint32(stat.Mode)&unix.S_IFMT, i.inode.fileType(); got != want {
+ 		panic(fmt.Sprintf("directfsInode file type changed from %#o to %#o", want, got))
+ 	}
+@@ -436,7 +454,12 @@ func (i *directfsInode) chmod(mode uint16) error {
+ 		return unix.EOPNOTSUPP
+ 	}
+ 	if !i.isSocket() {
+-		return unix.Fchmod(i.controlFD, uint32(mode))
++		err := unix.Fchmod(i.controlFD, uint32(mode))
++		if err != unix.EBADF {
++			return err
++		}
++		// O_PATH control FD (the host owner can't read the file): use the
++		// magic link, as for sockets.
+ 	}
+ 	// Sockets use O_PATH control FDs. However, fchmod(2) fails with EBADF for
+ 	// O_PATH FDs. fchmodat(2) the control FD's magic link instead.
+@@ -470,7 +493,11 @@ func (i *directfsInode) utimensat(stat *linux.Statx) error {
+ 			hostFD = int(i.writeFD.RacyLoad())
+ 		}
+ 		// Non-symlinks can operate directly on the fd using an empty name.
+-		return fsutil.Utimensat(hostFD, "", utimes, 0)
++		err := fsutil.Utimensat(hostFD, "", utimes, 0)
++		if err != unix.EBADF && err != linuxerr.EBADF {
++			return err
++		}
++		// O_PATH control FD: use the magic link.
+ 	}
+ 
+ 	// Symlinks use O_PATH control FDs, but utimensat(2) rejects O_PATH FDs
+@@ -520,7 +547,7 @@ func (i *directfsInode) setStatLocked(stat *linux.Statx) (failureMask uint32, fa
+ 		if stat.Mask&unix.STATX_GID != 0 {
+ 			gid = auth.KGID(stat.GID)
+ 		}
+-		if err := fchown(i.controlFD, uid, gid); err != nil {
++		if err := fchown(i.fs, i.controlFD, uid, gid); err != nil {
+ 			failureMask |= stat.Mask & (unix.STATX_UID | unix.STATX_GID)
+ 			failureErr = err
+ 		}
+@@ -528,7 +555,13 @@ func (i *directfsInode) setStatLocked(stat *linux.Statx) (failureMask uint32, fa
+ 	return
+ }
+ 
+-func fchown(fd int, uid auth.KUID, gid auth.KGID) error {
++func fchown(fs *filesystem, fd int, uid auth.KUID, gid auth.KGID) error {
++	if fs.usesXattrOwners(fd) {
++		if !uid.Ok() && !gid.Ok() {
++			return nil
++		}
++		return setOwnerXattr(fd, uid, gid)
++	}
+ 	// "If the owner or group is specified as -1, then that ID is not changed"
+ 	// - chown(2). Only bother making the syscall if the owner is changing.
+ 	if !uid.Ok() && !gid.Ok() {
+@@ -542,7 +575,12 @@ func fchown(fd int, uid auth.KUID, gid auth.KGID) error {
+ 	if gid.Ok() {
+ 		g = int(gid)
+ 	}
+-	return unix.Fchownat(fd, "", u, g, unix.AT_EMPTY_PATH|unix.AT_SYMLINK_NOFOLLOW)
++	err := unix.Fchownat(fd, "", u, g, unix.AT_EMPTY_PATH|unix.AT_SYMLINK_NOFOLLOW)
++	if err == unix.EPERM && xattrOwnerRoot != "" {
++		// App storage outside the root file system: owners can't change.
++		return nil
++	}
++	return err
+ }
+ 
+ // Precondition: i.handleMu must be locked.
+@@ -593,7 +631,13 @@ func (i *directfsInode) getXattr(ctx context.Context, name string, size uint64,
+ 	bPtr := xattrBufPool.Get().(*[]byte)
+ 	defer xattrBufPool.Put(bPtr)
+ 	data := (*bPtr)[:size]
++	if name == ownerXattr && i.fs.usesXattrOwners(i.controlFD) {
++		return "", unix.ENODATA
++	}
+ 	sz, err := unix.Fgetxattr(i.controlFD, name, data)
++	if err == unix.EBADF {
++		sz, err = unix.Getxattr(ownerPath(i.controlFD), name, data)
++	}
+ 	if err != nil {
+ 		return "", err
+ 	}
+@@ -610,7 +654,14 @@ func (i *directfsInode) setXattr(ctx context.Context, opts *vfs.SetXattrOptions,
+ 		}
+ 		return i.controlFDLisa.SetXattr(ctx, opts.Name, opts.Value, opts.Flags)
+ 	}
+-	return unix.Fsetxattr(i.controlFD, opts.Name, []byte(opts.Value), int(opts.Flags))
++	if opts.Name == ownerXattr && i.fs.usesXattrOwners(i.controlFD) {
++		return unix.EPERM
++	}
++	err := unix.Fsetxattr(i.controlFD, opts.Name, []byte(opts.Value), int(opts.Flags))
++	if err == unix.EBADF {
++		err = unix.Setxattr(ownerPath(i.controlFD), opts.Name, []byte(opts.Value), int(opts.Flags))
++	}
++	return err
+ }
+ 
+ // +checklocksread:d.inode.fs.renameMu
+@@ -634,6 +685,9 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
+ 	defer xattrBufPool.Put(bPtr)
+ 	data := (*bPtr)[:size]
+ 	sz, err := unix.Flistxattr(i.controlFD, data)
++	if err == unix.EBADF {
++		sz, err = unix.Listxattr(ownerPath(i.controlFD), data)
++	}
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -644,7 +698,9 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
+ 		if idx < 0 {
+ 			break
+ 		}
+-		names = append(names, string(data[:idx]))
++		if n := string(data[:idx]); n != ownerXattr || !i.fs.usesXattrOwners(i.controlFD) {
++			names = append(names, n)
++		}
+ 		data = data[idx+1:]
+ 	}
+ 	return names, nil
+@@ -660,7 +716,14 @@ func (i *directfsInode) removeXattr(ctx context.Context, name string, d *dentry)
+ 		}
+ 		return i.controlFDLisa.RemoveXattr(ctx, name)
+ 	}
+-	return unix.Fremovexattr(i.controlFD, name)
++	if name == ownerXattr && i.fs.usesXattrOwners(i.controlFD) {
++		return unix.ENODATA
++	}
++	err := unix.Fremovexattr(i.controlFD, name)
++	if err == unix.EBADF {
++		err = unix.Removexattr(ownerPath(i.controlFD), name)
++	}
++	return err
+ }
+ 
+ // getCreatedChild opens the newly created child, sets its uid/gid, constructs
+@@ -687,7 +750,7 @@ func (i *directfsInode) getCreatedChild(name string, uid auth.KUID, gid auth.KGI
+ 		return nil, err
+ 	}
+ 
+-	if err := fchown(childFD, uid, gid); err != nil {
++	if err := fchown(i.fs, childFD, uid, gid); err != nil {
+ 		deleteChild()
+ 		_ = unix.Close(childFD)
+ 		return nil, err
+@@ -805,7 +868,13 @@ func (i *directfsInode) link(target *dentry, name string, d *dentry) (*dentry, e
+ 	// when the target is a symlink.
+ 	targetFD := target.inode.impl.(*directfsInode).controlFD
+ 	if err := unix.Linkat(procSelfFD, strconv.Itoa(targetFD), i.controlFD, name, unix.AT_SYMLINK_FOLLOW); err != nil {
+-		return nil, err
++		if (err != unix.EACCES && err != unix.EPERM) || xattrOwnerRoot == "" {
++			return nil, err
++		}
++		// Android apps can't make hard links: copy the file.
++		if cerr := copyForLink(targetFD, i.controlFD, name); cerr != nil {
++			return nil, err
++		}
+ 	}
+ 	// Note that we don't need to set uid/gid for the new child. This is a hard
+ 	// link. The original file already has the right owner.
+diff --git a/pkg/sentry/fsimpl/gofer/directfs_owner.go b/pkg/sentry/fsimpl/gofer/directfs_owner.go
+new file mode 100644
+index 0000000..53eb0ee
+--- /dev/null
++++ b/pkg/sentry/fsimpl/gofer/directfs_owner.go
+@@ -0,0 +1,167 @@
++package gofer
++
++import (
++	"path/filepath"
++	"io"
++	"fmt"
++	"os"
++	"strconv"
++	"strings"
++
++	"golang.org/x/sys/unix"
++	"gvisor.dev/gvisor/pkg/sentry/kernel/auth"
++)
++
++// File owners for Android app storage, where the app can't chown(2): with
++// RUNSC_NO_HOST_NS=1, a regular file's or directory's owner is the
++// user.lindeck.owner extended attribute ("uid:gid"), root:root without one.
++// Other file types (which can't have user xattrs) keep their host owner.
++const ownerXattr = "user.lindeck.owner"
++
++// xattrOwnerRoot is the host path of the file system that uses xattr owners
++// (the root file system); other mounts keep host owners.
++var xattrOwnerRoot = func() string {
++	p := os.Getenv("RUNSC_XATTR_OWNERS")
++	if r, err := filepath.EvalSymlinks(p); err == nil && p != "" {
++		return r // e.g. Android's /data/user/0 -> /data/data
++	}
++	return p
++}()
++
++// usesXattrOwners reports whether fs is under xattrOwnerRoot, from fd's path.
++func (fs *filesystem) usesXattrOwners(fd int) bool {
++	switch fs.xattrOwnerMode.Load() {
++	case 1:
++		return true
++	case 2:
++		return false
++	}
++	if xattrOwnerRoot == "" || fd < 0 {
++		return false
++	}
++	p, err := os.Readlink(ownerPath(fd))
++	if err != nil {
++		return false
++	}
++	on := p == xattrOwnerRoot || strings.HasPrefix(p, xattrOwnerRoot+"/")
++	if on {
++		fs.xattrOwnerMode.Store(1)
++	} else {
++		fs.xattrOwnerMode.Store(2)
++	}
++	return on
++}
++
++func ownerPath(fd int) string { return "/proc/self/fd/" + strconv.Itoa(fd) }
++
++func hasOwnerXattr(mode uint16) bool {
++	t := uint32(mode) & unix.S_IFMT
++	return t == unix.S_IFREG || t == unix.S_IFDIR
++}
++
++// applyOwnerXattr replaces the host owner in stat with the stored one.
++func applyOwnerXattr(fd int, stat *unix.Statx_t) {
++	if !hasOwnerXattr(stat.Mode) {
++		return
++	}
++	stat.Uid, stat.Gid = 0, 0
++	var buf [40]byte
++	var n int
++	err := withOwnerAccess(fd, stat.Mode, func() (err error) {
++		n, err = unix.Getxattr(ownerPath(fd), ownerXattr, buf[:])
++		return
++	})
++	if err != nil {
++		return
++	}
++	var u, g uint32
++	if _, err := fmt.Sscanf(string(buf[:n]), "%d:%d", &u, &g); err == nil {
++		stat.Uid, stat.Gid = u, g
++	}
++}
++
++// setOwnerXattr records a chown(2) of fd.
++func setOwnerXattr(fd int, uid auth.KUID, gid auth.KGID) error {
++	var st unix.Statx_t
++	if err := unix.Statx(fd, "", unix.AT_EMPTY_PATH, unix.STATX_TYPE|unix.STATX_UID|unix.STATX_GID, &st); err != nil {
++		return err
++	}
++	if !hasOwnerXattr(st.Mode) {
++		return nil // Accepted, not recorded.
++	}
++	applyOwnerXattr(fd, &st)
++	u, g := st.Uid, st.Gid
++	if uid.Ok() {
++		u = uint32(uid)
++	}
++	if gid.Ok() {
++		g = uint32(gid)
++	}
++	return withOwnerAccess(fd, st.Mode, func() error {
++		if u == 0 && g == 0 {
++			if err := unix.Removexattr(ownerPath(fd), ownerXattr); err != nil && err != unix.ENODATA {
++				return err
++			}
++			return nil
++		}
++		return unix.Setxattr(ownerPath(fd), ownerXattr, []byte(fmt.Sprintf("%d:%d", u, g)), 0)
++	})
++}
++
++// withOwnerAccess runs f, and on EACCES runs it again with the host owner
++// given read and write permission (user xattrs need them; dpkg creates files
++// with mode 0).
++func withOwnerAccess(fd int, mode uint16, f func() error) error {
++	err := f()
++	if err != unix.EACCES {
++		return err
++	}
++	perm := uint32(mode) & 0o7777
++	p := strconv.Itoa(fd)
++	if cerr := unix.Fchmodat(procSelfFD, p, perm|0o600, 0); cerr != nil {
++		return err
++	}
++	err = f()
++	_ = unix.Fchmodat(procSelfFD, p, perm, 0)
++	return err
++}
++
++// copyForLink makes dir/name a copy of the file at fd, in place of a hard link.
++func copyForLink(fd, dir int, name string) error {
++	var st unix.Stat_t
++	if err := unix.Fstat(fd, &st); err != nil {
++		return err
++	}
++	switch st.Mode & unix.S_IFMT {
++	case unix.S_IFLNK:
++		target, err := os.Readlink(ownerPath(fd))
++		if err != nil {
++			return err
++		}
++		return unix.Symlinkat(target, dir, name)
++	case unix.S_IFREG:
++	default:
++		return unix.EPERM
++	}
++	src, err := os.Open(ownerPath(fd))
++	if err != nil {
++		return err
++	}
++	defer src.Close()
++	dfd, err := unix.Openat(dir, name, unix.O_CREAT|unix.O_EXCL|unix.O_WRONLY|unix.O_CLOEXEC, st.Mode&0o7777)
++	if err != nil {
++		return err
++	}
++	dst := os.NewFile(uintptr(dfd), name)
++	defer dst.Close()
++	if _, err := io.Copy(dst, src); err != nil {
++		_ = unix.Unlinkat(dir, name, 0)
++		return err
++	}
++	_ = unix.Fchmod(dfd, st.Mode&0o7777)
++	var buf [40]byte
++	if n, err := unix.Getxattr(ownerPath(fd), ownerXattr, buf[:]); err == nil {
++		_ = unix.Fsetxattr(dfd, ownerXattr, buf[:n], 0)
++	}
++	return nil
++}
+diff --git a/pkg/sentry/fsimpl/gofer/gofer.go b/pkg/sentry/fsimpl/gofer/gofer.go
+index cb4e020..efe2325 100644
+--- a/pkg/sentry/fsimpl/gofer/gofer.go
++++ b/pkg/sentry/fsimpl/gofer/gofer.go
+@@ -200,6 +200,9 @@ type FilesystemType struct{}
+ //
+ // +stateify savable
+ type filesystem struct {
++	// xattrOwnerMode: 0 unknown, 1 owners from user.lindeck.owner, 2 host owners.
++	xattrOwnerMode atomicbitops.Int32
++
+ 	vfsfs vfs.Filesystem
+ 
+ 	// mf is used to allocate memory that caches regular file contents. mf is
+diff --git a/pkg/sentry/platform/mmap_min_addr.go b/pkg/sentry/platform/mmap_min_addr.go
+index 34548c9..b6717f4 100644
+--- a/pkg/sentry/platform/mmap_min_addr.go
++++ b/pkg/sentry/platform/mmap_min_addr.go
+@@ -48,6 +48,10 @@ func (*MMapMinAddr) MinUserAddress() hostarch.Addr {
+ func init() {
+ 	// Open the source file.
+ 	b, err := os.ReadFile(systemMMapMinAddrSource)
++	if os.IsPermission(err) {
++		// Android apps can't read it; Android kernels use 32768.
++		b, err = []byte("32768"), nil
++	}
+ 	if err != nil {
+ 		panic(fmt.Sprintf("couldn't open %s: %v", systemMMapMinAddrSource, err))
+ 	}
+diff --git a/pkg/sentry/platform/ptrace/stubfilter_precompiled.go b/pkg/sentry/platform/ptrace/stubfilter_precompiled.go
+index 47386b5..8ecc420 100644
+--- a/pkg/sentry/platform/ptrace/stubfilter_precompiled.go
++++ b/pkg/sentry/platform/ptrace/stubfilter_precompiled.go
+@@ -42,32 +42,10 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 				Bytecode32: []uint32{
+ 					0x00000020,
+ 					0x00000004,
+-					0x0c000015,
+-					0xc000003e,
++					0x01000015,
++					0xc00000b7,
+ 					0x00000020,
+ 					0x00000000,
+-					0x01000035,
+-					0x000000c9,
+-					0x02010025,
+-					0x000000c9,
+-					0x08030015,
+-					0x00000060,
+-					0x07040015,
+-					0x00000135,
+-					0x00000020,
+-					0x0000000c,
+-					0x05040045,
+-					0x80000000,
+-					0x00000020,
+-					0x0000000c,
+-					0x03020045,
+-					0x80000000,
+-					0x00000020,
+-					0x0000000c,
+-					0x01000045,
+-					0x80000000,
+-					0x00000006,
+-					0x00030000,
+ 					0x00000006,
+ 					0x7fff0000,
+ 				},
+@@ -80,112 +58,70 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 				Bytecode32: []uint32{
+ 					0x00000020,
+ 					0x00000004,
+-					0x35000015,
+-					0xc000003e,
++					0x20000015,
++					0xc00000b7,
+ 					0x00000020,
+ 					0x00000000,
+ 					0x01000035,
+-					0x0000009d,
+-					0x08040025,
+-					0x0000009d,
+-					0x01000035,
+-					0x0000003e,
+-					0x0e010025,
+-					0x0000003e,
+-					0x25110015,
+-					0x00000038,
+-					0x24150015,
+-					0x00000060,
+-					0x01000035,
+-					0x000000c9,
+-					0x15010025,
+-					0x000000c9,
+-					0x21160015,
+-					0x0000009e,
+-					0x201d0015,
+-					0x00000135,
++					0x000000a7,
++					0x02010025,
++					0x000000a7,
++					0x12090015,
++					0x00000081,
++					0x110c0015,
++					0x000000dc,
+ 					0x00000020,
+ 					0x00000010,
+-					0x28000015,
++					0x19000015,
+ 					0x00000001,
+ 					0x00000020,
+ 					0x00000014,
+-					0x26000015,
++					0x17000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000018,
+-					0x24000015,
++					0x15000015,
+ 					0x00000009,
+ 					0x00000020,
+ 					0x0000001c,
+-					0x22210015,
++					0x13120015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000018,
+-					0x20000015,
++					0x11000015,
+ 					0x00000013,
+ 					0x00000020,
+ 					0x0000001c,
+-					0x1e1d0015,
++					0x0f0e0015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000014,
+-					0x1c000015,
++					0x0d000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000010,
+-					0x00190015,
++					0x000a0015,
+ 					0x00000409,
+-					0x19180015,
++					0x0a090015,
+ 					0x00012f00,
+-					0x00000020,
+-					0x0000000c,
+-					0x170c0045,
+-					0x80000000,
+-					0x00000020,
+-					0x0000000c,
+-					0x150a0045,
+-					0x80000000,
+-					0x00000020,
+-					0x00000010,
+-					0x13000015,
+-					0x00001012,
+-					0x00000020,
+-					0x00000014,
+-					0x11000015,
+-					0x00000000,
+-					0x00000020,
+-					0x00000018,
+-					0x0f000015,
+-					0x00000000,
+-					0x00000020,
+-					0x0000001c,
+-					0x0d0c0015,
+-					0x00000000,
+-					0x00000020,
+-					0x0000000c,
+-					0x0b000045,
+-					0x80000000,
+-					0x00000006,
+-					0x00030000,
+ 					0x01000035,
+-					0x0000003c,
++					0x000000d7,
+ 					0x07040025,
+-					0x0000003c,
++					0x000000d7,
+ 					0x01000035,
+-					0x0000000b,
++					0x000000ac,
+ 					0x05010025,
+-					0x0000000b,
++					0x000000ac,
+ 					0x05040015,
+-					0x00000009,
++					0x0000005d,
+ 					0x04030015,
+-					0x00000027,
++					0x000000ad,
+ 					0x01000035,
+-					0x0000006e,
++					0x00000104,
+ 					0x02010015,
+-					0x0000006e,
++					0x00000104,
+ 					0x01000015,
+-					0x0000003d,
++					0x000000de,
+ 					0x00000006,
+ 					0x7fff0000,
+ 					0x00000006,
+@@ -200,112 +136,70 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 				Bytecode32: []uint32{
+ 					0x00000020,
+ 					0x00000004,
+-					0x35000015,
+-					0xc000003e,
++					0x20000015,
++					0xc00000b7,
+ 					0x00000020,
+ 					0x00000000,
+ 					0x01000035,
+-					0x0000009d,
+-					0x08040025,
+-					0x0000009d,
+-					0x01000035,
+-					0x0000003e,
+-					0x0e010025,
+-					0x0000003e,
+-					0x25110015,
+-					0x00000038,
+-					0x24150015,
+-					0x00000060,
+-					0x01000035,
+-					0x000000c9,
+-					0x15010025,
+-					0x000000c9,
+-					0x21160015,
+-					0x0000009e,
+-					0x201d0015,
+-					0x00000135,
++					0x000000a7,
++					0x02010025,
++					0x000000a7,
++					0x12090015,
++					0x00000081,
++					0x110c0015,
++					0x000000dc,
+ 					0x00000020,
+ 					0x00000010,
+-					0x28000015,
++					0x19000015,
+ 					0x00000001,
+ 					0x00000020,
+ 					0x00000014,
+-					0x26000015,
++					0x17000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000018,
+-					0x24000015,
++					0x15000015,
+ 					0x00000009,
+ 					0x00000020,
+ 					0x0000001c,
+-					0x22210015,
++					0x13120015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000018,
+-					0x20000015,
++					0x11000015,
+ 					0x00000013,
+ 					0x00000020,
+ 					0x0000001c,
+-					0x1e1d0015,
++					0x0f0e0015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000014,
+-					0x1c000015,
++					0x0d000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000010,
+-					0x00190015,
++					0x000a0015,
+ 					0x00000409,
+-					0x19180015,
++					0x0a090015,
+ 					0x00012f00,
+-					0x00000020,
+-					0x0000000c,
+-					0x170c0045,
+-					0x80000000,
+-					0x00000020,
+-					0x0000000c,
+-					0x150a0045,
+-					0x80000000,
+-					0x00000020,
+-					0x00000010,
+-					0x13000015,
+-					0x00001012,
+-					0x00000020,
+-					0x00000014,
+-					0x11000015,
+-					0x00000000,
+-					0x00000020,
+-					0x00000018,
+-					0x0f000015,
+-					0x00000000,
+-					0x00000020,
+-					0x0000001c,
+-					0x0d0c0015,
+-					0x00000000,
+-					0x00000020,
+-					0x0000000c,
+-					0x0b000045,
+-					0x80000000,
+-					0x00000006,
+-					0x00030000,
+ 					0x01000035,
+-					0x0000003c,
++					0x000000d7,
+ 					0x07040025,
+-					0x0000003c,
++					0x000000d7,
+ 					0x01000035,
+-					0x0000000b,
++					0x000000ac,
+ 					0x05010025,
+-					0x0000000b,
++					0x000000ac,
+ 					0x05040015,
+-					0x00000009,
++					0x0000005d,
+ 					0x04030015,
+-					0x00000027,
++					0x000000ad,
+ 					0x01000035,
+-					0x0000006e,
++					0x00000104,
+ 					0x02010015,
+-					0x0000006e,
++					0x00000104,
+ 					0x01000015,
+-					0x0000003d,
++					0x000000de,
+ 					0x00000006,
+ 					0x7fff0000,
+ 					0x00000006,
+diff --git a/pkg/sentry/platform/systrap/metrics.go b/pkg/sentry/platform/systrap/metrics.go
+index 9af6bf8..ab0b6b5 100644
+--- a/pkg/sentry/platform/systrap/metrics.go
++++ b/pkg/sentry/platform/systrap/metrics.go
+@@ -15,6 +15,7 @@
+ package systrap
+ 
+ import (
++	"os"
+ 	"time"
+ 
+ 	"gvisor.dev/gvisor/pkg/atomicbitops"
+@@ -359,6 +360,13 @@ func (s *fastPathState) park() {
+ func controlFastPath() {
+ 	fastPathContextLimit = uint32(maxSysmsgThreads * 2)
+ 
++	if os.Getenv("RUNSC_SYSTRAP_FASTPATH") == "always" {
++		// Interactive use (LinDeck): bursts after idle periods, where the
++		// adaptive switch would start each burst on the futex slow path.
++		fastpath.enableSentryFP()
++		fastpath.enableStubFP()
++		return
++	}
+ 	for {
+ 		time.Sleep(recordingPeriod)
+ 
+diff --git a/pkg/sentry/platform/systrap/shared_context.go b/pkg/sentry/platform/systrap/shared_context.go
+index ebb3892..aba3b4a 100644
+--- a/pkg/sentry/platform/systrap/shared_context.go
++++ b/pkg/sentry/platform/systrap/shared_context.go
+@@ -15,6 +15,7 @@
+ package systrap
+ 
+ import (
++	"os"
+ 	"fmt"
+ 	"strconv"
+ 	"sync"
+@@ -404,12 +405,16 @@ var (
+ // the cputicks() counter. It must be called once before any stub thread is
+ // created.
+ func initSleepTimeouts() {
++	spinNS := deepSleepTimeoutNS
++	if v, err := strconv.ParseUint(os.Getenv("RUNSC_SYSTRAP_SPIN_NS"), 10, 64); err == nil && v > 0 {
++		spinNS = v
++	}
+ 	// cputicksFreq() always returns a non-zero, arch-appropriate frequency:
+ 	// there is no meaningful cross-platform default, so each architecture is
+ 	// responsible for its own fallback.
+ 	freq := cputicksFreq()
+ 	const nsPerSec = uint64(1000000000)
+-	deepSleepTimeout = max(1, freq*deepSleepTimeoutNS/nsPerSec)
++	deepSleepTimeout = max(1, freq*spinNS/nsPerSec)
+ 	handshakeTimeout = max(1, freq*handshakeTimeoutNS/nsPerSec)
+ }
+ 
+diff --git a/pkg/sentry/platform/systrap/stubfilter_precompiled.go b/pkg/sentry/platform/systrap/stubfilter_precompiled.go
+index 2c98676..cd84a45 100644
+--- a/pkg/sentry/platform/systrap/stubfilter_precompiled.go
++++ b/pkg/sentry/platform/systrap/stubfilter_precompiled.go
+@@ -42,51 +42,51 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 				Bytecode32: []uint32{
+ 					0x00000020,
+ 					0x00000004,
+-					0xbf000015,
+-					0xc000003e,
++					0xf6000015,
++					0xc00000b7,
+ 					0x00000020,
+ 					0x00000000,
+ 					0x04000015,
+-					0x0000000f,
++					0x0000008b,
+ 					0x00000020,
+ 					0x00000008,
+-					0xbb000015,
++					0xf2000015,
+ 					0x13371343,
+ 					0x00000020,
+ 					0x0000000c,
+-					0xb9ed0015,
++					0xf0ef0015,
+ 					0x1337133d,
+ 					0x19000015,
+-					0x000000ca,
++					0x00000062,
+ 					0x00000020,
+ 					0x0000000c,
+-					0xb6000035,
++					0xed000035,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0xb3000025,
++					0xea000025,
+ 					0x13371345,
+ 					0x00000020,
+ 					0x0000000c,
+-					0x00b10025,
++					0x00e80025,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x00ae0025,
++					0x00e50025,
+ 					0x1337133b,
+ 					0x00000020,
+ 					0x00000014,
+-					0xac000035,
++					0xe3000035,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000010,
+-					0xa9000035,
++					0xe0000035,
+ 					0x1337133f,
+ 					0x00000020,
+ 					0x00000018,
+@@ -94,191 +94,299 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 					0x00000001,
+ 					0x00000020,
+ 					0x00000020,
+-					0x00d90015,
++					0x00db0015,
+ 					0x00000001,
+ 					0x00000020,
+ 					0x00000018,
+-					0xa3000015,
++					0xda000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000028,
+-					0xa1000015,
++					0xd8000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x0000002c,
+-					0x9fd30015,
++					0xd6d50015,
+ 					0x00000000,
+ 					0x01000035,
+-					0x0000006e,
+-					0x170c0025,
+-					0x0000006e,
++					0x000000ac,
++					0x150c0025,
++					0x000000ac,
+ 					0x01000035,
+-					0x00000038,
+-					0x1f050025,
+-					0x00000038,
++					0x00000081,
++					0x1d050025,
++					0x00000081,
+ 					0x02000035,
+-					0x00000027,
+-					0x003c0015,
+-					0x00000027,
++					0x0000005e,
++					0x00330015,
++					0x0000005e,
+ 					0x00000005,
+-					0x00000127,
+-					0x00440015,
+-					0x00000009,
++					0x00000114,
++					0x003b0015,
++					0x0000005d,
+ 					0x00000005,
+-					0x00000125,
++					0x00000112,
+ 					0x02000035,
+-					0x0000003e,
+-					0x00950015,
+-					0x0000003e,
++					0x000000a7,
++					0x00420015,
++					0x000000a7,
+ 					0x00000005,
+-					0x00000122,
+-					0x00ab0015,
+-					0x0000003c,
++					0x0000010f,
++					0x00620015,
++					0x00000084,
+ 					0x00000005,
+-					0x00000120,
++					0x0000010d,
+ 					0x01000035,
+-					0x0000009e,
+-					0xb2030025,
+-					0x0000009e,
+-					0x00c30035,
+-					0x0000009d,
+-					0x00e40015,
+-					0x00000083,
+-					0x00000005,
+-					0x0000011b,
++					0x000000de,
++					0x72050025,
++					0x000000de,
+ 					0x02000035,
+-					0x0000013d,
+-					0x00f40015,
+-					0x0000013d,
++					0x000000dc,
++					0x00c50015,
++					0x000000dc,
+ 					0x00000005,
+-					0x00000118,
+-					0x00010015,
+-					0x000000e7,
++					0x00000108,
++					0x00e20015,
++					0x000000ad,
+ 					0x00000005,
+-					0x00000116,
++					0x00000106,
++					0x00ea0015,
++					0x00000115,
+ 					0x00000005,
+-					0x0000010a,
++					0x00000104,
+ 					0x00000020,
+ 					0x0000000c,
+-					0x84000035,
++					0xbd000035,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x81000025,
++					0xba000025,
+ 					0x13371345,
+ 					0x00000020,
+ 					0x0000000c,
+-					0x007f0025,
++					0x00b80025,
+ 					0x1337133d,
+-					0xb2000015,
++					0xb6000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0xb07c0025,
++					0xb4b50025,
+ 					0x13371349,
+ 					0x00000020,
+ 					0x0000000c,
+-					0x7a000035,
++					0xb3000035,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x77000025,
++					0xb0000025,
+ 					0x13371345,
+ 					0x00000020,
+ 					0x0000000c,
+-					0x00750025,
++					0x00ae0025,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x00720025,
++					0x00ab0025,
+ 					0x13371349,
+ 					0x00000020,
+ 					0x00000014,
+-					0x70000015,
++					0xa9000035,
++					0x00000000,
++					0x02000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000010,
+-					0x00010015,
+-					0x00008411,
+-					0x6d000015,
+-					0x00002709,
++					0xa6000025,
++					0x00000000,
+ 					0x00000020,
+ 					0x00000018,
+-					0x6b000015,
+-					0x00000000,
++					0xa4000015,
++					0x00000013,
+ 					0x00000020,
+ 					0x0000001c,
+-					0x69000015,
++					0xa2000015,
+ 					0x00000000,
+ 					0x00000020,
++					0x00000014,
++					0x00a00025,
++					0x00000000,
++					0x9e000015,
++					0x00000000,
++					0x00000020,
++					0x00000010,
++					0x9c9d0025,
++					0x7fffffff,
+ 					0x00000020,
+-					0x67000015,
++					0x0000000c,
++					0xe2000035,
++					0x1337133d,
++					0x02000015,
++					0x1337133d,
++					0x00000020,
++					0x00000008,
++					0xdf000025,
++					0x13371345,
++					0x00000020,
++					0x0000000c,
++					0x00dd0025,
++					0x1337133d,
++					0x94000015,
++					0x1337133d,
++					0x00000020,
++					0x00000008,
++					0x92da0025,
++					0x13371349,
++					0x00000020,
++					0x0000000c,
++					0xd8000035,
++					0x1337133d,
++					0x02000015,
++					0x1337133d,
++					0x00000020,
++					0x00000008,
++					0xd5000025,
++					0x13371345,
++					0x00000020,
++					0x0000000c,
++					0x00d30025,
++					0x1337133d,
++					0x8a000015,
++					0x1337133d,
++					0x00000020,
++					0x00000008,
++					0x88d00025,
++					0x13371349,
++					0x00000020,
++					0x0000000c,
++					0x87000035,
++					0x1337133d,
++					0x02000015,
++					0x1337133d,
++					0x00000020,
++					0x00000008,
++					0x84000025,
++					0x13371345,
++					0x00000020,
++					0x0000000c,
++					0x00820025,
++					0x1337133d,
++					0x02000015,
++					0x1337133d,
++					0x00000020,
++					0x00000008,
++					0x007f0025,
++					0x13371349,
++					0x00000020,
++					0x00000014,
++					0x7d000015,
+ 					0x00000000,
+ 					0x00000020,
+-					0x00000024,
+-					0x65000015,
++					0x0000001c,
++					0x7b000015,
+ 					0x00000000,
+ 					0x00000020,
++					0x00000010,
++					0x02000015,
++					0x00000001,
++					0x00000020,
++					0x00000018,
++					0x00760015,
++					0x00000009,
++					0x00000020,
++					0x00000010,
++					0x75000015,
++					0x0000003b,
++					0x00000020,
++					0x00000018,
++					0x73000015,
++					0x00000001,
++					0x00000020,
++					0x00000020,
++					0x71000015,
++					0x13371345,
++					0x00000020,
++					0x00000024,
++					0x6f000015,
++					0x1337133d,
++					0x00000020,
+ 					0x00000028,
+-					0x63000015,
+-					0x00000000,
++					0x6d000015,
++					0x13371341,
+ 					0x00000020,
+ 					0x0000002c,
+-					0x61000015,
++					0x6b000015,
+ 					0x00000000,
+ 					0x00000020,
+-					0x00000034,
+-					0x5f000015,
++					0x00000030,
++					0x69000015,
+ 					0x00000000,
+ 					0x00000020,
+-					0x00000030,
+-					0x5d910015,
++					0x00000034,
++					0x67660015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x0000000c,
+-					0xec000035,
++					0xac000035,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0xe9000025,
++					0xa9000025,
+ 					0x13371345,
+ 					0x00000020,
+ 					0x0000000c,
+-					0x00e70025,
++					0x00a70025,
+ 					0x1337133d,
+-					0x89000015,
++					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x87e40025,
++					0x00a40025,
+ 					0x13371349,
+ 					0x00000020,
++					0x00000014,
++					0xa2000035,
++					0x1337133d,
++					0x02000015,
++					0x1337133d,
++					0x00000020,
++					0x00000010,
++					0x9f000035,
++					0x1337133f,
++					0x00000020,
++					0x00000018,
++					0x9d000015,
++					0x00000000,
++					0x00000020,
++					0x0000001c,
++					0x9b530015,
++					0x00000000,
++					0x00000020,
+ 					0x0000000c,
+-					0x51000035,
++					0x52000035,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x4e000025,
++					0x4f000025,
+ 					0x13371345,
+ 					0x00000020,
+ 					0x0000000c,
+-					0x004c0025,
++					0x004d0025,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x00490025,
++					0x004a0025,
+ 					0x13371349,
+ 					0x00000020,
+ 					0x00000020,
+@@ -344,11 +452,11 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 					0x00000000,
+ 					0x00030025,
+ 					0x13371337,
+-					0x5c000015,
++					0x28000015,
+ 					0x13371337,
+ 					0x00000060,
+ 					0x00000000,
+-					0x5a000025,
++					0x26000025,
+ 					0x13371339,
+ 					0x00000020,
+ 					0x00000014,
+@@ -382,297 +490,171 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 					0x80000000,
+ 					0x00000020,
+ 					0x00000034,
+-					0x00490015,
++					0x00150015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000014,
+-					0x13000035,
++					0x14000035,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000010,
+-					0x10000035,
++					0x11000035,
+ 					0x1337133f,
+ 					0x00000020,
+ 					0x00000020,
+-					0x0e000015,
++					0x0f000015,
+ 					0x00000003,
+ 					0x00000020,
+ 					0x00000024,
+-					0x0c000015,
++					0x0d000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000028,
+-					0x0a000015,
++					0x0b000015,
+ 					0x00000032,
+ 					0x00000020,
+ 					0x0000002c,
+-					0x08000015,
++					0x09000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000030,
+-					0x06000015,
++					0x07000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000034,
+-					0x04000015,
++					0x05000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000038,
+-					0x02000015,
++					0x03000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x0000003c,
+-					0x00340015,
++					0x01000015,
+ 					0x00000000,
+ 					0x00000006,
++					0x7fff0000,
++					0x00000006,
+ 					0x00030000,
+ 					0x00000020,
+ 					0x0000000c,
+-					0x8e000035,
+-					0x1337133d,
+-					0x02000015,
+-					0x1337133d,
+-					0x00000020,
+-					0x00000008,
+-					0x8b000025,
+-					0x13371345,
+-					0x00000020,
+-					0x0000000c,
+-					0x00890025,
++					0x44000035,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x00860025,
+-					0x13371349,
+-					0x00000020,
+-					0x00000014,
+-					0x84000035,
+-					0x00000000,
+-					0x02000015,
+-					0x00000000,
+-					0x00000020,
+-					0x00000010,
+-					0x81000025,
+-					0x00000000,
+-					0x00000020,
+-					0x00000018,
+-					0x7f000015,
+-					0x00000013,
+-					0x00000020,
+-					0x0000001c,
+-					0x7d000015,
+-					0x00000000,
+-					0x00000020,
+-					0x00000014,
+-					0x007b0025,
+-					0x00000000,
+-					0x1d000015,
+-					0x00000000,
+-					0x00000020,
+-					0x00000010,
+-					0x1b780025,
+-					0x7fffffff,
+-					0x00000020,
+-					0x0000000c,
+-					0x76000035,
+-					0x1337133d,
+-					0x02000015,
+-					0x1337133d,
+-					0x00000020,
+-					0x00000008,
+-					0x73000025,
++					0x41000025,
+ 					0x13371345,
+ 					0x00000020,
+ 					0x0000000c,
+-					0x00710025,
+-					0x1337133d,
+-					0x13000015,
+-					0x1337133d,
+-					0x00000020,
+-					0x00000008,
+-					0x116e0025,
+-					0x13371349,
+-					0x00000020,
+-					0x0000000c,
+-					0x6c000035,
++					0x003f0025,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x69000025,
++					0x003c0025,
+ 					0x13371349,
+ 					0x00000020,
+-					0x0000000c,
+-					0x00670025,
+-					0x1337133d,
+-					0x02000015,
+-					0x1337133d,
+-					0x00000020,
+-					0x00000008,
+-					0x00640025,
+-					0x1337133b,
+-					0x00000020,
+ 					0x00000014,
+-					0x62000015,
++					0x3a000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000010,
+-					0x00030015,
+-					0x00001002,
+-					0x00020015,
+-					0x00001003,
+ 					0x00010015,
+-					0x00001001,
+-					0x5d000015,
+-					0x00001004,
+-					0x00000006,
+-					0x7fff0000,
+-					0x00000020,
+-					0x0000000c,
+-					0x5a000035,
+-					0x1337133d,
+-					0x02000015,
+-					0x1337133d,
+-					0x00000020,
+-					0x00000008,
+-					0x57000025,
+-					0x13371345,
+-					0x00000020,
+-					0x0000000c,
+-					0x00550025,
+-					0x1337133d,
+-					0x02000015,
+-					0x1337133d,
+-					0x00000020,
+-					0x00000008,
+-					0x00520025,
+-					0x13371349,
++					0x00008411,
++					0x37000015,
++					0x00002709,
+ 					0x00000020,
+-					0x00000014,
+-					0x50000015,
++					0x00000018,
++					0x35000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x0000001c,
+-					0x4e000015,
++					0x33000015,
+ 					0x00000000,
+ 					0x00000020,
+-					0x00000010,
+-					0x02000015,
+-					0x00000001,
+-					0x00000020,
+-					0x00000018,
+-					0x00470015,
+-					0x00000009,
+ 					0x00000020,
+-					0x00000010,
+-					0x48000015,
+-					0x0000003b,
+-					0x00000020,
+-					0x00000018,
+-					0x46000015,
+-					0x00000001,
+-					0x00000020,
+-					0x00000020,
+-					0x44000015,
+-					0x13371345,
++					0x31000015,
++					0x00000000,
+ 					0x00000020,
+ 					0x00000024,
+-					0x42000015,
+-					0x1337133d,
++					0x2f000015,
++					0x00000000,
+ 					0x00000020,
+ 					0x00000028,
+-					0x40000015,
+-					0x13371341,
++					0x2d000015,
++					0x00000000,
+ 					0x00000020,
+ 					0x0000002c,
+-					0x3e000015,
++					0x2b000015,
+ 					0x00000000,
+ 					0x00000020,
+-					0x00000030,
+-					0x3c000015,
++					0x00000034,
++					0x29000015,
+ 					0x00000000,
+ 					0x00000020,
+-					0x00000034,
+-					0x3a370015,
++					0x00000030,
++					0x27240015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x0000000c,
+-					0x38000035,
++					0x25000035,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x35000025,
++					0x22000025,
+ 					0x13371345,
+ 					0x00000020,
+ 					0x0000000c,
+-					0x00330025,
++					0x00200025,
+ 					0x1337133d,
+-					0x02000015,
++					0x1c000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x00300025,
++					0x1a1d0025,
+ 					0x13371349,
+ 					0x00000020,
+-					0x00000014,
+-					0x2e000035,
+-					0x1337133d,
+-					0x02000015,
+-					0x1337133d,
+-					0x00000020,
+-					0x00000010,
+-					0x2b000035,
+-					0x1337133f,
+-					0x00000020,
+-					0x00000018,
+-					0x29000015,
+-					0x00000000,
+-					0x00000020,
+-					0x0000001c,
+-					0x27240015,
+-					0x00000000,
+-					0x00000020,
+ 					0x0000000c,
+-					0x25000035,
++					0x1b000035,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x22000025,
++					0x18000025,
+ 					0x13371345,
+ 					0x00000020,
+ 					0x0000000c,
+-					0x00200025,
++					0x00160025,
+ 					0x1337133d,
+ 					0x02000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000008,
+-					0x001d0025,
++					0x00130025,
+ 					0x13371349,
+ 					0x00000020,
+ 					0x00000010,
+-					0x1b000015,
++					0x11000015,
+ 					0x00000001,
+ 					0x00000020,
+ 					0x00000014,
+-					0x19000015,
++					0x0f000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x0000001c,
+-					0x17000015,
++					0x0d000015,
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000024,
+-					0x15000015,
++					0x0b000015,
+ 					0x1337133d,
+ 					0x00000020,
+ 					0x00000018,
+@@ -680,40 +662,20 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 					0x00000000,
+ 					0x00000020,
+ 					0x00000020,
+-					0x000e0015,
++					0x00040015,
+ 					0x1337133b,
+ 					0x00000020,
+ 					0x00000018,
+-					0x0f000015,
++					0x05000015,
+ 					0x00000008,
+ 					0x00000020,
+ 					0x00000020,
+-					0x0d0a0015,
++					0x03000015,
+ 					0x13371347,
+-					0x00000020,
+-					0x0000000c,
+-					0x0b000035,
+-					0x1337133d,
+-					0x02000015,
+-					0x1337133d,
+-					0x00000020,
+-					0x00000008,
+-					0x08000025,
+-					0x13371345,
+-					0x00000020,
+-					0x0000000c,
+-					0x00060025,
+-					0x1337133d,
+-					0x02000015,
+-					0x1337133d,
+-					0x00000020,
+-					0x00000008,
+-					0x00030025,
+-					0x13371349,
+ 					0x00000006,
+ 					0x7fff0000,
+ 					0x01000015,
+-					0x0000000b,
++					0x000000d7,
+ 					0x00000006,
+ 					0x7fff0000,
+ 					0x00000006,
+@@ -721,16 +683,15 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 				},
+ 				VarOffsets: map[string][]int{
+ 					"max_user_addr_high32bits": []int{
+-						303,
+-						305,
++						411,
++						413,
+ 					},
+ 					"max_user_addr_low32bits": []int{
+-						309,
++						417,
+ 					},
+ 					"stub_exec_map_end_low32": []int{
+ 						37,
+-						475,
+-						641,
++						623,
+ 					},
+ 					"stub_high32": []int{
+ 						15,
+@@ -740,100 +701,95 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 						33,
+ 						41,
+ 						43,
+-						121,
+-						123,
+-						131,
+-						133,
+-						141,
+-						143,
+-						151,
+-						153,
+-						203,
++						117,
++						119,
++						127,
++						129,
++						137,
++						139,
++						147,
++						149,
++						185,
++						187,
++						195,
++						197,
+ 						205,
+-						213,
++						207,
+ 						215,
+-						223,
++						217,
+ 						225,
+-						233,
++						227,
+ 						235,
++						237,
++						273,
++						293,
++						295,
++						303,
++						305,
+ 						313,
+ 						315,
+-						347,
+-						349,
+-						391,
+-						393,
+-						401,
+-						403,
+-						439,
+-						441,
+-						449,
+-						451,
+-						459,
+-						461,
+-						469,
+-						471,
+-						495,
+-						497,
+-						505,
+-						507,
+-						543,
++						331,
++						333,
++						341,
++						343,
++						421,
++						423,
++						455,
++						457,
++						501,
++						503,
++						511,
++						513,
+ 						563,
+ 						565,
+ 						573,
+ 						575,
+ 						583,
+ 						585,
+-						601,
+-						603,
+-						611,
+-						613,
+-						633,
+-						653,
+-						655,
+-						663,
+-						665,
++						593,
++						595,
++						615,
+ 					},
+ 					"stub_ro_map_end_low32": []int{
+ 						47,
+ 						319,
+-						353,
+-						589,
++						427,
++						461,
+ 					},
+ 					"stub_ro_map_len": []int{
+-						547,
++						277,
+ 					},
+ 					"stub_sigreturn_ip_low32": []int{
+ 						11,
+ 					},
+ 					"stub_start_low32": []int{
+ 						27,
+-						127,
+-						147,
+-						209,
+-						229,
+-						397,
+-						445,
+-						501,
+-						539,
++						123,
++						143,
++						191,
++						211,
++						231,
++						269,
++						299,
++						337,
++						507,
+ 						569,
+-						607,
+-						659,
++						589,
+ 					},
+ 					"stub_syscall_rules_low32": []int{
+-						649,
++						631,
+ 					},
+ 					"stub_sysmsg_start_low32": []int{
+-						137,
+-						157,
+-						219,
+-						239,
+-						407,
+-						455,
+-						465,
+-						511,
++						133,
++						153,
++						201,
++						221,
++						241,
++						309,
++						347,
++						517,
+ 						579,
+-						617,
+-						669,
++						599,
+ 					},
+ 				},
+ 			}, true
+@@ -844,15 +800,15 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 					0x00000020,
+ 					0x00000004,
+ 					0x0f000015,
+-					0xc000003e,
++					0xc00000b7,
+ 					0x00000020,
+ 					0x00000000,
+ 					0x01000035,
+-					0x0000013d,
++					0x00000115,
+ 					0x07010015,
+-					0x0000013d,
++					0x00000115,
+ 					0x06030015,
+-					0x00000038,
++					0x000000dc,
+ 					0x00000020,
+ 					0x00000018,
+ 					0x00000054,
+@@ -866,11 +822,11 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 					0x04050015,
+ 					0x00008000,
+ 					0x01000035,
+-					0x000000e7,
+-					0x02010015,
+-					0x000000e7,
+-					0x01020015,
+-					0x0000003e,
++					0x00000081,
++					0x02030015,
++					0x00000081,
++					0x01000015,
++					0x0000005e,
+ 					0x00000006,
+ 					0x7fc00000,
+ 					0x00000006,
+@@ -887,62 +843,36 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 				Bytecode32: []uint32{
+ 					0x00000020,
+ 					0x00000004,
+-					0x37000015,
+-					0xc000003e,
++					0x2a000015,
++					0xc00000b7,
+ 					0x00000020,
+ 					0x00000000,
+ 					0x01000035,
+-					0x0000009e,
+-					0x02010025,
+-					0x0000009e,
+-					0x330d0015,
+-					0x0000000f,
+-					0x32110015,
+-					0x000000ca,
+-					0x00000020,
+-					0x00000014,
+-					0x30000015,
+-					0x00000000,
+-					0x00000020,
+-					0x00000010,
+-					0x00030015,
+-					0x00001002,
+-					0x00020015,
+-					0x00001003,
+-					0x00010015,
+-					0x00001001,
+-					0x2b000015,
+-					0x00001004,
+-					0x00000020,
+-					0x0000000c,
+-					0x29000035,
+-					0x13371337,
+-					0x27000015,
+-					0x13371337,
+-					0x00000020,
+-					0x00000008,
+-					0x26250025,
+-					0x13371339,
++					0x0000008b,
++					0x27010015,
++					0x0000008b,
++					0x26050015,
++					0x00000062,
+ 					0x00000020,
+ 					0x0000000c,
+ 					0x24000035,
+-					0x1337133b,
++					0x13371337,
+ 					0x22000015,
+-					0x1337133b,
++					0x13371337,
+ 					0x00000020,
+ 					0x00000008,
+ 					0x21200025,
+-					0x1337133d,
++					0x13371339,
+ 					0x00000020,
+ 					0x00000014,
+ 					0x1f000035,
+-					0x1337133b,
++					0x13371337,
+ 					0x02000015,
+-					0x1337133b,
++					0x13371337,
+ 					0x00000020,
+ 					0x00000010,
+ 					0x1c000025,
+-					0x1337133d,
++					0x13371339,
+ 					0x00000020,
+ 					0x0000001c,
+ 					0x1a000015,
+@@ -974,13 +904,13 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 					0x00000020,
+ 					0x0000000c,
+ 					0x0c000035,
+-					0x1337133b,
++					0x13371337,
+ 					0x02000015,
+-					0x1337133b,
++					0x13371337,
+ 					0x00000020,
+ 					0x00000008,
+ 					0x09000025,
+-					0x1337133d,
++					0x13371339,
+ 					0x00000020,
+ 					0x00000018,
+ 					0x04000015,
+@@ -1003,25 +933,18 @@ func GetPrecompiled(programName string) (precompiledseccomp.Program, bool) {
+ 					0x00030000,
+ 				},
+ 				VarOffsets: map[string][]int{
+-					"stub_start_high32bits": []int{
+-						31,
+-						33,
+-					},
+-					"stub_start_low32bits": []int{
+-						37,
+-					},
+ 					"stub_sysmsg_start_high32bits": []int{
+-						41,
+-						43,
+-						51,
+-						53,
+-						89,
+-						91,
++						15,
++						17,
++						25,
++						27,
++						63,
++						65,
+ 					},
+ 					"stub_sysmsg_start_low32bits": []int{
+-						47,
+-						57,
+-						95,
++						21,
++						31,
++						69,
+ 					},
+ 				},
+ 			}, true
+diff --git a/pkg/sentry/socket/hostinet/netlink.go b/pkg/sentry/socket/hostinet/netlink.go
+index f5e35d1..18fe4cb 100644
+--- a/pkg/sentry/socket/hostinet/netlink.go
++++ b/pkg/sentry/socket/hostinet/netlink.go
+@@ -33,6 +33,15 @@ import (
+ 
+ func getInterfaces() (map[int32]inet.Interface, error) {
+ 	data, err := syscall.NetlinkRIB(unix.RTM_GETLINK, syscall.AF_UNSPEC)
++	if err == unix.EACCES || err == unix.EPERM {
++		// Android apps can't list links: present the loopback interface.
++		return map[int32]inet.Interface{1: {
++			DeviceType: linux.ARPHRD_LOOPBACK,
++			Flags:      unix.IFF_UP | unix.IFF_LOOPBACK | unix.IFF_RUNNING,
++			Name:       "lo",
++			MTU:        65536,
++		}}, nil
++	}
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -76,6 +85,12 @@ func getInterfaces() (map[int32]inet.Interface, error) {
+ 
+ func getInterfaceAddrs() (map[int32][]inet.InterfaceAddr, error) {
+ 	data, err := syscall.NetlinkRIB(unix.RTM_GETADDR, syscall.AF_UNSPEC)
++	if err == unix.EACCES || err == unix.EPERM {
++		return map[int32][]inet.InterfaceAddr{1: {
++			{Family: unix.AF_INET, PrefixLen: 8, Addr: []byte{127, 0, 0, 1}},
++			{Family: unix.AF_INET6, PrefixLen: 128, Addr: []byte{15: 1}},
++		}}, nil
++	}
+ 	if err != nil {
+ 		return nil, err
+ 	}
+diff --git a/pkg/sentry/socket/hostinet/stack.go b/pkg/sentry/socket/hostinet/stack.go
+index 6e44c67..ddc6734 100644
+--- a/pkg/sentry/socket/hostinet/stack.go
++++ b/pkg/sentry/socket/hostinet/stack.go
+@@ -217,7 +217,6 @@ func (s *Stack) Interfaces() map[int32]inet.Interface {
+ 	// query interface features for each of the host interfaces.
+ 	if err := queryInterfaceFeatures(ifs); err != nil {
+ 		log.Warningf("could not query host interfaces: %v", err)
+-		return nil
+ 	}
+ 	return ifs
+ }
+diff --git a/pkg/sentry/socket/unix/transport/connectioned.go b/pkg/sentry/socket/unix/transport/connectioned.go
+index 27068a0..a2be471 100644
+--- a/pkg/sentry/socket/unix/transport/connectioned.go
++++ b/pkg/sentry/socket/unix/transport/connectioned.go
+@@ -114,6 +114,10 @@ type connectionedEndpoint struct {
+ 	// datagram socket pairs created using socketpair(2)
+ 	peerCreds CredentialsControlMessage
+ 
++	// hostPeer is the host peer of a connection accepted from a host socket
++	// (--host-uds): its UID and GID, read with SO_PEERCRED.
++	hostPeer *unix.Ucred
++
+ 	// acceptedChan is per the TCP endpoint implementation. Note that the
+ 	// sockets in this channel are _already in the connected state_, and
+ 	// have another associated connectionedEndpoint.
+@@ -536,7 +540,11 @@ func (e *connectionedEndpoint) getAcceptedEndpointLocked(ctx context.Context) (*
+ 		return nil, serr
+ 	}
+ 	scme.Init()
+-	return NewExternal(e.stype, e.idGenerator, q, scme, scme).(*connectionedEndpoint), nil
++	ne := NewExternal(e.stype, e.idGenerator, q, scme, scme).(*connectionedEndpoint)
++	if uc, err := unix.GetsockoptUcred(nfd, unix.SOL_SOCKET, unix.SO_PEERCRED); err == nil {
++		ne.hostPeer = uc
++	}
++	return ne, nil
+ 
+ }
+ 
+@@ -731,3 +739,12 @@ func (e *connectionedEndpoint) SetPeerCreds(creds CredentialsControlMessage) {
+ 	defer e.Unlock()
+ 	e.peerCreds = creds
+ }
++
++// HostPeerCredentials returns the host peer's UID and GID of a connection
++// accepted from a host socket.
++func (e *connectionedEndpoint) HostPeerCredentials() (uid, gid uint32, ok bool) {
++	if e.hostPeer == nil {
++		return 0, 0, false
++	}
++	return e.hostPeer.Uid, e.hostPeer.Gid, true
++}
+diff --git a/pkg/sentry/socket/unix/unix.go b/pkg/sentry/socket/unix/unix.go
+index bda9501..7db643d 100644
+--- a/pkg/sentry/socket/unix/unix.go
++++ b/pkg/sentry/socket/unix/unix.go
+@@ -543,6 +543,15 @@ func (s *Socket) GetPeerName(t *kernel.Task) (linux.SockAddr, uint32, *syserr.Er
+ // transport.Endpoint.
+ func (s *Socket) GetPeerCreds(t *kernel.Task) (marshal.Marshallable, *syserr.Error) {
+ 	pCreds := s.ep.PeerCreds()
++	if hp, ok := s.ep.(interface {
++		HostPeerCredentials() (uint32, uint32, bool)
++	}); pCreds == nil && ok {
++		// A connection from a host process (--host-uds): IDs inside and
++		// outside the sandbox are the same; its PID has no meaning here.
++		if uid, gid, ok := hp.HostPeerCredentials(); ok {
++			return &linux.ControlMessageCredentials{PID: 0, UID: uid, GID: gid}, nil
++		}
++	}
+ 	if pCreds == nil {
+ 		// https://elixir.bootlin.com/linux/v6.16-rc7/source/net/core/sock.c#L1905
+ 		return &linux.ControlMessageCredentials{
+diff --git a/pkg/sentry/syscalls/linux/sys_ebpf.go b/pkg/sentry/syscalls/linux/sys_ebpf.go
+index 9381747..a6d6589 100644
+--- a/pkg/sentry/syscalls/linux/sys_ebpf.go
++++ b/pkg/sentry/syscalls/linux/sys_ebpf.go
+@@ -71,6 +71,14 @@ func bpfProgLoad(t *kernel.Task, attr *linux.BPFAttrProgLoad) (uintptr, error) {
+ 		if !hasSysAdmin && !hasNetAdmin {
+ 			return 0, linuxerr.EPERM
+ 		}
++	case linux.BPF_PROG_TYPE_CGROUP_SKB:
++		// cilium/ebpf (runc) probes for BPF_PROG_ATTACH by loading a trivial
++		// CGROUP_SKB program. Load it as a device program; attaching it to a
++		// socket hook is still rejected.
++		if !hasSysAdmin && !hasNetAdmin {
++			return 0, linuxerr.EPERM
++		}
++		progType = linux.BPF_PROG_TYPE_CGROUP_DEVICE
+ 	default:
+ 		// Unsupported program type
+ 		return 0, linuxerr.EINVAL
+diff --git a/runsc/boot/loader.go b/runsc/boot/loader.go
+index 26944f7..2966c31 100644
+--- a/runsc/boot/loader.go
++++ b/runsc/boot/loader.go
+@@ -1485,7 +1485,7 @@ func containerHostFSAccess(conf *config.Config, spec *specs.Spec, mountConfs []s
+ 
+ // +checklocks:l.mu
+ func (l *Loader) checkSubcontainerHostFSAccess(conf *config.Config, spec *specs.Spec, mountConfs []specutils.GoferMountConf, hasDevGofer bool, cid string) error {
+-	if l.root.conf.DisableSeccomp {
++	if l.root.conf.DisableSeccomp || specutils.NoHostNamespaces() {
+ 		return nil
+ 	}
+ 	need, err := containerHostFSAccess(conf, spec, mountConfs, l.mountHints, hasDevGofer)
+@@ -1532,7 +1532,7 @@ func (l *Loader) installSeccompFilters(hostFS filter.HostFSAccess) error {
+ 	if err := l.prepareSeccompFilters(hostFS); err != nil {
+ 		return err
+ 	}
+-	if l.root.conf.DisableSeccomp {
++	if l.root.conf.DisableSeccomp || specutils.NoHostNamespaces() {
+ 		log.Warningf("*** SECCOMP WARNING: syscall filter is DISABLED. Running in less secure mode.")
+ 	} else {
+ 		hostnet := l.root.conf.Network == config.NetworkHost
+diff --git a/runsc/boot/vfs.go b/runsc/boot/vfs.go
+index 9e4395b..463328d 100644
+--- a/runsc/boot/vfs.go
++++ b/runsc/boot/vfs.go
+@@ -41,6 +41,7 @@ import (
+ 	"gvisor.dev/gvisor/pkg/sentry/devices/nvproxy"
+ 	"gvisor.dev/gvisor/pkg/sentry/devices/nvproxy/nvconf"
+ 	"gvisor.dev/gvisor/pkg/sentry/devices/rdmaproxy"
++	"gvisor.dev/gvisor/pkg/sentry/devices/kgslproxy"
+ 	"gvisor.dev/gvisor/pkg/sentry/devices/tpuproxy"
+ 	"gvisor.dev/gvisor/pkg/sentry/devices/tpuproxy/vfio"
+ 	"gvisor.dev/gvisor/pkg/sentry/devices/ttydev"
+@@ -2093,6 +2094,16 @@ func createDeviceFile(ctx context.Context, creds *auth.Credentials, info *contai
+ 	default:
+ 		return fmt.Errorf("specified device at %q has invalid type %q", devSpec.Path, devSpec.Type)
+ 	}
++	if strings.HasPrefix(devSpec.Path, "/dev/dma_heap/") && devSpec.Type == "c" {
++		if err := kgslproxy.RegisterDmaHeap(vfsObj, devSpec.Path, major, minor); err != nil {
++			return fmt.Errorf("registering DMA heap device: %w", err)
++		}
++	}
++	if strings.HasPrefix(devSpec.Path, "/dev/kgsl-") && devSpec.Type == "c" {
++		if err := kgslproxy.Register(vfsObj, devSpec.Path, major, minor); err != nil {
++			return fmt.Errorf("registering KGSL device: %w", err)
++		}
++	}
+ 	// Convert host-assigned device major numbers to sentry-assigned ones.
+ 	if strings.HasPrefix(devSpec.Path, "/dev/vfio") || strings.HasPrefix(devSpec.Path, "/dev/accel") {
+ 		if devSpec.Path == "/dev/vfio/vfio" {
+diff --git a/runsc/cli/cli.go b/runsc/cli/cli.go
+index 1c53c1d..eb22584 100644
+--- a/runsc/cli/cli.go
++++ b/runsc/cli/cli.go
+@@ -305,6 +305,12 @@ func Run(sidecar *gvisorbinaries.Binary, commands map[util.SubCommand]string, he
+ 		log.Warningf("Block the TERM signal. This is only safe in tests!")
+ 		signal.Ignore(unix.SIGTERM)
+ 	}
++	applyUclampMin()
++	if specutils.NoHostNamespaces() {
++		// Android app processes: no chroot, namespaces or ID changes are
++		// possible, as in the test-only mode (without its SIGTERM blocking).
++		conf.TestOnlyAllowRunAsCurrentUserWithoutChroot = true
++	}
+ 
+ 	// Call the subcommand and pass in the configuration.
+ 	var (
+diff --git a/runsc/cli/uclamp_linux.go b/runsc/cli/uclamp_linux.go
+new file mode 100644
+index 0000000..a19c48a
+--- /dev/null
++++ b/runsc/cli/uclamp_linux.go
+@@ -0,0 +1,61 @@
++package cli
++
++import (
++	"os"
++	"strconv"
++	"unsafe"
++
++	"golang.org/x/sys/unix"
++	"gvisor.dev/gvisor/pkg/log"
++)
++
++// schedAttr is struct sched_attr.
++type schedAttr struct {
++	size     uint32
++	policy   uint32
++	flags    uint64
++	nice     int32
++	priority uint32
++	runtime  uint64
++	deadline uint64
++	period   uint64
++	utilMin  uint32
++	utilMax  uint32
++}
++
++const (
++	schedFlagKeepPolicy   = 0x08
++	schedFlagKeepParams   = 0x10
++	schedFlagUtilClampMin = 0x20
++)
++
++// applyUclampMin sets the minimum utilization clamp (0-1024) of every thread
++// of this process from RUNSC_UCLAMP_MIN. Threads and processes created later
++// inherit it, so the Sentry, gofer and stub processes all carry it. On phones
++// (LinDeck) it keeps the sandbox's short, bursty threads from being placed on
++// slow cores at low frequencies.
++func applyUclampMin() {
++	v, err := strconv.ParseUint(os.Getenv("RUNSC_UCLAMP_MIN"), 10, 32)
++	if err != nil || v == 0 {
++		return
++	}
++	attr := schedAttr{
++		size:    uint32(unsafe.Sizeof(schedAttr{})),
++		flags:   schedFlagKeepPolicy | schedFlagKeepParams | schedFlagUtilClampMin,
++		utilMin: uint32(min(v, 1024)),
++	}
++	tasks, err := os.ReadDir("/proc/self/task")
++	if err != nil {
++		return
++	}
++	for _, t := range tasks {
++		tid, err := strconv.Atoi(t.Name())
++		if err != nil {
++			continue
++		}
++		if _, _, errno := unix.Syscall(unix.SYS_SCHED_SETATTR, uintptr(tid), uintptr(unsafe.Pointer(&attr)), 0); errno != 0 {
++			log.Warningf("uclamp.min %d for thread %d: %v", v, tid, errno)
++			return
++		}
++	}
++}
+diff --git a/runsc/cmd/gofer.go b/runsc/cmd/gofer.go
+index f05a312..2c749f0 100644
+--- a/runsc/cmd/gofer.go
++++ b/runsc/cmd/gofer.go
+@@ -176,6 +176,12 @@ func (g *Gofer) Execute(_ context.Context, f *flag.FlagSet, args ...any) subcomm
+ 	// Set traceback level
+ 	debug.SetTraceback(conf.Traceback)
+ 
++	if specutils.NoHostNamespaces() {
++		// No mounts, chroot or capability changes are possible (Android app
++		// processes): serve the spec's paths as they are.
++		g.setUpRoot = false
++		g.applyCaps = false
++	}
+ 	// Whether this process will re-execute itself to apply credential and
+ 	// capability changes, rather than applying capabilities in-process.
+ 	// Computed before the sync FDs are consumed below.
+@@ -345,7 +351,10 @@ func (g *Gofer) Execute(_ context.Context, f *flag.FlagSet, args ...any) subcomm
+ 		}
+ 	}
+ 
+-	if err := unix.Chroot(root); err != nil {
++	if specutils.NoHostNamespaces() {
++		// chroot(2) is not allowed: mounts are served by host path
++		// (connectionConfigs).
++	} else if err := unix.Chroot(root); err != nil {
+ 		util.Fatalf("failed to chroot to %q: %v", root, err)
+ 	}
+ 	if err := unix.Chdir("/"); err != nil {
+@@ -507,7 +516,7 @@ func (g *Gofer) connectionConfigs(spec *specs.Spec, root string) []connectionCon
+ 		// Start with root mount, then add any other additional mount as needed.
+ 		cfgs = append(cfgs, connectionConfig{
+ 			ioFD:             ioFDs[0],
+-			mountPath:        "/", // fsgofer process is always chroot()ed. So serve root.
++			mountPath:        goferRootPath(root), // fsgofer process is always chroot()ed. So serve root.
+ 			readonly:         (spec.Root != nil && spec.Root.Readonly) || rootfsConf.ShouldUseOverlayfs(),
+ 			suppressDirectFS: rootfsConf.SuppressDirectFS,
+ 		})
+@@ -538,7 +547,7 @@ func (g *Gofer) connectionConfigs(spec *specs.Spec, root string) []connectionCon
+ 		readonly := specutils.IsReadonlyMount(m.Options) || mountConf.ShouldUseOverlayfs()
+ 		cfgs = append(cfgs, connectionConfig{
+ 			ioFD:             ioFD,
+-			mountPath:        m.Destination,
++			mountPath:        goferMountPath(root, m),
+ 			readonly:         readonly,
+ 			nonDir:           mountConf.NonDir,
+ 			suppressDirectFS: mountConf.SuppressDirectFS,
+@@ -750,3 +759,20 @@ func (g *goferSyncFDs) syncChroot(gpuHook bool) error {
+ 	}
+ 	return nil
+ }
++
++// goferRootPath is the path the gofer serves as the container's root: "/"
++// after chroot(2), or the root's host path when chroot is not possible.
++func goferRootPath(root string) string {
++	if specutils.NoHostNamespaces() {
++		return root
++	}
++	return "/"
++}
++
++// goferMountPath is the path the gofer serves for bind mount m.
++func goferMountPath(root string, m *specs.Mount) string {
++	if specutils.NoHostNamespaces() {
++		return m.Source
++	}
++	return m.Destination
++}
+diff --git a/runsc/cmd/sandboxsetup/gofer_mount.go b/runsc/cmd/sandboxsetup/gofer_mount.go
+index 9939358..76c8550 100644
+--- a/runsc/cmd/sandboxsetup/gofer_mount.go
++++ b/runsc/cmd/sandboxsetup/gofer_mount.go
+@@ -15,6 +15,7 @@
+ package sandboxsetup
+ 
+ import (
++	"errors"
+ 	"encoding/json"
+ 	"fmt"
+ 	"os"
+@@ -667,6 +668,12 @@ func ResolveMounts(conf *config.Config, mounts []specs.Mount, root string, mount
+ 			continue
+ 		}
+ 		dst, fi, err := resolveSymlinks(root, m.Destination)
++		if err != nil && specutils.NoHostNamespaces() && errors.Is(err, os.ErrNotExist) {
++			// No mount point was made in the rootfs (SetupRootFS is skipped):
++			// the Sentry creates it.
++			dst = filepath.Join(root, m.Destination)
++			fi, err = os.Stat(m.Source)
++		}
+ 		if err != nil {
+ 			return nil, fmt.Errorf("resolving symlinks to %q: %v", m.Destination, err)
+ 		}
+@@ -675,7 +682,12 @@ func ResolveMounts(conf *config.Config, mounts []specs.Mount, root string, mount
+ 			panic(fmt.Sprintf("%q could not be made relative to %q: %v", dst, root, err))
+ 		}
+ 
+-		opts, err := AdjustMountOptions(conf, filepath.Join(root, relDst), m.Options)
++		statPath := filepath.Join(root, relDst)
++		if specutils.NoHostNamespaces() {
++			// The gofer serves the mount's source (no bind mount in the rootfs).
++			statPath = m.Source
++		}
++		opts, err := AdjustMountOptions(conf, statPath, m.Options)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+diff --git a/runsc/container/container.go b/runsc/container/container.go
+index d0ab5c3..2cbee8a 100644
+--- a/runsc/container/container.go
++++ b/runsc/container/container.go
+@@ -2072,7 +2072,7 @@ func (c *Container) createGoferProcess(conf *config.Config, specFile *os.File, m
+ 		nss = append(nss, *goferNetNS)
+ 	}
+ 
+-	rootlessEUID := unix.Geteuid() != 0
++	rootlessEUID := unix.Geteuid() != 0 && !specutils.NoHostNamespaces()
+ 	var usernsSync *os.File
+ 	setUserMappings := false
+ 	// Setup any uid/gid mappings, and create or join the configured user
+@@ -2762,6 +2762,10 @@ func getIdentityMapping(mapFileName string) ([]specs.LinuxIDMapping, error) {
+ 	// are organized.
+ 	mapFile := path.Join("/proc/self", mapFileName)
+ 	file, err := os.Open(mapFile)
++	if os.IsNotExist(err) {
++		// Kernel without user namespaces: every ID is in the initial one.
++		return []specs.LinuxIDMapping{{ContainerID: 0, HostID: 0, Size: math.MaxUint32}}, nil
++	}
+ 	if err != nil {
+ 		return nil, fmt.Errorf("failed to open %s: %v", mapFile, err)
+ 	}
+diff --git a/runsc/gofer/fs/lisafs.go b/runsc/gofer/fs/lisafs.go
+index e6a3c02..ff05005 100644
+--- a/runsc/gofer/fs/lisafs.go
++++ b/runsc/gofer/fs/lisafs.go
+@@ -39,6 +39,7 @@ import (
+ 	"gvisor.dev/gvisor/pkg/log"
+ 	"gvisor.dev/gvisor/pkg/marshal/primitive"
+ 	"gvisor.dev/gvisor/runsc/config"
++	"gvisor.dev/gvisor/runsc/specutils"
+ )
+ 
+ // LINT.IfChange
+@@ -989,6 +990,10 @@ func (fd *controlFDLisa) ConnectWithCreds(sockType uint32, uid lisafs.UID, gid l
+ 		})
+ 		return -1, unix.EPERM
+ 	}
++	if specutils.NoHostNamespaces() {
++		// Android's app seccomp policy kills set*id(2); the app has one UID.
++		return fd.Connect(sockType)
++	}
+ 	runtime.LockOSThread()
+ 	defer runtime.UnlockOSThread()
+ 
+@@ -1538,7 +1543,13 @@ func fchown(hostFD int, uid lisafs.UID, gid lisafs.GID) error {
+ 	if gid.Ok() {
+ 		g = int(gid)
+ 	}
+-	return unix.Fchownat(hostFD, "", u, g, unix.AT_EMPTY_PATH|unix.AT_SYMLINK_NOFOLLOW)
++	err := unix.Fchownat(hostFD, "", u, g, unix.AT_EMPTY_PATH|unix.AT_SYMLINK_NOFOLLOW)
++	if err == unix.EPERM && specutils.NoHostNamespaces() {
++		// Android app storage: the app can't give files to other users. The
++		// Sentry keeps owners of the root file system in xattrs.
++		return nil
++	}
++	return err
+ }
+ 
+ func fstatTo(hostFD int) (lisafs.Statx, error) {
+diff --git a/runsc/gvisorbinaries/gvisorbinaries.go b/runsc/gvisorbinaries/gvisorbinaries.go
+index 3502032..f5cb6af 100644
+--- a/runsc/gvisorbinaries/gvisorbinaries.go
++++ b/runsc/gvisorbinaries/gvisorbinaries.go
+@@ -64,14 +64,14 @@ import (
+ 
+ // Sidecar binary filenames under the "gvisor-bin/" directory.
+ const (
+-	metricServerName            = "runsc-metric-server"
+-	checkpointGoferName         = "checkpointgofer"
+-	netgoferName                = "runsc-netgofer"
+-	gvisorSentryName            = "gvisor_sentry"
+-	gvisorSentryPluginStackName = "gvisor_sentry_plugin_stack"
+-	prewarmerName               = "gvisor-sentry-prewarmer"
+-	fdParkingName               = "runsc-fd-parking"
+-	procUmounterName            = "gvisor-proc-umounter"
++	metricServerName            = "librunsc_metric_server.so"
++	checkpointGoferName         = "libcheckpointgofer.so"
++	netgoferName                = "librunsc_netgofer.so"
++	gvisorSentryName            = "libgvisor_sentry.so"
++	gvisorSentryPluginStackName = "libgvisor_sentry_plugin_stack.so"
++	prewarmerName               = "libgvisor_sentry_prewarmer.so"
++	fdParkingName               = "librunsc_fd_parking.so"
++	procUmounterName            = "libgvisor_proc_umounter.so"
+ )
+ 
+ // binDirName is the name of the directory holding sidecar binaries.
+diff --git a/runsc/sandbox/sandbox.go b/runsc/sandbox/sandbox.go
+index c9b5bcb..f39993b 100644
+--- a/runsc/sandbox/sandbox.go
++++ b/runsc/sandbox/sandbox.go
+@@ -1448,7 +1448,7 @@ func (s *Sandbox) createSandboxProcess(conf *config.Config, args *Args) error {
+ 	// filesystem is required. These features require to run inside the user
+ 	// namespace specified in the spec or the current namespace if none is
+ 	// configured.
+-	rootlessEUID := unix.Geteuid() != 0
++	rootlessEUID := unix.Geteuid() != 0 && !specutils.NoHostNamespaces()
+ 	setUserMappings := false
+ 	if conf.Network == config.NetworkHost || conf.DirectFS {
+ 		if userns, ok := specutils.GetNS(specs.UserNamespace, args.Spec); ok {
+@@ -1487,7 +1487,9 @@ func (s *Sandbox) createSandboxProcess(conf *config.Config, args *Args) error {
+ 		// When running in the caller's defined user namespace, apply the same
+ 		// capabilities to the sandbox process to ensure it abides to the same
+ 		// rules.
+-		cmd.Args = append(cmd.Args, "--apply-caps=true")
++		if !specutils.NoHostNamespaces() {
++			cmd.Args = append(cmd.Args, "--apply-caps=true")
++		}
+ 
+ 		// If we have CAP_SYS_ADMIN, we can create an empty chroot and
+ 		// bind-mount the executable inside it.
+diff --git a/runsc/specutils/namespace.go b/runsc/specutils/namespace.go
+index 47145ee..35c79a1 100644
+--- a/runsc/specutils/namespace.go
++++ b/runsc/specutils/namespace.go
+@@ -168,6 +168,11 @@ func StartInNS(cmd *exec.Cmd, nss []specs.LinuxNamespace) error {
+ }
+ 
+ func startInNS(cmd *exec.Cmd, nss []specs.LinuxNamespace) ([]func() error, error) {
++	if NoHostNamespaces() {
++		// Android apps can't create or join namespaces; the Sentry still
++		// implements them for the sandboxed application.
++		nss = nil
++	}
+ 	if cmd.SysProcAttr == nil {
+ 		cmd.SysProcAttr = &unix.SysProcAttr{}
+ 	}
+@@ -328,6 +333,9 @@ const NullNetNSFilename = "null-netns"
+ // Must be called before removing a shared root (or runtime root) directory,
+ // which would otherwise fail with `EBUSY`.
+ func UnmountNullNetNS(sharedRootDir string) {
++	if NoHostNamespaces() {
++		return
++	}
+ 	// Namespace creation isn't serialized across invocations, so concurrent
+ 	// creations may stack bind mounts on the same path.
+ 	// So loop until none are left.
+@@ -351,3 +359,9 @@ func KnownNamespaces() []string {
+ 	}
+ 	// LINT.ThenChange(:nsPath)
+ }
++
++// NoHostNamespaces reports whether RUNSC_NO_HOST_NS=1: the host can't create
++// namespaces or mount (Android app processes), so runsc uses none.
++func NoHostNamespaces() bool {
++	return os.Getenv("RUNSC_NO_HOST_NS") == "1"
++}
+diff --git a/runsc/specutils/specutils.go b/runsc/specutils/specutils.go
+index e7d9c4b..1a59201 100644
+--- a/runsc/specutils/specutils.go
++++ b/runsc/specutils/specutils.go
+@@ -784,6 +784,10 @@ func ProcessIdentity(pid int) (uint64, error) {
+ func pidfdIdentity(pidfd int) (uint64, error) {
+ 	var fs unix.Statfs_t
+ 	if err := unix.Fstatfs(pidfd, &fs); err != nil {
++		if err == unix.EACCES || err == unix.EPERM {
++			// SELinux (Android) may deny statfs on pidfds: no identity.
++			return 0, nil
++		}
+ 		return 0, fmt.Errorf("cannot statfs pidfd: %w", err)
+ 	}
+ 	if fs.Type != PIDFS_MAGIC {

@@ -37,7 +37,7 @@ final class Paths {
     Paths(Context context, Distribution distribution) {
         files = context.getFilesDir();
         this.distribution = distribution;
-        rootfs = new File(files, distribution.dir);
+        rootfs = new File(files, distribution.dir + (GVisor.enabled(files) ? "-gv" : ""));
         run = new File(files, "run");
         distroScripts = new File(run, "distro");
         prootTmp = new File(files, "proot-tmp");

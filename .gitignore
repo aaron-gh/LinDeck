@@ -12,3 +12,7 @@ docs/DESIGN.md
 *.jks
 *.keystore
 __pycache__/
+# Built by native/gvisor/build.sh.
+app/src/main/jniLibs/arm64-v8a/librunsc.so
+app/src/main/jniLibs/arm64-v8a/libgvisor_sentry.so
+app/src/main/jniLibs/arm64-v8a/libgvisor_sentry_prewarmer.so

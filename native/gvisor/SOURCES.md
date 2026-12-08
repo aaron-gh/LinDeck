@@ -1,0 +1,35 @@
+# gVisor sources
+
+`build.sh` cross-compiles gVisor's `runsc` and Sentry with Go (pure Go, `CGO_ENABLED=0`) and its
+pre-start helper (`runsc/prewarmer/prewarmer.c`) with the NDK, for arm64. Upstream's Bazel build is
+not used: the `go` branch is gVisor's Go-buildable tree.
+
+| Component | Source | Version | Licence |
+|---|---|---|---|
+| gVisor | https://github.com/google/gvisor, branch `go` | commit in `REVISION` (2026-12-08) | Apache-2.0 |
+
+The tree is checked out in `third_party/gvisor`, which is not committed; `build.sh` clones it.
+
+## LinDeck's patch (`patches/0001-android-app-sandbox.patch`)
+
+gVisor normally runs as root with namespaces, chroot and its own seccomp filters. In an Android app
+process none of these are allowed, and Android's app seccomp policy kills set*id, mount and chroot.
+With `RUNSC_NO_HOST_NS=1`:
+
+- No host namespaces, chroot, mounts, ID changes or capability changes; the gofer serves mounts by
+  their host paths. The Sentry's own seccomp filter is not installed (Android's still applies).
+- Files the app can't stat or read (`/proc/sys/...`, pidfd statfs) and refused `chown` on app storage
+  are tolerated.
+- File owners in the root file system (`RUNSC_XATTR_OWNERS`, its host path) are kept in the
+  `user.lindeck.owner` extended attribute; files without one belong to root. Hard links, which apps
+  may not make, are copies.
+- Connections from host sockets (`--host-uds`) report the host peer's UID and GID (`SO_PEERCRED`).
+- `kgslproxy`: Qualcomm KGSL GPU (`/dev/kgsl-*`) and DMA heap (`/dev/dma_heap/*`) passthrough.
+- A trivial `CGROUP_SKB` eBPF program loads (runc's attach support check), and hostinet reports a
+  loopback interface when Android refuses the netlink query.
+- Helper binaries are named `lib*.so`; `GVISOR_SIDECAR_BINARIES_DIR` points at nativeLibraryDir.
+- The precompiled systrap and ptrace stub seccomp programs are regenerated for arm64 (the `go`
+  branch's are amd64): build `pkg/seccomp/precompiledseccomp/precompile_gen.go` against the
+  `stubfilter` package for linux/arm64 and run it on arm64 (`--package=systrap|ptrace`).
+- Tuning switches, off by default: `RUNSC_SYSTRAP_FASTPATH=always`, `RUNSC_SYSTRAP_SPIN_NS`,
+  `RUNSC_UCLAMP_MIN`.

@@ -48,6 +48,8 @@ public class SessionService extends Service {
     static final String ACTION_TEXT = "text";
     /** Debug: runs EXTRA_COMMAND as the session user with the real UID (no fake IDs). */
     static final String ACTION_USER_COMMAND = "usercommand";
+    /** Debug builds: runs EXTRA_COMMAND with Android's sh in the app process, outside proot. */
+    static final String ACTION_HOST_COMMAND = "hostcommand";
     /** Debug: reads the Android clipboard for Linux, as when keyboard capture turns on. */
     static final String ACTION_CLIPBOARD = "clipboard";
     static final String EXTRA_TEXT = "text";
@@ -339,6 +341,22 @@ public class SessionService extends Service {
                 String cmd = intent.getStringExtra(EXTRA_COMMAND);
                 if (cmd != null) command(j, cmd);
                 else Jobs.finish(j, false, null);
+                break;
+            }
+            case ACTION_HOST_COMMAND: {
+                String cmd = intent.getStringExtra(EXTRA_COMMAND);
+                if (cmd != null && BuildConfig.DEBUG) new Thread(() -> {
+                    try {
+                        ProcessBuilder pb = new ProcessBuilder("/system/bin/sh", "-c", cmd);
+                        pb.environment().put("LIBDIR", paths.nativeLibDir);
+                        pb.directory(getFilesDir());
+                        Process p = pb.redirectErrorStream(true).start();
+                        Proot.pump(p, "");
+                        Log.line("Exit status " + p.waitFor());
+                    } catch (Exception e) {
+                        Log.line("Failed: " + e.getMessage());
+                    }
+                }, "host command").start();
                 break;
             }
             case ACTION_USER_COMMAND: {
@@ -712,6 +730,7 @@ public class SessionService extends Service {
             }
             if (job != null) Jobs.step(job, getString(console ? R.string.job_step_start_console : R.string.job_step_start));
             clearTemporaryFiles();
+            if (proot.gvisor != null) proot.gvisor.start();
             Process p = proot.command(false, env, "/bin/bash",
                     console ? "/run/lindeck/distro/console.sh" : "/run/lindeck/distro/session.sh").start();
             session = p;
@@ -788,6 +807,7 @@ public class SessionService extends Service {
             rootHelper.destroy();
             rootHelper = null;
         }
+        if (proot.gvisor != null) proot.gvisor.stop();
         KeyBridge.stop();
         ClipboardSync.stop();
         Braille.stop();

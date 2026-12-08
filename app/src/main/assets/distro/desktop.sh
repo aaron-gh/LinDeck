@@ -16,6 +16,8 @@ for v in DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS PULSE_SERVER XDG_RUNTIME_DI
 done >"$XDG_RUNTIME_DIR/lindeck-session.env"
 # Starts applications requested by LinDeck's Software screen (launch.sh).
 /run/lindeck/distro/launcher.py &
+# Hybrid layout (LinDeck test switch): runs commands here for services in the gVisor sandbox.
+[ -e /run/lindeck/gvisor-services ] && python3 /run/lindeck/distro/desktop-exec.py &
 gsettings set org.gnome.desktop.interface toolkit-accessibility true 2>/dev/null
 gsettings set org.mate.interface accessibility true 2>/dev/null
 # Xvnc renders in software: Marco's compositor and animations slow every menu and window change.
