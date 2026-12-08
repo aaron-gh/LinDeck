@@ -1,3 +1,13 @@
+diff --git a/pkg/abi/linux/keyctl.go b/pkg/abi/linux/keyctl.go
+index 4fedb33d9..9ca43c148 100644
+--- a/pkg/abi/linux/keyctl.go
++++ b/pkg/abi/linux/keyctl.go
+@@ -26,4 +26,5 @@ const (
+ 	KEYCTL_JOIN_SESSION_KEYRING = 1
+ 	KEYCTL_SETPERM              = 5
+ 	KEYCTL_DESCRIBE             = 6
++	KEYCTL_LINK                 = 8
+ )
 diff --git a/pkg/sentry/devices/kgslproxy/dmaheap.go b/pkg/sentry/devices/kgslproxy/dmaheap.go
 new file mode 100644
 index 000000000..f0f65c818
@@ -858,8 +868,168 @@ index 000000000..db4cbc0db
 +}
 +
 +var _ = fmt.Sprintf
+diff --git a/pkg/sentry/fsimpl/fuse/inode.go b/pkg/sentry/fsimpl/fuse/inode.go
+index dda058dc9..8a66f582d 100644
+--- a/pkg/sentry/fsimpl/fuse/inode.go
++++ b/pkg/sentry/fsimpl/fuse/inode.go
+@@ -99,6 +99,12 @@ type inode struct {
+ 	// +checklocks:attrMu
+ 	mode atomicbitops.Uint32 // File type and mode.
+ 
++	// mmapCopy is a copy of the file in sandbox memory that mmap(2) maps (LinDeck), made
++	// when the file was mmapStamp (size, mtime).
++	mmapMu    sync.Mutex           `state:"nosave"`
++	mmapCopy  *vfs.FileDescription `state:"nosave"`
++	mmapStamp [2]int64             `state:"nosave"`
++
+ 	// Timestamps in nanoseconds from the unix epoch.
+ 	// +checklocks:attrMu
+ 	atime atomicbitops.Int64
+@@ -211,7 +217,15 @@ func (i *inode) LandlockSlot() vfs.LandlockSlot {
+ 
+ // DecRef implements kernfs.Inode.DecRef.
+ func (i *inode) DecRef(ctx context.Context) {
+-	i.inodeRefs.DecRef(func() { i.Destroy(ctx) })
++	i.inodeRefs.DecRef(func() {
++		i.mmapMu.Lock()
++		if i.mmapCopy != nil {
++			i.mmapCopy.DecRef(ctx)
++			i.mmapCopy = nil
++		}
++		i.mmapMu.Unlock()
++		i.Destroy(ctx)
++	})
+ }
+ 
+ func pidFromContext(ctx context.Context) uint32 {
+@@ -963,7 +977,7 @@ func (i *inode) GetXattr(ctx context.Context, opts vfs.GetXattrOptions) (string,
+ 		return "", err
+ 	}
+ 	if err := res.Error(); err != nil {
+-		return "", err
++		return "", xattrError(err)
+ 	}
+ 
+ 	if opts.Size == 0 {
+@@ -992,7 +1006,7 @@ func (i *inode) SetXattr(ctx context.Context, opts vfs.SetXattrOptions) error {
+ 		Value: []byte(opts.Value),
+ 	}
+ 
+-	return i.callNoReply(ctx, linux.FUSE_SETXATTR, &in)
++	return xattrError(i.callNoReply(ctx, linux.FUSE_SETXATTR, &in))
+ }
+ 
+ // ListXattr implements kernfs.InodeWithXattrs.ListXattr.
+@@ -1006,7 +1020,7 @@ func (i *inode) ListXattr(ctx context.Context, size uint64) ([]string, error) {
+ 		return nil, err
+ 	}
+ 	if err := res.Error(); err != nil {
+-		return nil, err
++		return nil, xattrError(err)
+ 	}
+ 
+ 	if size == 0 {
+@@ -1050,5 +1064,15 @@ func (i *inode) ListXattr(ctx context.Context, size uint64) ([]string, error) {
+ // RemoveXattr implements kernfs.InodeWithXattrs.RemoveXattr.
+ func (i *inode) RemoveXattr(ctx context.Context, name string) error {
+ 	in := linux.CString(name)
+-	return i.callNoReply(ctx, linux.FUSE_REMOVEXATTR, &in)
++	return xattrError(i.callNoReply(ctx, linux.FUSE_REMOVEXATTR, &in))
++}
++
++// xattrError returns EOPNOTSUPP for a server without the xattr operation (ENOSYS), as Linux's
++// fuse_getxattr() does. exec(2) reads security.capability and fails on other errors (squashfuse,
++// as used for snaps). LinDeck.
++func xattrError(err error) error {
++	if linuxerr.Equals(linuxerr.ENOSYS, err) {
++		return linuxerr.EOPNOTSUPP
++	}
++	return err
+ }
+diff --git a/pkg/sentry/fsimpl/fuse/regular_file.go b/pkg/sentry/fsimpl/fuse/regular_file.go
+index 91a02942e..5156f1d58 100644
+--- a/pkg/sentry/fsimpl/fuse/regular_file.go
++++ b/pkg/sentry/fsimpl/fuse/regular_file.go
+@@ -22,6 +22,9 @@ import (
+ 	"gvisor.dev/gvisor/pkg/abi/linux"
+ 	"gvisor.dev/gvisor/pkg/context"
+ 	"gvisor.dev/gvisor/pkg/errors/linuxerr"
++	"gvisor.dev/gvisor/pkg/sentry/fsimpl/tmpfs"
++	"gvisor.dev/gvisor/pkg/sentry/kernel"
++	"gvisor.dev/gvisor/pkg/sentry/kernel/auth"
+ 	"gvisor.dev/gvisor/pkg/sentry/memmap"
+ 	"gvisor.dev/gvisor/pkg/sentry/vfs"
+ 	"gvisor.dev/gvisor/pkg/usermem"
+@@ -264,6 +267,66 @@ func (fd *regularFileFD) pwrite(ctx context.Context, src usermem.IOSequence, off
+ }
+ 
+ // ConfigureMMap implements vfs.FileDescriptionImpl.ConfigureMMap.
++//
++// LinDeck: the mapping is of a copy of the file in sandbox memory (tmpfs), kept per inode while
++// the file's size and mtime don't change. Private mappings behave as on Linux as long as the
++// file isn't changed meanwhile; writable shared mappings aren't supported. Programs and
++// libraries in snaps (squashfuse) run this way.
+ func (fd *regularFileFD) ConfigureMMap(ctx context.Context, opts *memmap.MMapOpts) error {
+-	return linuxerr.ENOSYS
++	if !opts.Private && opts.MaxPerms.Write {
++		if opts.Perms.Write {
++			return linuxerr.ENODEV
++		}
++		opts.MaxPerms.Write = false
++	}
++	copyFD, err := fd.inode().mmapCopyFD(ctx, fd)
++	if err != nil {
++		return err
++	}
++	defer copyFD.DecRef(ctx)
++	return copyFD.ConfigureMMap(ctx, opts)
++}
++
++// mmapCopyFD returns a reference to i's copy in sandbox memory, made from fd if missing or stale.
++func (i *inode) mmapCopyFD(ctx context.Context, fd *regularFileFD) (*vfs.FileDescription, error) {
++	i.mmapMu.Lock()
++	defer i.mmapMu.Unlock()
++	size := int64(i.size.Load())
++	stamp := [2]int64{size, i.mtime.Load()}
++	if i.mmapCopy != nil && i.mmapStamp == stamp {
++		i.mmapCopy.IncRef()
++		return i.mmapCopy, nil
++	}
++	k := kernel.KernelFromContext(ctx)
++	if k == nil {
++		return nil, linuxerr.ENODEV
++	}
++	c, err := tmpfs.NewMemfd(ctx, auth.NewRootCredentials(k.RootUserNamespace()), k.ShmMount(), false, "fuse-mmap")
++	if err != nil {
++		return nil, err
++	}
++	buf := make([]byte, 1<<20)
++	for off := int64(0); off < size; {
++		n, err := fd.PRead(ctx, usermem.BytesIOSequence(buf), off, vfs.ReadOptions{})
++		if n > 0 {
++			if _, werr := c.PWrite(ctx, usermem.BytesIOSequence(buf[:n]), off, vfs.WriteOptions{}); werr != nil {
++				c.DecRef(ctx)
++				return nil, werr
++			}
++			off += n
++		}
++		if err == io.EOF || (err == nil && n == 0) {
++			break
++		}
++		if err != nil {
++			c.DecRef(ctx)
++			return nil, err
++		}
++	}
++	if i.mmapCopy != nil {
++		i.mmapCopy.DecRef(ctx)
++	}
++	i.mmapCopy, i.mmapStamp = c, stamp
++	c.IncRef()
++	return c, nil
+ }
 diff --git a/pkg/sentry/fsimpl/gofer/directfs_inode.go b/pkg/sentry/fsimpl/gofer/directfs_inode.go
-index 7535d6128..a902938ba 100644
+index 7535d6128..f34053d15 100644
 --- a/pkg/sentry/fsimpl/gofer/directfs_inode.go
 +++ b/pkg/sentry/fsimpl/gofer/directfs_inode.go
 @@ -26,6 +26,7 @@ import (
@@ -979,7 +1149,7 @@ index 7535d6128..a902938ba 100644
  	bPtr := xattrBufPool.Get().(*[]byte)
  	defer xattrBufPool.Put(bPtr)
  	data := (*bPtr)[:size]
-+	if name == ownerXattr && i.fs.usesXattrOwners(i.controlFD) {
++	if name = i.fs.hostXattrName(i.controlFD, name); name == "" {
 +		return "", unix.ENODATA
 +	}
  	sz, err := unix.Fgetxattr(i.controlFD, name, data)
@@ -989,23 +1159,27 @@ index 7535d6128..a902938ba 100644
  	if err != nil {
  		return "", err
  	}
-@@ -610,7 +656,14 @@ func (i *directfsInode) setXattr(ctx context.Context, opts *vfs.SetXattrOptions,
+@@ -610,7 +656,18 @@ func (i *directfsInode) setXattr(ctx context.Context, opts *vfs.SetXattrOptions,
  		}
  		return i.controlFDLisa.SetXattr(ctx, opts.Name, opts.Value, opts.Flags)
  	}
 -	return unix.Fsetxattr(i.controlFD, opts.Name, []byte(opts.Value), int(opts.Flags))
-+	if opts.Name == ownerXattr && i.fs.usesXattrOwners(i.controlFD) {
++	name := i.fs.hostXattrName(i.controlFD, opts.Name)
++	switch {
++	case name == "":
 +		return unix.EPERM
++	case name == linux.XATTR_SECURITY_CAPABILITY:
++		return unix.EOPNOTSUPP
 +	}
-+	err := unix.Fsetxattr(i.controlFD, opts.Name, []byte(opts.Value), int(opts.Flags))
++	err := unix.Fsetxattr(i.controlFD, name, []byte(opts.Value), int(opts.Flags))
 +	if err == unix.EBADF {
-+		err = unix.Setxattr(ownerPath(i.controlFD), opts.Name, []byte(opts.Value), int(opts.Flags))
++		err = unix.Setxattr(ownerPath(i.controlFD), name, []byte(opts.Value), int(opts.Flags))
 +	}
 +	return err
  }
  
  // +checklocksread:d.inode.fs.renameMu
-@@ -634,6 +687,9 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
+@@ -634,6 +691,9 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
  	defer xattrBufPool.Put(bPtr)
  	data := (*bPtr)[:size]
  	sz, err := unix.Flistxattr(i.controlFD, data)
@@ -1015,23 +1189,28 @@ index 7535d6128..a902938ba 100644
  	if err != nil {
  		return nil, err
  	}
-@@ -644,7 +700,9 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
+@@ -644,7 +704,14 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
  		if idx < 0 {
  			break
  		}
 -		names = append(names, string(data[:idx]))
-+		if n := string(data[:idx]); n != ownerXattr || !i.fs.usesXattrOwners(i.controlFD) {
++		switch n := string(data[:idx]); {
++		case !i.fs.usesXattrOwners(i.controlFD):
++			names = append(names, n)
++		case n == capXattr:
++			names = append(names, linux.XATTR_SECURITY_CAPABILITY)
++		case n != ownerXattr:
 +			names = append(names, n)
 +		}
  		data = data[idx+1:]
  	}
  	return names, nil
-@@ -660,7 +718,14 @@ func (i *directfsInode) removeXattr(ctx context.Context, name string, d *dentry)
+@@ -660,7 +727,14 @@ func (i *directfsInode) removeXattr(ctx context.Context, name string, d *dentry)
  		}
  		return i.controlFDLisa.RemoveXattr(ctx, name)
  	}
 -	return unix.Fremovexattr(i.controlFD, name)
-+	if name == ownerXattr && i.fs.usesXattrOwners(i.controlFD) {
++	if name = i.fs.hostXattrName(i.controlFD, name); name == "" {
 +		return unix.ENODATA
 +	}
 +	err := unix.Fremovexattr(i.controlFD, name)
@@ -1042,7 +1221,7 @@ index 7535d6128..a902938ba 100644
  }
  
  // getCreatedChild opens the newly created child, sets its uid/gid, constructs
-@@ -687,7 +752,7 @@ func (i *directfsInode) getCreatedChild(name string, uid auth.KUID, gid auth.KGI
+@@ -687,7 +761,7 @@ func (i *directfsInode) getCreatedChild(name string, uid auth.KUID, gid auth.KGI
  		return nil, err
  	}
  
@@ -1051,7 +1230,7 @@ index 7535d6128..a902938ba 100644
  		deleteChild()
  		_ = unix.Close(childFD)
  		return nil, err
-@@ -805,7 +870,13 @@ func (i *directfsInode) link(target *dentry, name string, d *dentry) (*dentry, e
+@@ -805,7 +879,13 @@ func (i *directfsInode) link(target *dentry, name string, d *dentry) (*dentry, e
  	// when the target is a symlink.
  	targetFD := target.inode.impl.(*directfsInode).controlFD
  	if err := unix.Linkat(procSelfFD, strconv.Itoa(targetFD), i.controlFD, name, unix.AT_SYMLINK_FOLLOW); err != nil {
@@ -1068,22 +1247,23 @@ index 7535d6128..a902938ba 100644
  	// link. The original file already has the right owner.
 diff --git a/pkg/sentry/fsimpl/gofer/directfs_owner.go b/pkg/sentry/fsimpl/gofer/directfs_owner.go
 new file mode 100644
-index 000000000..d18cb50c3
+index 000000000..57ad2f12f
 --- /dev/null
 +++ b/pkg/sentry/fsimpl/gofer/directfs_owner.go
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,242 @@
 +package gofer
 +
 +import (
-+	"gvisor.dev/gvisor/pkg/sync"
-+	"path/filepath"
-+	"io"
 +	"fmt"
++	"gvisor.dev/gvisor/pkg/sync"
++	"io"
 +	"os"
++	"path/filepath"
 +	"strconv"
 +	"strings"
 +
 +	"golang.org/x/sys/unix"
++	"gvisor.dev/gvisor/pkg/abi/linux"
 +	"gvisor.dev/gvisor/pkg/sentry/kernel/auth"
 +)
 +
@@ -1092,6 +1272,25 @@ index 000000000..d18cb50c3
 +// user.lindeck.owner extended attribute ("uid:gid"), root:root without one.
 +// Other file types (which can't have user xattrs) keep their host owner.
 +const ownerXattr = "user.lindeck.owner"
++
++// capXattr stores security.capability (file capabilities, e.g. snap-confine's) where owners are
++// emulated: Android doesn't let apps set security.* attributes.
++const capXattr = "user.lindeck.capability"
++
++// hostXattrName returns the host attribute for name, or "" for LinDeck's own attributes, which
++// programs in the sandbox don't see.
++func (fs *filesystem) hostXattrName(fd int, name string) string {
++	if !fs.usesXattrOwners(fd) {
++		return name
++	}
++	switch name {
++	case ownerXattr, capXattr:
++		return ""
++	case linux.XATTR_SECURITY_CAPABILITY:
++		return capXattr
++	}
++	return name
++}
 +
 +// xattrOwnerRoot is the host path of the file system that uses xattr owners
 +// (the root file system); other mounts keep host owners.
@@ -1295,7 +1494,7 @@ index 000000000..d18cb50c3
 +	}
 +}
 diff --git a/pkg/sentry/fsimpl/gofer/gofer.go b/pkg/sentry/fsimpl/gofer/gofer.go
-index cb4e0208a..efe232589 100644
+index cb4e0208a..f21a32e05 100644
 --- a/pkg/sentry/fsimpl/gofer/gofer.go
 +++ b/pkg/sentry/fsimpl/gofer/gofer.go
 @@ -200,6 +200,9 @@ type FilesystemType struct{}
@@ -1308,6 +1507,34 @@ index cb4e0208a..efe232589 100644
  	vfsfs vfs.Filesystem
  
  	// mf is used to allocate memory that caches regular file contents. mf is
+@@ -1796,7 +1799,9 @@ func (d *dentry) checkXattrPermissions(creds *auth.Credentials, name string, ats
+ 		return linuxerr.EOPNOTSUPP
+ 	}
+ 	// Do not allow writes to the "security" namespace on the host filesystem.
+-	if ats.MayWrite() && strings.HasPrefix(name, linux.XATTR_SECURITY_PREFIX) {
++	// LinDeck: except file capabilities where owners are emulated (see capXattr).
++	if ats.MayWrite() && strings.HasPrefix(name, linux.XATTR_SECURITY_PREFIX) &&
++		!(name == linux.XATTR_SECURITY_CAPABILITY && xattrOwnerRoot != "") {
+ 		return linuxerr.EOPNOTSUPP
+ 	}
+ 	// Allow all other extended attributes to be passed through to remote.
+@@ -2369,6 +2374,16 @@ func (d *dentry) setXattr(ctx context.Context, creds *auth.Credentials, opts *vf
+ 	if err := d.checkXattrPermissions(creds, opts.Name, vfs.MayWrite); err != nil {
+ 		return err
+ 	}
++	if opts.Name == linux.XATTR_SECURITY_CAPABILITY {
++		// LinDeck: CAP_SETFCAP and the v3 root ID, as for in-memory file systems.
++		v, err := auth.FixupVfsCapDataOnSet(creds, opts.Value, auth.KUID(d.inode.uid.RacyLoad()), auth.KGID(d.inode.gid.RacyLoad()))
++		if err != nil {
++			return err
++		}
++		o := *opts
++		o.Value = v
++		opts = &o
++	}
+ 	if err := d.setXattrImpl(ctx, opts); err != nil {
+ 		return err
+ 	}
 diff --git a/pkg/sentry/fsimpl/gofer/inode_impl.go b/pkg/sentry/fsimpl/gofer/inode_impl.go
 index cd7ffc047..71fd129c4 100644
 --- a/pkg/sentry/fsimpl/gofer/inode_impl.go
@@ -3040,6 +3267,158 @@ index 9381747cd..a6d658915 100644
  	default:
  		// Unsupported program type
  		return 0, linuxerr.EINVAL
+diff --git a/pkg/sentry/syscalls/linux/sys_key.go b/pkg/sentry/syscalls/linux/sys_key.go
+index d851ce6b0..9bd7865c8 100644
+--- a/pkg/sentry/syscalls/linux/sys_key.go
++++ b/pkg/sentry/syscalls/linux/sys_key.go
+@@ -37,6 +37,10 @@ func Keyctl(t *kernel.Task, sysno uintptr, args arch.SyscallArguments) (uintptr,
+ 		return keyctlJoinSessionKeyring(t, args)
+ 	case linux.KEYCTL_SETPERM:
+ 		return keyctlSetPerm(t, args)
++	case linux.KEYCTL_LINK:
++		// LinDeck: there are no user keyrings to link; systemd links the user keyring into
++		// each service's session keyring (KeyringMode=shared) and fails the service on ENOSYS.
++		return 0, nil, nil
+ 	}
+ 	log.Debugf("Unimplemented keyctl operation: %d", args[0].Int())
+ 	kernel.IncrementUnimplementedSyscallCounter(sysno)
+diff --git a/pkg/sentry/syscalls/linux/sys_mount.go b/pkg/sentry/syscalls/linux/sys_mount.go
+index 88747c57e..f11b6e5af 100644
+--- a/pkg/sentry/syscalls/linux/sys_mount.go
++++ b/pkg/sentry/syscalls/linux/sys_mount.go
+@@ -43,7 +43,8 @@ func Mount(t *kernel.Task, sysno uintptr, args arch.SyscallArguments) (uintptr,
+ 		flags = flags &^ linux.MS_MGC_MSK
+ 	}
+ 
+-	const unsupported = linux.MS_UNBINDABLE | linux.MS_NODIRATIME
++	// LinDeck: MS_UNBINDABLE is supported (snap-confine uses it).
++	const unsupported = linux.MS_NODIRATIME
+ 
+ 	// Linux just allows passing any flags to mount(2) - it won't fail when
+ 	// unknown or unsupported flags are passed. Since we don't implement
+diff --git a/pkg/sentry/syscalls/linux/sys_pipe.go b/pkg/sentry/syscalls/linux/sys_pipe.go
+index fe366f298..662ed1cca 100644
+--- a/pkg/sentry/syscalls/linux/sys_pipe.go
++++ b/pkg/sentry/syscalls/linux/sys_pipe.go
+@@ -39,7 +39,9 @@ func Pipe2(t *kernel.Task, sysno uintptr, args arch.SyscallArguments) (uintptr,
+ }
+ 
+ func pipe2(t *kernel.Task, addr hostarch.Addr, flags int32) error {
+-	if flags&^(linux.O_NONBLOCK|linux.O_CLOEXEC) != 0 {
++	// LinDeck: O_DIRECT (packet mode) is accepted and ignored; snap-confine exchanges
++	// fixed-size messages over such pipes.
++	if flags&^(linux.O_NONBLOCK|linux.O_CLOEXEC|linux.O_DIRECT) != 0 {
+ 		return linuxerr.EINVAL
+ 	}
+ 	r, w, err := pipefs.NewConnectedPipeFDs(t, t.Kernel().PipeMount(), uint32(flags&linux.O_NONBLOCK))
+diff --git a/pkg/sentry/vfs/mount.go b/pkg/sentry/vfs/mount.go
+index 77c3f4c8d..5f625cb94 100644
+--- a/pkg/sentry/vfs/mount.go
++++ b/pkg/sentry/vfs/mount.go
+@@ -117,6 +117,10 @@ type Mount struct {
+ 	// isShared indicates this mount has the MS_SHARED propagation type.
+ 	isShared bool
+ 
++	// unbindable is true for MS_UNBINDABLE mounts (LinDeck): they can't be bind-mounted and
++	// recursive bind mounts leave them out. Otherwise they are private.
++	unbindable bool
++
+ 	// sharedEntry is an entry in a circular list (ring) of mounts in a shared
+ 	// peer group.
+ 	sharedEntry mountEntry
+@@ -711,6 +715,7 @@ func (vfs *VirtualFilesystem) cloneMount(mnt *Mount, root *Dentry, mopts *MountO
+ 		}
+ 	}
+ 	clone.isShared = mnt.isShared
++	clone.unbindable = mnt.unbindable
+ 	clone.locked = mnt.locked
+ 	clone.lockedFlags = mnt.lockedFlags
+ 	if cloneType&makeFollowerClone != 0 || (cloneType&sharedToFollowerClone != 0 && mnt.isShared) {
+@@ -773,7 +778,7 @@ func (vfs *VirtualFilesystem) cloneMountTree(ctx context.Context, mnt *Mount, ro
+ 		p := queue[len(queue)-1]
+ 		queue = queue[:len(queue)-1]
+ 		for c := range p.prevMount.children {
+-			if c.umounted {
++			if c.umounted || (c.unbindable && cloneType&skipUnbindable != 0) {
+ 				continue
+ 			}
+ 			if mp := c.getKey(); p.prevMount == mnt && !mp.mount.fs.Impl().IsDescendant(VirtualDentry{mnt, root}, mp) {
+@@ -870,8 +875,8 @@ func (vfs *VirtualFilesystem) BindAt(ctx context.Context, creds *auth.Credential
+ 		vfs.delayDecRef(mp) // +checklocksforce
+ 	})
+ 	defer cleanup.Clean()
+-	// sourceVd.mount must not be umounted, regardless of the filesystem type
+-	if sourceVd.mount.umounted {
++	// sourceVd.mount must not be umounted or unbindable, regardless of the filesystem type
++	if sourceVd.mount.umounted || sourceVd.mount.unbindable {
+ 		return linuxerr.EINVAL
+ 	}
+ 	// The source mount must be in the caller's mount namespace, except for
+@@ -887,7 +892,7 @@ func (vfs *VirtualFilesystem) BindAt(ctx context.Context, creds *auth.Credential
+ 
+ 	var clone *Mount
+ 	if recursive && sourceInMountNS {
+-		clone, err = vfs.cloneMountTree(ctx, sourceVd.mount, sourceVd.dentry, copyMntNSFile, nil)
++		clone, err = vfs.cloneMountTree(ctx, sourceVd.mount, sourceVd.dentry, copyMntNSFile|skipUnbindable, nil)
+ 	} else {
+ 		if vfs.mountHasLockedChildren(sourceVd.mount, sourceVd) {
+ 			return linuxerr.EINVAL
+diff --git a/pkg/sentry/vfs/propagation.go b/pkg/sentry/vfs/propagation.go
+index ca6a55655..2f3f67df0 100644
+--- a/pkg/sentry/vfs/propagation.go
++++ b/pkg/sentry/vfs/propagation.go
+@@ -15,6 +15,8 @@
+ package vfs
+ 
+ import (
++	"math"
++
+ 	"gvisor.dev/gvisor/pkg/abi/linux"
+ 	"gvisor.dev/gvisor/pkg/bits"
+ 	"gvisor.dev/gvisor/pkg/context"
+@@ -36,6 +38,9 @@ const (
+ 	// copyMntNSFile allows cloneMountTree to copy mounts of mount namespace
+ 	// files that the caller's mount namespace can contain.
+ 	copyMntNSFile
++	// skipUnbindable makes cloneMountTree leave out unbindable mounts, as Linux's copy_tree()
++	// without CL_COPY_UNBINDABLE (bind mounts and propagation, not namespace copies). LinDeck.
++	skipUnbindable
+ 
+ 	propagationFlags = linux.MS_SHARED | linux.MS_PRIVATE | linux.MS_SLAVE | linux.MS_UNBINDABLE
+ )
+@@ -148,6 +153,7 @@ func (vfs *VirtualFilesystem) SetMountPropagation(mnt *Mount, propFlag uint32, r
+ //
+ // +checklocks:vfs.mountMu
+ func (vfs *VirtualFilesystem) setPropagation(mnt *Mount, propFlags uint32) {
++	mnt.unbindable = propFlags == linux.MS_UNBINDABLE
+ 	if propFlags == linux.MS_SHARED {
+ 		mnt.isShared = true
+ 		return
+@@ -326,7 +332,7 @@ func (vfs *VirtualFilesystem) propagateMount(ctx context.Context, dstMnt *Mount,
+ 			cloneType |= makeSharedClone
+ 		}
+ 	}
+-	clone, err := vfs.cloneMountTree(ctx, state.prevSrc, state.prevSrc.root, cloneType, nil)
++	clone, err := vfs.cloneMountTree(ctx, state.prevSrc, state.prevSrc.root, cloneType|skipUnbindable, nil)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -439,7 +445,14 @@ func (vfs *VirtualFilesystem) arePropMountsBusy(mnt *Mount) bool {
+ 		if len(child.children) != 0 && child.coveringMount() == nil {
+ 			continue
+ 		}
+-		if !vfs.mountHasExpectedRefs(child) {
++		// LinDeck: as Linux's propagate_mount_busy(), a copy has no caller's reference: 1 for
++		// being mounted, plus 1 for a mount that covers it. (mountHasExpectedRefs counts the
++		// caller's reference to the mount being unmounted.) snap-confine unmounts such a mount.
++		expected := int64(1)
++		if child.coveringMount() != nil {
++			expected++
++		}
++		if child.refs.Load()&^math.MinInt64 != expected {
+ 			return true
+ 		}
+ 	}
 diff --git a/runsc/boot/loader.go b/runsc/boot/loader.go
 index 26944f795..2966c314d 100644
 --- a/runsc/boot/loader.go

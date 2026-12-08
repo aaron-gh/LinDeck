@@ -6,7 +6,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 
 ## Features
 
-- Three modes for each installation: proot (the fastest desktop and screen reader), hybrid (the desktop under proot; systemd, Docker and system services in a gVisor sandbox) and gVisor (everything in the sandbox, with systemd, Docker and Linux namespaces).
+- Three modes for each installation: proot (the fastest desktop and screen reader), hybrid (the desktop under proot; systemd, Docker and system services in a gVisor sandbox) and gVisor (everything in the sandbox, with systemd, Docker, Flatpak, Snap and Linux namespaces).
 - Gentoo stage 3, for users who build their system themselves: LinDeck installs the base system with a root shell in **Terminal**.
 - Debian 13, Ubuntu 26.04 LTS, Fedora 45 or Arch Linux ARM, each installed separately, with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma desktop (Plasma on Debian and Ubuntu only).
 - LINDA, the NVDA screen reader for Linux, or Orca. A console mode runs a shell with the Fenrir screen reader and Speakup keys.

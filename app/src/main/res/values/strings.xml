@@ -17,9 +17,9 @@
     <string name="software_unmanaged">Install software on Gentoo with emerge in Terminal.</string>
     <string name="distribution">Distribution</string>
     <string name="distributions_hint">Each installation has its own desktop, apps and home folder. A distribution can be installed in more than one mode. Choose an installation to set its session type, desktop and screen reader.</string>
-    <string name="distributions_modes">proot: the fastest desktop and screen reader. No systemd, Docker or Flatpak apps.
-Hybrid: the desktop and screen reader run under proot; systemd, Docker and system services run in a gVisor sandbox. Services can start programs on the desktop, and the desktop uses the sandbox\'s system bus. Flatpak apps don\'t run.
-gVisor: everything runs in a gVisor sandbox with systemd, Docker, Flatpak apps and Linux namespaces. The screen reader responds more slowly.</string>
+    <string name="distributions_modes">proot: the fastest desktop and screen reader. No systemd, Docker, Flatpak or Snap apps.
+Hybrid: the desktop and screen reader run under proot; systemd, Docker and system services run in a gVisor sandbox. Services can start programs on the desktop, and the desktop uses the sandbox\'s system bus. Flatpak and Snap apps don\'t run.
+gVisor: everything runs in a gVisor sandbox with systemd, Docker, Flatpak and Snap apps and Linux namespaces. The screen reader responds more slowly.</string>
     <string name="distributions_installed">Installed</string>
     <string name="distributions_not_installed">Not installed</string>
     <string name="distribution_in_use">%1$s, used for sessions</string>

@@ -31,5 +31,12 @@ With `RUNSC_NO_HOST_NS=1`:
 - The precompiled systrap and ptrace stub seccomp programs are regenerated for arm64 (the `go`
   branch's are amd64): build `pkg/seccomp/precompiledseccomp/precompile_gen.go` against the
   `stubfilter` package for linux/arm64 and run it on arm64 (`--package=systrap|ptrace`).
+- For systemd services, snapd and snap-confine: `keyctl(KEYCTL_LINK)` succeeds (there are no user
+  keyrings); `pipe2(O_DIRECT)` is accepted; `MS_UNBINDABLE` mounts (left out of recursive bind
+  mounts); an unmount isn't refused because of copies of the mount in other mount namespaces that
+  Linux wouldn't count as busy; file capabilities (`security.capability`) are kept in
+  `user.lindeck.capability` where owners are emulated.
+- FUSE: `mmap` maps a copy of the file in sandbox memory (squashfuse, for snaps), and a server
+  without the xattr operations reports EOPNOTSUPP instead of ENOSYS.
 - Tuning switches, off by default: `RUNSC_SYSTRAP_FASTPATH=always`, `RUNSC_SYSTRAP_SPIN_NS`,
   `RUNSC_UCLAMP_MIN`.
