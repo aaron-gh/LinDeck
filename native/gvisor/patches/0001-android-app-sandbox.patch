@@ -2133,6 +2133,34 @@ index ebb3892bf..aba3b4a1b 100644
  	handshakeTimeout = max(1, freq*handshakeTimeoutNS/nsPerSec)
  }
  
+diff --git a/pkg/sentry/platform/systrap/stub_unsafe.go b/pkg/sentry/platform/systrap/stub_unsafe.go
+index 63c08d69a..a18fa3907 100644
+--- a/pkg/sentry/platform/systrap/stub_unsafe.go
++++ b/pkg/sentry/platform/systrap/stub_unsafe.go
+@@ -374,12 +374,17 @@ func stubInit() {
+ 		unix.PROT_READ); errno != 0 {
+ 		panic("mprotect failed: " + errno.Error())
+ 	}
+-	if errno := hostsyscall.RawSyscallErrno(
+-		unix.SYS_MSEAL,
+-		stubStart,
+-		stubROMapEnd-stubStart,
+-		0); errno != 0 && errno != unix.ENOSYS {
+-		panic("mseal failed: " + errno.Error())
++	// LinDeck: not in an Android app (RUNSC_NO_HOST_NS). Android 14's app seccomp policy predates
++	// mseal (Linux 6.10) and kills the process (SIGSYS) instead of failing with ENOSYS. The seal is
++	// hardening only, as on kernels without mseal.
++	if os.Getenv("RUNSC_NO_HOST_NS") != "1" {
++		if errno := hostsyscall.RawSyscallErrno(
++			unix.SYS_MSEAL,
++			stubStart,
++			stubROMapEnd-stubStart,
++			0); errno != 0 && errno != unix.ENOSYS {
++			panic("mseal failed: " + errno.Error())
++		}
+ 	}
+ 
+ 	// Set the end.
 diff --git a/pkg/sentry/platform/systrap/stubfilter_precompiled.go b/pkg/sentry/platform/systrap/stubfilter_precompiled.go
 index 2c98676d6..cd84a4521 100644
 --- a/pkg/sentry/platform/systrap/stubfilter_precompiled.go

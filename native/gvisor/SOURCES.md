@@ -43,6 +43,9 @@ With `RUNSC_NO_HOST_NS=1`:
   actions, and the `SECCOMP_FILTER_FLAG_LOG` and `SPEC_ALLOW` flags are accepted and ignored.
 - `renameat2(RENAME_NOREPLACE)` with `--file-access=shared` goes to the host's `renameat2` (directfs);
   OSTree (Flatpak) uses it.
+- systrap doesn't seal its stub memory with `mseal`: Android 14's app seccomp policy predates it and
+  kills the process (SIGSYS). The Sentry's standard error goes to runsc's, so such crashes reach the
+  app's log.
 - FUSE: `mmap` maps a copy of the file in sandbox memory (squashfuse, for snaps), and a server
   without the xattr operations reports EOPNOTSUPP instead of ENOSYS.
 - Tuning switches, off by default: `RUNSC_SYSTRAP_FASTPATH=always`, `RUNSC_SYSTRAP_SPIN_NS`,
