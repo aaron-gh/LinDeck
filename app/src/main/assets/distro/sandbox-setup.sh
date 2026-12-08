@@ -27,6 +27,9 @@ if [ -f /etc/locale.gen ] && command -v localedef >/dev/null; then
 	[ -f /usr/lib/locale/locale-archive ] && chmod 644 /usr/lib/locale/locale-archive
 fi
 
+# Package installs start and restart services (setup.sh blocks this while it runs, for proot).
+grep -qsx 'exit 101' /usr/sbin/policy-rc.d && rm -f /usr/sbin/policy-rc.d
+
 # gVisor installations: bubblewrap and sudo work in the sandbox; LinDeck's proot replacements go.
 if [ "$MODE" = gvisor ]; then
 	grep -qs 'Installed by LinDeck' /usr/local/bin/bwrap && rm -f /usr/local/bin/bwrap

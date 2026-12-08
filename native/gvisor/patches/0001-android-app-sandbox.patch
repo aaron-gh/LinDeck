@@ -1029,7 +1029,7 @@ index 91a02942e..5156f1d58 100644
 +	return c, nil
  }
 diff --git a/pkg/sentry/fsimpl/gofer/directfs_inode.go b/pkg/sentry/fsimpl/gofer/directfs_inode.go
-index 7535d6128..f34053d15 100644
+index 7535d6128..69f27ecb2 100644
 --- a/pkg/sentry/fsimpl/gofer/directfs_inode.go
 +++ b/pkg/sentry/fsimpl/gofer/directfs_inode.go
 @@ -26,6 +26,7 @@ import (
@@ -1062,12 +1062,33 @@ index 7535d6128..f34053d15 100644
  	if err := checkSupportedFileType(uint32(stat.Mode)); err != nil {
  		log.Warningf("checkSupportedFileType() failed for controlFD %d with mode %#o: %v", controlFD, stat.Mode, err)
  		_ = unix.Close(controlFD)
-@@ -389,6 +398,17 @@ func (i *directfsInode) updateMetadataLocked(h handle) error {
+@@ -286,6 +295,18 @@ func (i *directfsInode) openHandle(flags uint32) (handle, error) {
+ 		flags |= unix.O_NONBLOCK
+ 	}
+ 	openFD, err := reopenFD(i.controlFD, int(flags))
++	if err == unix.EACCES && i.fs.usesXattrOwners(i.controlFD) {
++		// LinDeck: the Sentry checked the emulated owner's permissions; the
++		// host owner (the app) may lack them, as for /etc/shadow (mode 0).
++		var st unix.Stat_t
++		if unix.Fstat(i.controlFD, &st) == nil {
++			err = withOwnerAccess(i.controlFD, uint16(st.Mode), func() error {
++				var e error
++				openFD, e = reopenFD(i.controlFD, int(flags))
++				return e
++			})
++		}
++	}
+ 	if err != nil {
+ 		return noHandle, err
+ 	}
+@@ -389,6 +410,19 @@ func (i *directfsInode) updateMetadataLocked(h handle) error {
  // from the remote filesystem.
  // +checklocks:i.inode.metadataMu
  func (i *directfsInode) updateMetadataFromStatxLocked(stat *unix.Statx_t) {
 +	applyEmulatedLinks(stat)
-+	if i.controlFD >= 0 && hasOwnerXattr(stat.Mode) && i.fs.usesXattrOwners(i.controlFD) {
++	if i.controlFD >= 0 && uint32(stat.Mode)&unix.S_IFMT == unix.S_IFLNK && i.fs.usesXattrOwners(i.controlFD) {
++		stat.Uid, stat.Gid = 0, 0
++	} else if i.controlFD >= 0 && hasOwnerXattr(stat.Mode) && i.fs.usesXattrOwners(i.controlFD) {
 +		// stat may come from a path walk; read the owner once per ctime.
 +		ct := stat.Ctime.Sec*1e9 + int64(stat.Ctime.Nsec)
 +		if ct != i.ownerCtime {
@@ -1080,7 +1101,7 @@ index 7535d6128..f34053d15 100644
  	if got, want := uint32(stat.Mode)&unix.S_IFMT, i.inode.fileType(); got != want {
  		panic(fmt.Sprintf("directfsInode file type changed from %#o to %#o", want, got))
  	}
-@@ -436,7 +456,12 @@ func (i *directfsInode) chmod(mode uint16) error {
+@@ -436,7 +470,12 @@ func (i *directfsInode) chmod(mode uint16) error {
  		return unix.EOPNOTSUPP
  	}
  	if !i.isSocket() {
@@ -1094,7 +1115,7 @@ index 7535d6128..f34053d15 100644
  	}
  	// Sockets use O_PATH control FDs. However, fchmod(2) fails with EBADF for
  	// O_PATH FDs. fchmodat(2) the control FD's magic link instead.
-@@ -470,7 +495,11 @@ func (i *directfsInode) utimensat(stat *linux.Statx) error {
+@@ -470,7 +509,11 @@ func (i *directfsInode) utimensat(stat *linux.Statx) error {
  			hostFD = int(i.writeFD.RacyLoad())
  		}
  		// Non-symlinks can operate directly on the fd using an empty name.
@@ -1107,7 +1128,7 @@ index 7535d6128..f34053d15 100644
  	}
  
  	// Symlinks use O_PATH control FDs, but utimensat(2) rejects O_PATH FDs
-@@ -520,7 +549,7 @@ func (i *directfsInode) setStatLocked(stat *linux.Statx) (failureMask uint32, fa
+@@ -520,15 +563,25 @@ func (i *directfsInode) setStatLocked(stat *linux.Statx) (failureMask uint32, fa
  		if stat.Mask&unix.STATX_GID != 0 {
  			gid = auth.KGID(stat.GID)
  		}
@@ -1116,7 +1137,11 @@ index 7535d6128..f34053d15 100644
  			failureMask |= stat.Mask & (unix.STATX_UID | unix.STATX_GID)
  			failureErr = err
  		}
-@@ -528,7 +557,13 @@ func (i *directfsInode) setStatLocked(stat *linux.Statx) (failureMask uint32, fa
+ 	}
++	if stat.Mask&(unix.STATX_MODE|unix.STATX_UID|unix.STATX_GID|unix.STATX_ATIME|unix.STATX_MTIME) != 0 {
++		// LinDeck: hard links are copies; the other copies get the mode, owner and times.
++		syncEmulatedLinkMeta(i.controlFD)
++	}
  	return
  }
  
@@ -1131,7 +1156,7 @@ index 7535d6128..f34053d15 100644
  	// "If the owner or group is specified as -1, then that ID is not changed"
  	// - chown(2). Only bother making the syscall if the owner is changing.
  	if !uid.Ok() && !gid.Ok() {
-@@ -542,7 +577,12 @@ func fchown(fd int, uid auth.KUID, gid auth.KGID) error {
+@@ -542,7 +595,12 @@ func fchown(fd int, uid auth.KUID, gid auth.KGID) error {
  	if gid.Ok() {
  		g = int(gid)
  	}
@@ -1145,7 +1170,7 @@ index 7535d6128..f34053d15 100644
  }
  
  // Precondition: i.handleMu must be locked.
-@@ -593,7 +633,13 @@ func (i *directfsInode) getXattr(ctx context.Context, name string, size uint64,
+@@ -593,7 +651,13 @@ func (i *directfsInode) getXattr(ctx context.Context, name string, size uint64,
  	bPtr := xattrBufPool.Get().(*[]byte)
  	defer xattrBufPool.Put(bPtr)
  	data := (*bPtr)[:size]
@@ -1159,7 +1184,7 @@ index 7535d6128..f34053d15 100644
  	if err != nil {
  		return "", err
  	}
-@@ -610,7 +656,18 @@ func (i *directfsInode) setXattr(ctx context.Context, opts *vfs.SetXattrOptions,
+@@ -610,7 +674,18 @@ func (i *directfsInode) setXattr(ctx context.Context, opts *vfs.SetXattrOptions,
  		}
  		return i.controlFDLisa.SetXattr(ctx, opts.Name, opts.Value, opts.Flags)
  	}
@@ -1179,7 +1204,7 @@ index 7535d6128..f34053d15 100644
  }
  
  // +checklocksread:d.inode.fs.renameMu
-@@ -634,6 +691,9 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
+@@ -634,6 +709,9 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
  	defer xattrBufPool.Put(bPtr)
  	data := (*bPtr)[:size]
  	sz, err := unix.Flistxattr(i.controlFD, data)
@@ -1189,7 +1214,7 @@ index 7535d6128..f34053d15 100644
  	if err != nil {
  		return nil, err
  	}
-@@ -644,7 +704,14 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
+@@ -644,7 +722,14 @@ func (i *directfsInode) listXattr(ctx context.Context, size uint64, d *dentry) (
  		if idx < 0 {
  			break
  		}
@@ -1205,7 +1230,7 @@ index 7535d6128..f34053d15 100644
  		data = data[idx+1:]
  	}
  	return names, nil
-@@ -660,7 +727,14 @@ func (i *directfsInode) removeXattr(ctx context.Context, name string, d *dentry)
+@@ -660,7 +745,14 @@ func (i *directfsInode) removeXattr(ctx context.Context, name string, d *dentry)
  		}
  		return i.controlFDLisa.RemoveXattr(ctx, name)
  	}
@@ -1221,7 +1246,7 @@ index 7535d6128..f34053d15 100644
  }
  
  // getCreatedChild opens the newly created child, sets its uid/gid, constructs
-@@ -687,7 +761,7 @@ func (i *directfsInode) getCreatedChild(name string, uid auth.KUID, gid auth.KGI
+@@ -687,7 +779,7 @@ func (i *directfsInode) getCreatedChild(name string, uid auth.KUID, gid auth.KGI
  		return nil, err
  	}
  
@@ -1230,7 +1255,7 @@ index 7535d6128..f34053d15 100644
  		deleteChild()
  		_ = unix.Close(childFD)
  		return nil, err
-@@ -805,7 +879,13 @@ func (i *directfsInode) link(target *dentry, name string, d *dentry) (*dentry, e
+@@ -805,7 +897,13 @@ func (i *directfsInode) link(target *dentry, name string, d *dentry) (*dentry, e
  	// when the target is a symlink.
  	targetFD := target.inode.impl.(*directfsInode).controlFD
  	if err := unix.Linkat(procSelfFD, strconv.Itoa(targetFD), i.controlFD, name, unix.AT_SYMLINK_FOLLOW); err != nil {
@@ -1247,13 +1272,14 @@ index 7535d6128..f34053d15 100644
  	// link. The original file already has the right owner.
 diff --git a/pkg/sentry/fsimpl/gofer/directfs_owner.go b/pkg/sentry/fsimpl/gofer/directfs_owner.go
 new file mode 100644
-index 000000000..57ad2f12f
+index 000000000..68a3fcadf
 --- /dev/null
 +++ b/pkg/sentry/fsimpl/gofer/directfs_owner.go
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,356 @@
 +package gofer
 +
 +import (
++	"errors"
 +	"fmt"
 +	"gvisor.dev/gvisor/pkg/sync"
 +	"io"
@@ -1335,6 +1361,12 @@ index 000000000..57ad2f12f
 +
 +// applyOwnerXattr replaces the host owner in stat with the stored one.
 +func applyOwnerXattr(fd int, stat *unix.Statx_t) {
++	if uint32(stat.Mode)&unix.S_IFMT == unix.S_IFLNK {
++		// Symlinks can't have user.* attributes; they belong to root, as
++		// rpm expects of a symlink to a folder it installs into (/lib64).
++		stat.Uid, stat.Gid = 0, 0
++		return
++	}
 +	if !hasOwnerXattr(stat.Mode) {
 +		return
 +	}
@@ -1387,7 +1419,7 @@ index 000000000..57ad2f12f
 +// with mode 0).
 +func withOwnerAccess(fd int, mode uint16, f func() error) error {
 +	err := f()
-+	if err != unix.EACCES {
++	if !errors.Is(err, unix.EACCES) {
 +		return err
 +	}
 +	perm := uint32(mode) & 0o7777
@@ -1417,8 +1449,12 @@ index 000000000..57ad2f12f
 +	default:
 +		return unix.EPERM
 +	}
-+	src, err := os.Open(ownerPath(fd))
-+	if err != nil {
++	var src *os.File
++	if err := withOwnerAccess(fd, uint16(st.Mode), func() error {
++		var err error
++		src, err = os.Open(ownerPath(fd))
++		return err
++	}); err != nil {
 +		return err
 +	}
 +	defer src.Close()
@@ -1435,7 +1471,17 @@ index 000000000..57ad2f12f
 +	_ = unix.Fchmod(dfd, st.Mode&0o7777)
 +	var copied unix.Stat_t
 +	if unix.Fstat(dfd, &copied) == nil {
-+		addEmulatedLink(inoKeyFromStat(&st), inoKeyFromStat(&copied))
++		srcPath, err1 := unix.Open(ownerPath(fd), unix.O_PATH|unix.O_CLOEXEC, 0)
++		dstPath, err2 := unix.Openat(dir, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
++		if err1 == nil && err2 == nil {
++			addEmulatedLink(inoKeyFromStat(&st), inoKeyFromStat(&copied), srcPath, dstPath)
++		} else {
++			for _, f := range []int{srcPath, dstPath} {
++				if f >= 0 {
++					_ = unix.Close(f)
++				}
++			}
++		}
 +	}
 +	var buf [40]byte
 +	if n, err := unix.Getxattr(ownerPath(fd), ownerXattr, buf[:]); err == nil {
@@ -1446,39 +1492,132 @@ index 000000000..57ad2f12f
 +
 +// Hard links that copyForLink made: each group's members report the group's
 +// size as their link count, as hard links would (shadow's lckpwdf checks that
-+// the file it linked to the lock has two links). Kept for the Sentry's
-+// lifetime only, which covers lock files and backups.
++// the file it linked to the lock has two links), and data written to one
++// member reaches the others when the writer closes it (rpm writes a hard link
++// set's data after making the links). Each member is held by an O_PATH
++// descriptor. Kept for the Sentry's lifetime only, which covers lock files,
++// backups and package installs.
 +var emulatedLinks = struct {
 +	sync.Mutex
-+	groups map[inoKey]map[inoKey]struct{}
-+}{groups: map[inoKey]map[inoKey]struct{}{}}
++	groups map[inoKey]map[inoKey]int
++}{groups: map[inoKey]map[inoKey]int{}}
 +
-+func addEmulatedLink(src, dst inoKey) {
++// addEmulatedLink adds dst to src's group; srcFD and dstFD are O_PATH
++// descriptors that the group takes (srcFD is closed if src is in a group).
++func addEmulatedLink(src, dst inoKey, srcFD, dstFD int) {
 +	emulatedLinks.Lock()
 +	defer emulatedLinks.Unlock()
 +	g := emulatedLinks.groups[src]
 +	if g == nil {
-+		g = map[inoKey]struct{}{src: {}}
++		g = map[inoKey]int{src: srcFD}
 +		emulatedLinks.groups[src] = g
++	} else {
++		_ = unix.Close(srcFD)
 +	}
-+	g[dst] = struct{}{}
++	g[dst] = dstFD
 +	emulatedLinks.groups[dst] = g
 +}
 +
 +func removeEmulatedLink(k inoKey) {
 +	emulatedLinks.Lock()
 +	defer emulatedLinks.Unlock()
++	removeEmulatedLinkLocked(k)
++}
++
++func removeEmulatedLinkLocked(k inoKey) {
 +	g := emulatedLinks.groups[k]
 +	if g == nil {
 +		return
 +	}
++	_ = unix.Close(g[k])
 +	delete(g, k)
 +	delete(emulatedLinks.groups, k)
 +	if len(g) == 1 {
-+		for other := range g {
++		for other, fd := range g {
++			_ = unix.Close(fd)
 +			delete(emulatedLinks.groups, other)
 +		}
 +	}
++}
++
++// syncEmulatedLinks copies the file at fd to the other members of its link
++// group, if it is in one.
++func syncEmulatedLinks(fd int) {
++	if len(emulatedLinks.groups) == 0 || fd < 0 {
++		return
++	}
++	var st unix.Stat_t
++	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
++		return
++	}
++	k := inoKeyFromStat(&st)
++	emulatedLinks.Lock()
++	defer emulatedLinks.Unlock()
++	g := emulatedLinks.groups[k]
++	if g == nil {
++		return
++	}
++	for other, ofd := range g {
++		if other == k {
++			continue
++		}
++		var ost unix.Stat_t
++		if unix.Fstat(ofd, &ost) != nil || ost.Nlink == 0 {
++			// Replaced or removed by a rename.
++			removeEmulatedLinkLocked(other)
++			continue
++		}
++		_ = withOwnerAccess(fd, uint16(st.Mode), func() error {
++			return withOwnerAccess(ofd, uint16(ost.Mode), func() error {
++				return copyFileData(fd, ofd)
++			})
++		})
++	}
++}
++
++// syncEmulatedLinkMeta gives the other members of fd's link group fd's mode,
++// owner attribute and times.
++func syncEmulatedLinkMeta(fd int) {
++	if len(emulatedLinks.groups) == 0 || fd < 0 {
++		return
++	}
++	var st unix.Stat_t
++	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
++		return
++	}
++	k := inoKeyFromStat(&st)
++	var buf [40]byte
++	n, xerr := unix.Getxattr(ownerPath(fd), ownerXattr, buf[:])
++	emulatedLinks.Lock()
++	defer emulatedLinks.Unlock()
++	for other, ofd := range emulatedLinks.groups[k] {
++		if other == k {
++			continue
++		}
++		p := strconv.Itoa(ofd)
++		if xerr == nil {
++			_ = unix.Fchmodat(procSelfFD, p, (st.Mode&0o7777)|0o600, 0)
++			_ = unix.Setxattr(ownerPath(ofd), ownerXattr, buf[:n], 0)
++		}
++		_ = unix.Fchmodat(procSelfFD, p, st.Mode&0o7777, 0)
++		_ = unix.UtimesNanoAt(procSelfFD, p, []unix.Timespec{st.Atim, st.Mtim}, 0)
++	}
++}
++
++// copyFileData replaces dst's data with src's (both O_PATH descriptors).
++func copyFileData(src, dst int) error {
++	in, err := os.Open(ownerPath(src))
++	if err != nil {
++		return err
++	}
++	defer in.Close()
++	out, err := os.OpenFile(ownerPath(dst), os.O_WRONLY|os.O_TRUNC, 0)
++	if err != nil {
++		return err
++	}
++	defer out.Close()
++	_, err = io.Copy(out, in)
++	return err
 +}
 +
 +// applyEmulatedLinks raises stat's link count to its link group's size.
@@ -1556,6 +1695,24 @@ index cd7ffc047..71fd129c4 100644
  	default:
  		panic("unknown inode implementation")
  	}
+diff --git a/pkg/sentry/fsimpl/gofer/regular_file.go b/pkg/sentry/fsimpl/gofer/regular_file.go
+index 7d1b10c20..7ee856ef0 100644
+--- a/pkg/sentry/fsimpl/gofer/regular_file.go
++++ b/pkg/sentry/fsimpl/gofer/regular_file.go
+@@ -95,7 +95,12 @@ func (fd *regularFileFD) OnClose(ctx context.Context) error {
+ 			return nil
+ 		}
+ 	}
+-	return i.flush(ctx)
++	err := i.flush(ctx)
++	// LinDeck: hard links are copies; the other copies get the data.
++	if di, ok := i.impl.(*directfsInode); ok {
++		syncEmulatedLinks(di.controlFD)
++	}
++	return err
+ }
+ 
+ // Allocate implements vfs.FileDescriptionImpl.Allocate.
 diff --git a/pkg/sentry/platform/mmap_min_addr.go b/pkg/sentry/platform/mmap_min_addr.go
 index 34548c9b1..b6717f43c 100644
 --- a/pkg/sentry/platform/mmap_min_addr.go

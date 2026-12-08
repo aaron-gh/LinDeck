@@ -21,8 +21,11 @@ With `RUNSC_NO_HOST_NS=1`:
 - Files the app can't stat or read (`/proc/sys/...`, pidfd statfs) and refused `chown` on app storage
   are tolerated.
 - File owners in the root file system (`RUNSC_XATTR_OWNERS`, its host path) are kept in the
-  `user.lindeck.owner` extended attribute; files without one belong to root. Hard links, which apps
-  may not make, are copies.
+  `user.lindeck.owner` extended attribute; files without one, and symlinks, belong to root. Files
+  whose mode denies the app access are opened with a temporary owner permission. Hard links, which
+  apps may not make, are copies: data written through one copy reaches the others when the file is
+  closed, and so do changes to the mode, owner and times (rpm writes a hard link set's data after
+  making the links).
 - Connections from host sockets (`--host-uds`) report the host peer's UID and GID (`SO_PEERCRED`).
 - `kgslproxy`: Qualcomm KGSL GPU (`/dev/kgsl-*`) and DMA heap (`/dev/dma_heap/*`) passthrough.
 - A trivial `CGROUP_SKB` eBPF program loads (runc's attach support check), and hostinet reports a
