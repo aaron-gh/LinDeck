@@ -8,6 +8,13 @@ MODE=${1:-gvisor}
 # app's); files LinDeck writes from Android must be readable by everyone.
 uid=$(id -u user 2>/dev/null) && [ "$(stat -c %u /home/user 2>/dev/null)" != "$uid" ] && chown -R user:user /home/user
 
+# Flatpak apps (gVisor installations): USB security keys (SecurityKeys.java). Their runtime has its
+# own /etc, so the library that /etc/ld.so.preload names comes through LD_PRELOAD.
+if [ "$MODE" = gvisor ] && command -v flatpak >/dev/null; then
+	flatpak override --system --filesystem=/run/lindeck/hid --filesystem=/run/lindeck/lib:ro \
+		--env=LD_PRELOAD=/run/lindeck/lib/liblindeck-hid.so
+fi
+
 # NixOS: LinDeck's NixOS module (nixos-lindeck.nix) has the rest; /etc is NixOS's.
 if grep -qs '^ID=nixos' /etc/os-release; then
 	chmod 755 / 2>/dev/null

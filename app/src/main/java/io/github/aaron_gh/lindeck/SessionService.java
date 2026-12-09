@@ -696,6 +696,7 @@ public class SessionService extends Service {
         if (paths.desktopInstalled()) proot.matchUserToAppUid();
         writePulseClientConfig();
         installSudoShim();
+        SecurityKeys.install(paths);
     }
 
     /**
@@ -769,6 +770,7 @@ public class SessionService extends Service {
             if (AudioInput.enabled(this)) audioInput.start();
             KeyBridge.start(paths.keySocket);
             Braille.start(this, paths);
+            SecurityKeys.start(this, paths);
             Map<String, String> env = new HashMap<>();
             env.put("LINDECK_SCREEN_READER", Settings.screenReader(this));
             env.put("LINDECK_XKB_LAYOUT", Settings.xkbLayout(this));
@@ -873,6 +875,7 @@ public class SessionService extends Service {
         KeyBridge.stop();
         ClipboardSync.stop();
         Braille.stop();
+        SecurityKeys.stop();
         audioInput.stop();
         pulse.stop();
         releaseWakeLock();

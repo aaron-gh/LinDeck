@@ -19,6 +19,9 @@
     <!-- SandFly braille display access API: Linux uses SandFly's braille display while keyboard capture is active. -->
     <uses-permission android:name="io.github.aaron_gh.sandfly.permission.BRAILLE_DISPLAY_ACCESS" />
 
+    <!-- USB security keys in Linux (SecurityKeys). Not required: phones without USB host still install. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
     <queries>
         <package android:name="io.github.aaron_gh.sandfly" />
         <!-- Open Linux Files: Android's file manager. -->
@@ -128,6 +131,23 @@
             android:noHistory="true"
             android:taskAffinity=".clipboard"
             android:theme="@style/Theme.LinDeck.Invisible" />
+
+        <!-- "Open LinDeck" for a connected security key: gives LinDeck access to it (SecurityKeys). -->
+        <activity
+            android:name=".UsbAttachActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:noHistory="true"
+            android:taskAffinity=".usb"
+            android:theme="@style/Theme.LinDeck.Invisible">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_security_keys" />
+        </activity>
 
         <provider
             android:name=".LinuxFilesProvider"

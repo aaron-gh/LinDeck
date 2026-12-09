@@ -88,6 +88,12 @@ in
       documentation.nixos.enable = false;
       services.openssh.enable = false;
 
+      # USB security keys from Android as hidraw devices: LinDeck keeps liblindeck-hid.so in
+      # /run/lindeck/lib (NixOS's glibc reads /etc/ld-nix.so.preload, not /etc/ld.so.preload).
+      environment.etc."ld-nix.so.preload".text = lib.mkAfter ''
+        /run/lindeck/lib/liblindeck-hid.so
+      '';
+
       # LinDeck's scripts start with #!/bin/bash.
       system.activationScripts.lindeck-bash = ''
         ln -sfn /run/current-system/sw/bin/bash /bin/.bash.tmp

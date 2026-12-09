@@ -16,6 +16,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 - Gesture profiles turn touch gestures into keys, such as the browse mode letters for web pages.
 - **Type Text** sends text typed or dictated with Android to Linux.
 - Braille displays connected to SandFly work in Linux through BRLTTY, with Orca and LINDA.
+- USB security keys (FIDO2, U2F) work in Linux browsers and programs for two-step sign-in and passkeys.
 - **Terminal**: a root shell whose output the Android screen reader reads, with command history.
 - Linux sound plays through Android, and Linux programs record from Android audio input devices, with a choice of device and audio source (Microphone, Camcorder, Unprocessed and others).
 - **Desktop View** shows the desktop on the phone's screen, with touch as a touchpad or direct pointing, and a connected mouse.
@@ -63,6 +64,7 @@ To build LinDeck:
 ```
 native/proot/build.sh        # proot and its loader, from third_party/ (see native/proot/SOURCES.md)
 native/gvisor/build.sh       # gVisor for hybrid and gVisor installations (Go and the NDK; see native/gvisor/SOURCES.md)
+native/hid/build.sh          # liblindeck-hid.so, USB security keys as hidraw devices in Linux (Docker; see native/hid/lindeck-hid.c)
 tools/linda-build/build.sh   # LINDA for Install LINDA, in the distribution's arm64 container (CI: .github/workflows/linda.yml)
 ./gradlew :app:assembleDebug     # or :app:assembleRelease
 ./gradlew :app:testDebugUnitTest

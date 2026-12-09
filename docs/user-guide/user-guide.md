@@ -406,6 +406,21 @@ To set it up:
 - This needs a SandFly version with **Braille display** > **Apps that use the braille display**.
 - While the phone is locked, SandFly has the display.
 
+## Security keys {#security-keys}
+
+While a session runs, USB security keys (FIDO2 and U2F keys such as YubiKey, Google Titan, SoloKeys and Nitrokey) work in Linux for two-step sign-in and passkeys: in Firefox, Chromium and other browsers, and in programs that use libfido2, such as `ssh` with `-sk` keys and `fido2-token`. They work in proot, hybrid, gVisor and NixOS installations, and in Flatpak apps and snaps in gVisor installations.
+
+Connect the key to the phone's USB port, through an adapter if it has a USB-A plug.
+
+- For keys from Yubico, Google, Feitian, SoloKeys, Nitrokey and other makers LinDeck knows, Android asks whether to open LinDeck for the key. Allow it. If you also choose to always open LinDeck for the key, Android doesn't ask again.
+- For other keys, connect the key while a session runs. Android asks whether LinDeck may access the key. Allow it. Android asks each time the key is connected.
+
+To sign in, touch the key when the site or program asks. While a session runs, Android apps can't use the key; Android has it again when the session stops or the key is disconnected.
+
+- In Linux, the first key is `/dev/hidraw64`, the next `/dev/hidraw65`.
+- In gVisor installations, LinDeck sets a Flatpak override for every app (`flatpak override --system --show` lists it), so that Flatpak apps get the keys.
+- NFC and Bluetooth security keys, and a phone as a passkey (sign-in with a QR code), don't work in Linux.
+
 ## Gestures {#gestures}
 
 The Gesture Pad turns touch gestures into keys and commands for Linux. It covers the whole screen, and touches reach it while TalkBack or SandFly is on.
@@ -586,6 +601,13 @@ Each line has the actions **Start Selection**, **End Selection** and **Copy**. W
 - Check that keyboard capture is on, and that the session was started after **Install Braille Display Support** finished.
 - In SandFly, check that LinDeck is allowed under **Braille display** > **Apps that use the braille display**.
 - The log shows "Braille display: Linux" when Linux has the display. Lines that start with "brailled:" show how BRLTTY was started.
+
+### A security key doesn't work in Linux {#troubleshooting-security-keys}
+
+- Check that a session runs, then disconnect the key and connect it again.
+- If you refused Android's question, disconnect the key and connect it again, then allow it.
+- The log shows "Security key:" with the key's name and its hidraw device when Linux has the key.
+- In a terminal, `fido2-token -L` lists the keys Linux has. It is in the fido2-tools package (Debian, Ubuntu), or libfido2 (Fedora, Arch Linux ARM).
 
 ### Linux is slow {#troubleshooting-slow}
 

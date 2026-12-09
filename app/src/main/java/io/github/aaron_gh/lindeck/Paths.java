@@ -22,6 +22,8 @@ final class Paths {
     final File brailleSocket;
     /** Bound to /dev/bus/usb: the USB braille display that SandFly lends, as a placeholder file. */
     final File usbDevices;
+    /** /run/lindeck/hid: USB security keys for liblindeck-hid.so ({@link SecurityKeys}). */
+    final File hid;
     final File pulseSocket;
     /** Xvnc's VNC socket. */
     final File vncSocket;
@@ -47,6 +49,7 @@ final class Paths {
         keySocket = new File(run, "keys.sock");
         brailleSocket = new File(run, "braille.sock");
         usbDevices = new File(run, "usb");
+        hid = new File(run, "hid");
         pulseSocket = new File(run, "pulse.sock");
         vncSocket = new File(run, "vnc.sock");
         pulseInputFifo = new File(pulse, "input.fifo");
