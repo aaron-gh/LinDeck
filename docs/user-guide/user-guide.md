@@ -606,6 +606,7 @@ Each line has the actions **Start Selection**, **End Selection** and **Copy**. W
 
 - Check that a session runs, then disconnect the key and connect it again.
 - If you refused Android's question, disconnect the key and connect it again, then allow it.
+- If Android opens another app when the key is connected, start the session with the key connected: LinDeck then asks for access.
 - The log shows "Security key:" with the key's name and its hidraw device when Linux has the key.
 - In a terminal, `fido2-token -L` lists the keys Linux has. It is in the fido2-tools package (Debian, Ubuntu), or libfido2 (Fedora, Arch Linux ARM).
 

@@ -30,8 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ExecutorService;
 
 /**
  * USB security keys (FIDO, CTAPHID) in Linux while a session runs. LinDeck claims each key's FIDO
@@ -58,12 +57,9 @@ final class SecurityKeys {
     /** Linux numbers its hidraw devices below 64 (HIDRAW_MAX_DEVICES). */
     private static final int FIRST_NODE = 64;
     private static final int FIDO_USAGE_PAGE = 0xF1D0;
-    /** How long LinDeck leaves Android's "Open LinDeck" question before asking for access itself. */
-    private static final long REQUEST_DELAY_MS = 8000;
-
     /** One thread for all state; each key adds threads for its reports. */
-    private static final ScheduledExecutorService worker =
-            Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "security keys"));
+    private static final ExecutorService worker =
+            Executors.newSingleThreadExecutor(r -> new Thread(r, "security keys"));
     private static Context context;
     private static UsbManager usb;
     private static File dir;
@@ -215,9 +211,8 @@ final class SecurityKeys {
     }
 
     /**
-     * A device is connected, or LinDeck may use it. [connectedNow]: it was connected just now
-     * (otherwise it was connected before the session or Android gave access). Android may still start
-     * UsbAttachActivity for a key of a known maker, with access, so LinDeck waits before asking.
+     * A device is connected, or LinDeck may use it. [connectedNow]: it was connected just now;
+     * otherwise it was connected before the session, or Android gave access.
      */
     private static void attached(UsbDevice device, boolean connectedNow) {
         if (!running) return;
@@ -227,15 +222,12 @@ final class SecurityKeys {
         if (interfaces.isEmpty()) return;
         if (!usb.hasPermission(device)) {
             if (asked.contains(name)) return;
-            // A device from another maker is asked for when it is connected, not at each session
-            // start: it may be a game controller or a braille display.
-            if (!connectedNow && !knownMaker(device)) return;
-            if (connectedNow && knownMaker(device)) {
-                worker.schedule(() -> {
-                    if (running && usb.getDeviceList().containsKey(name)) attached(device, false);
-                }, REQUEST_DELAY_MS, TimeUnit.MILLISECONDS);
-                return;
-            }
+            // A key of a known maker that is connected now: Android asks whether to open LinDeck
+            // (UsbAttachActivity), which gives access; a second question would cover it. One that
+            // was connected before the session is asked for. A device from another maker is asked
+            // for when it is connected, not at each session start: it may be a game controller or a
+            // braille display.
+            if (connectedNow == knownMaker(device)) return;
             asked.add(name);
             Intent intent = new Intent(ACTION_PERMISSION).setPackage(context.getPackageName());
             PendingIntent pi = PendingIntent.getBroadcast(context, 0, intent,
@@ -468,23 +460,30 @@ final class SecurityKeys {
 
         /**
          * The interface's report descriptor if it has the FIDO usage page. An interface request
-         * needs the interface, which Android's HID driver usually has. A request to the device, which
-         * many devices answer, leaves every driver in place: a braille display that SandFly uses is a
-         * HID device too. Otherwise, for a key of a known maker, LinDeck takes the interface from its
-         * driver. Android doesn't give a driver back its interface, so an interface that isn't the
-         * FIDO interface stays without one until the device is connected again.
+         * needs the interface, which Android's HID driver usually has. A request to the device leaves
+         * every driver in place (a braille display that SandFly uses is a HID device too), but HID
+         * devices rarely answer it. Then LinDeck takes the interface from its driver: candidates()
+         * has only interfaces of known makers, or shaped as CTAPHID's of a device the user allowed.
+         * Android doesn't give the driver back the interface, so a device that isn't a key stays
+         * without it until it is connected again.
          */
         private byte[] fidoDescriptor(UsbInterface candidate) {
             int number = candidate.getId();
             int length = descriptorLength(connection, number);
             byte[] descriptor = readDescriptor(connection, number, length, 0x01);
             if (descriptor == null) descriptor = readDescriptor(connection, number, length, 0x00);
-            if (descriptor == null && connection.claimInterface(candidate, knownMaker(device))) {
+            boolean taken = false;
+            if (descriptor == null && connection.claimInterface(candidate, true)) {
                 claimed = true;
+                taken = true;
                 descriptor = readDescriptor(connection, number, length, 0x01);
             }
             if (descriptor != null && isFido(descriptor)) return descriptor;
-            if (descriptor == null) Log.line("Security key: " + label(device) + " didn't give its report descriptor");
+            if (descriptor == null) {
+                Log.line("Security key: " + label(device) + " didn't give its report descriptor");
+            } else if (taken && !knownMaker(device)) {
+                Log.line(label(device) + " isn't a security key. Connect it again for Android to use it.");
+            }
             // Also an interface that the interface request took, which had no driver.
             connection.releaseInterface(candidate);
             claimed = false;
