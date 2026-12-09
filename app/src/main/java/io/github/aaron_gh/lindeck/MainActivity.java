@@ -130,7 +130,9 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         findViewById(R.id.terminal).setOnClickListener(v -> startActivity(new Intent(this, TerminalActivity.class)));
         findViewById(R.id.software).setOnClickListener(v -> {
             if (!paths.distribution.distribution.softwareSupported()) {
-                new androidx.appcompat.app.AlertDialog.Builder(this).setMessage(R.string.software_unmanaged)
+                new androidx.appcompat.app.AlertDialog.Builder(this).setMessage(
+                                paths.distribution.distribution == Distribution.NIXOS ? R.string.software_nixos
+                                        : R.string.software_unmanaged)
                         .setPositiveButton(android.R.string.ok, null).show();
                 return;
             }
@@ -403,7 +405,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         Jobs.button(installLinda, "install-linda", getString(R.string.install_linda), idle && paths.desktopInstalled());
         // build-linda.sh installs the build packages with the package manager: not on Gentoo.
         Jobs.button(buildLinda, "build-linda", getString(R.string.build_linda),
-                idle && paths.desktopInstalled() && paths.distribution.distribution.softwareSupported());
+                idle && paths.desktopInstalled() && paths.distribution.distribution.lindaBuildSupported());
         Jobs.button(cleanLinda, "clean-linda", getString(R.string.clean_linda_build), rootfs);
         findViewById(R.id.open_linux_files).setEnabled(paths.desktopInstalled());
         Jobs.button(runCommand, "command", getString(R.string.run_command), !(state == SessionService.State.WORKING) && rootfs);

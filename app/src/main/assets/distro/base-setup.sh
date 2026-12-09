@@ -4,6 +4,8 @@
 # setup.sh instead.
 set -e
 . /etc/os-release
+# NixOS: the user and the sandbox's settings are in LinDeck's NixOS module.
+[ "$ID" = nixos ] && exec bash /run/lindeck/distro/nixos-setup.sh base
 if [ "$ID" = archarm ] || [ "$ID" = arch ]; then
 	if [ -z "${LINDECK_MODE:-}" ]; then
 		# proot (gVisor sets LINDECK_MODE): pacman's Landlock sandbox and its download user

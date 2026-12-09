@@ -7,6 +7,12 @@ MODE=${1:-gvisor}
 # File owners are real in the sandbox. The home folder is the user's (whose ID LinDeck sets to the
 # app's); files LinDeck writes from Android must be readable by everyone.
 uid=$(id -u user 2>/dev/null) && [ "$(stat -c %u /home/user 2>/dev/null)" != "$uid" ] && chown -R user:user /home/user
+
+# NixOS: LinDeck's NixOS module (nixos-lindeck.nix) has the rest; /etc is NixOS's.
+if grep -qs '^ID=nixos' /etc/os-release; then
+	chmod 755 / 2>/dev/null
+	exit 0
+fi
 chmod 644 /etc/resolv.conf /etc/hosts /etc/hostname /etc/passwd /etc/group 2>/dev/null
 chmod 755 / 2>/dev/null
 [ -f /etc/pulse/client.conf.d/lindeck.conf ] && chmod 644 /etc/pulse/client.conf.d/lindeck.conf

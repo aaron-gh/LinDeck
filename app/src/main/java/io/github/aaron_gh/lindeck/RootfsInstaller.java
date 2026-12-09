@@ -35,8 +35,9 @@ import java.util.zip.GZIPInputStream;
  * Installs the chosen distribution into its rootfs directory. Debian, Ubuntu and Fedora: the official
  * arm64 container image from Docker Hub, each layer verified against its sha256 digest from the
  * manifest while it is extracted. Arch Linux ARM: its root file system archive, verified against the
- * OpenPGP signature of the Arch Linux ARM Build System key while it is extracted. A mismatch deletes
- * the rootfs.
+ * OpenPGP signature of the Arch Linux ARM Build System key while it is extracted. NixOS: the squashfs
+ * image of linuxcontainers.org, downloaded whole and checked against the signature of its image key
+ * before it is extracted. A mismatch deletes the rootfs.
  */
 final class RootfsInstaller {
     private static final String REGISTRY = "https://registry-1.docker.io/v2/";
@@ -77,6 +78,23 @@ final class RootfsInstaller {
             + "169c61394fa8b9e1fb2c9eba39802498d5cfa59aec3e3803663422a2281779708e1a3838942d444741ceaecc5fc1036a"
             + "a8ac48f87ab104cdb30a20c95241fb17", 16);
 
+    /** NixOS's daily arm64 container builds, one folder per build (YYYYMMDD_HH:MM). */
+    private static final String NIXOS_BASE = "https://images.linuxcontainers.org/images/nixos/26.11/arm64/default/";
+    /** LXC pre-built images &lt;lxc-devel@lists.linuxcontainers.org&gt;, which signs every image. */
+    private static final String LXC_KEY_FINGERPRINT = "E7FB0CAEC8173D669066514CBAEFF88C22F6E216";
+    private static final BigInteger LXC_KEY_MODULUS = new BigInteger(
+            "cd5717cb7ec2a26d96c5e6fd9372df4dd20c5d15588ecd577f2110eb27aa5310070c95675287754cde5574a9dd56b4c9"
+            + "6a09381c6db93acd40189cf43646c6a00a93a568866a6d9f02bf8dfdd0fb950211b6410bedf58ac40f4d2e9c90689ac0"
+            + "b742e17ec60d120691c2866154809c689ac16e023a3074ca21f17131336bf84c47bebe6f59ee88410b1930ec2e5c57d7"
+            + "101de0b55e218109c7117b521bd54efe1a63d4c40b46cc752c410e0c8c4fe3f37d1d98f270c3f64d6ae2b236a4b3a41b"
+            + "0c9c4897fbc470a9811e62da81030f699c0dc1312b217c0e4be4e470df361e728c145adfa5af9961cc1ab6bf72cb8f38"
+            + "f0b1be307a5f0bec7667503fb56d07b44109315832a51ce22c074d830b09b3ddf73d6ef048299c11419f1a97b1e27295"
+            + "9ce3324f05bed4d0148713e6304dd39f7c514bed87db452fb8c9f9f42414a6b727d33da3a916f1d5f0c112e7631a9b7b"
+            + "f25d608a5c2fffdc45dc5a1857e191df91c589b449037f5170ba9a6d57a1c4831d9de944d9d2f10adb40f1f87ce58349"
+            + "a9475d124bf96d721f30d59976728e3aee84ccb297673e8b13af11b4a761beb3f81403ff842d8f1f07f85e5df3526f92"
+            + "01dc927c39323e730a8dd40c3d5f868a3d072f3c6bdf439333f05678824577f10cf3307b2be9e7991943dc09cb4fe855"
+            + "5f0873b4333c70bf654e9d36c7fa4ef601c9e2da9893c27d003ddf4b2a29573b", 16);
+
     private final Paths paths;
     private final Installation distribution;
     private final java.util.function.DoubleConsumer progress;
@@ -100,6 +118,8 @@ final class RootfsInstaller {
         String source;
         if (distribution.distribution == Distribution.GENTOO) {
             source = installGentoo();
+        } else if (distribution.distribution == Distribution.NIXOS) {
+            source = installNixos();
         } else if (distribution.image == null) {
             installArchive();
             source = ARCH_ARCHIVE.substring(ARCH_ARCHIVE.lastIndexOf('/') + 1);
@@ -183,6 +203,91 @@ final class RootfsInstaller {
             throw new IOException("Gentoo stage 3: signature mismatch");
         }
         return path.substring(path.lastIndexOf('/') + 1);
+    }
+
+    /** A signature (.asc) by the linuxcontainers.org image key. */
+    static PgpSignature linuxContainersSignature(String armored) throws IOException {
+        return new PgpSignature(dearmor(armored), LXC_KEY_FINGERPRINT, LXC_KEY_MODULUS, BigInteger.valueOf(65537));
+    }
+
+    /**
+     * Downloads the latest NixOS container image (squashfs), checks its signature and extracts it;
+     * returns the build's name. The download takes the first 60% of the progress, the extraction the rest.
+     */
+    private String installNixos() throws IOException {
+        String build = null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("href=\"([0-9]{8}_[0-9]{2}%3A[0-9]{2})/\"")
+                .matcher(getText(NIXOS_BASE, null));
+        while (m.find()) {
+            if (build == null || m.group(1).compareTo(build) > 0) build = m.group(1);
+        }
+        if (build == null) throw new IOException("No NixOS build in " + NIXOS_BASE);
+        String url = NIXOS_BASE + build + "/rootfs.squashfs";
+        PgpSignature signature = linuxContainersSignature(getText(url + ".asc", null));
+        File image = new File(paths.files, distribution.dir + ".squashfs");
+        HttpURLConnection c = open(url, null);
+        long size = c.getContentLengthLong();
+        downloadSize = size;
+        downloaded = 0;
+        String name = "NixOS 26.11 " + build.replace("%3A", ":");
+        Log.line(String.format(Locale.ROOT, "Downloading %s, %d MB", name, size / 1_000_000));
+        try {
+            try (InputStream raw = new BufferedInputStream(c.getInputStream(), 1 << 16);
+                 OutputStream out = new FileOutputStream(image)) {
+                InputStream in = new SignedInputStream(new ProgressInputStream(raw, size, 0.6), signature);
+                byte[] buf = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            } finally {
+                c.disconnect();
+            }
+            if (!signature.verify()) throw new IOException("NixOS image: signature mismatch");
+            Log.line("Extracting " + name);
+            paths.rootfs.mkdirs();
+            extractSquashFs(image);
+        } catch (IOException e) {
+            deleteTree(paths.rootfs);
+            throw e;
+        } finally {
+            image.delete();
+        }
+        return name;
+    }
+
+    /** Extracts a squashfs image into the rootfs, as {@link #extractTar} extracts an archive. */
+    private void extractSquashFs(File image) throws IOException {
+        List<Object[]> dirModes = new ArrayList<>();
+        try (SquashFs fs = new SquashFs(image)) {
+            long total = fs.inodeCount();
+            long[] done = {0};
+            fs.walk(e -> {
+                if (++done[0] % 1000 == 0 && total > 0) progress.accept(0.6 + 0.4 * Math.min(1, (double) done[0] / total));
+                File out = e.path.isEmpty() ? paths.rootfs : new File(paths.rootfs, e.path);
+                switch (e.type) {
+                    case SquashFs.DIR:
+                        out.mkdirs();
+                        setOwner(out, e.uid, e.gid);
+                        dirModes.add(new Object[]{out, e.mode | 0700});
+                        break;
+                    case SquashFs.SYMLINK:
+                        deleteQuietly(out);
+                        symlink(e.linkTarget, out);
+                        break;
+                    case SquashFs.FILE:
+                        deleteQuietly(out);
+                        try (OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(out), 1 << 16)) {
+                            fs.copy(e, os);
+                        }
+                        setOwner(out, e.uid, e.gid);
+                        chmod(out, e.mode | 0600);
+                        break;
+                    default:
+                        // Devices, FIFOs and sockets: /dev comes from the sandbox.
+                        break;
+                }
+            });
+        }
+        for (int i = dirModes.size() - 1; i >= 0; i--) chmod((File) dirModes.get(i)[0], (Integer) dirModes.get(i)[1]);
     }
 
     /** The packet in an ASCII-armored OpenPGP block (RFC 4880 section 6.2). */
@@ -343,9 +448,11 @@ final class RootfsInstaller {
      * owners from (native/gvisor/SOURCES.md). Files without one belong to root.
      */
     private void setOwner(File f, TarArchiveEntry e) {
+        setOwner(f, e.getLongUserId(), e.getLongGroupId());
+    }
+
+    private void setOwner(File f, long uid, long gid) {
         if (!paths.distribution.sandboxed()) return;
-        long uid = e.getLongUserId();
-        long gid = e.getLongGroupId();
         if (uid == 0 && gid == 0) return;
         try {
             Os.setxattr(f.getAbsolutePath(), OWNER_XATTR, (uid + ":" + gid).getBytes(StandardCharsets.UTF_8), 0);
@@ -360,6 +467,10 @@ final class RootfsInstaller {
     /** Files the image lacks or that must differ under proot on Android. */
     private void configure() throws IOException {
         File etc = new File(paths.rootfs, "etc");
+        if (distribution.distribution == Distribution.NIXOS) {
+            configureNixos(etc);
+            return;
+        }
         write(new File(etc, "resolv.conf"), "nameserver 1.1.1.1\nnameserver 8.8.8.8\n");
         write(new File(etc, "hosts"), "127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n127.0.1.1 lindeck\n");
         write(new File(etc, "hostname"), "lindeck\n");
@@ -369,6 +480,43 @@ final class RootfsInstaller {
         StringBuilder groups = new StringBuilder();
         for (String gid : androidGroups()) groups.append("aid_").append(gid).append(":x:").append(gid).append(":root,user\n");
         appendIfMissing(new File(etc, "group"), groups.toString());
+        new File(paths.rootfs, "tmp").mkdirs();
+        chmod(new File(paths.rootfs, "tmp"), 01777);
+    }
+
+    /**
+     * NixOS makes /etc, /bin/sh and its users at each start (its init's activation). LinDeck adds the
+     * system's configuration, which imports LinDeck's module (nixos-setup.sh writes it), and /bin/bash
+     * for LinDeck's scripts.
+     */
+    private void configureNixos(File etc) throws IOException {
+        File nixos = new File(etc, "nixos");
+        nixos.mkdirs();
+        chmod(etc, 0755);
+        chmod(nixos, 0755);
+        File config = new File(nixos, "configuration.nix");
+        if (!config.exists()) {
+            write(config, "# The NixOS system: add programs and services here, then run nixos-rebuild switch.\n"
+                    + "# LinDeck's settings are in lindeck.nix, which LinDeck replaces; lindeck-local.nix\n"
+                    + "# has the user's IDs and what Install LinDeck's Desktop and Set Up LinDeck's Session turned on.\n"
+                    + "{ modulesPath, pkgs, ... }:\n\n"
+                    + "{\n"
+                    + "  imports = [\n"
+                    + "    \"${modulesPath}/virtualisation/lxc-container.nix\"\n"
+                    + "    ./lindeck.nix\n"
+                    + "  ];\n\n"
+                    + "  environment.systemPackages = with pkgs; [\n"
+                    + "  ];\n\n"
+                    + "  system.stateVersion = \"26.11\";\n"
+                    + "}\n");
+            chmod(config, 0644);
+        }
+        File bin = new File(paths.rootfs, "bin");
+        bin.mkdirs();
+        chmod(bin, 0755);
+        File bash = new File(bin, "bash");
+        deleteQuietly(bash);
+        symlink("/run/current-system/sw/bin/bash", bash);
         new File(paths.rootfs, "tmp").mkdirs();
         chmod(new File(paths.rootfs, "tmp"), 01777);
     }
@@ -551,12 +699,19 @@ final class RootfsInstaller {
     /** Logs every 10% of the expected size, and reports the download's progress. */
     private final class ProgressInputStream extends java.io.FilterInputStream {
         private final long total;
+        /** The share of the whole progress that the download is. */
+        private final double scale;
         private long read;
         private int lastTenth;
 
         ProgressInputStream(InputStream in, long total) {
+            this(in, total, 1);
+        }
+
+        ProgressInputStream(InputStream in, long total, double scale) {
             super(in);
             this.total = total;
+            this.scale = scale;
         }
 
         @Override
@@ -576,7 +731,7 @@ final class RootfsInstaller {
         private void count(int n) {
             read += n;
             downloaded += n;
-            if (downloadSize > 0) progress.accept(Math.min(1, (double) downloaded / downloadSize));
+            if (downloadSize > 0) progress.accept(scale * Math.min(1, (double) downloaded / downloadSize));
             if (total <= 0) return;
             int tenth = (int) (read * 10 / total);
             if (tenth > lastTenth && tenth <= 10) {

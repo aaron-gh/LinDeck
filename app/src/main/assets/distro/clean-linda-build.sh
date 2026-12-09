@@ -5,6 +5,12 @@
 set -u
 . /run/lindeck/distro/distro.sh
 echo "== Remove LINDA build files"
+# NixOS: the compilers, sources and build outputs that no profile uses (nix-collect-garbage reports
+# what it freed). LINDA's profile and the system's stay.
+if [ "$DISTRO" = nixos ]; then
+	nix-collect-garbage
+	exit
+fi
 before=$(du -sk /opt /usr 2>/dev/null | awk '{s+=$1} END {print s}')
 rm -rf /opt/linda-src /opt/rust /opt/uv-tool
 # Libraries LINDA uses at run time stay installed when the build packages go.

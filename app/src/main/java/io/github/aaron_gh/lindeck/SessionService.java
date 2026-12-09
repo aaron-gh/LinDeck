@@ -358,8 +358,10 @@ public class SessionService extends Service {
                 break;
             case ACTION_COMMAND: {
                 String cmd = intent.getStringExtra(EXTRA_COMMAND);
-                if (cmd != null) command(j, cmd);
-                else Jobs.finish(j, false, null);
+                if (cmd == null) Jobs.finish(j, false, null);
+                // With EXTRA_DISTRIBUTION: in that installation, while no session runs.
+                else if (intent.hasExtra(EXTRA_DISTRIBUTION)) task(j, forDistribution(intent, () -> runRoot("/bin/bash", "-lc", cmd)));
+                else command(j, cmd);
                 break;
             }
             case ACTION_HOST_COMMAND: {
@@ -688,6 +690,9 @@ public class SessionService extends Service {
     private void prepare() throws IOException {
         PulseServer.copyAssetDir(getAssets(), "distro", paths.distroScripts);
         FakeProc.write(paths.fakeProc);
+        // The app's IDs, which the user account has (NixOS: nixos-setup.sh puts them in its configuration).
+        java.nio.file.Files.write(new File(paths.run, "app-ids").toPath(), (android.os.Process.myUid() + " "
+                + android.system.Os.getgid() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
         if (paths.desktopInstalled()) proot.matchUserToAppUid();
         writePulseClientConfig();
         installSudoShim();
@@ -773,8 +778,7 @@ public class SessionService extends Service {
             if (Proot.storageAccess()) env.put("LINDECK_STORAGE", "/sdcard");
             boolean console = Settings.console(this);
             if (!console) installDesktopIfMissing(job, desktop);
-            if (console && !new File(paths.rootfs, "usr/bin/fenrir").exists()
-                    && !new File(paths.rootfs, "usr/local/bin/fenrir").exists()) {
+            if (console && !paths.programInstalled("fenrir")) {
                 Log.line("Installing Fenrir for console mode");
                 if (job != null) Jobs.step(job, getString(R.string.job_step_fenrir));
                 proot.run(true, true, null, "/bin/bash", "/run/lindeck/distro/fenrir-setup.sh");
@@ -820,7 +824,7 @@ public class SessionService extends Service {
         if (!paths.distribution.distribution.managed()) return;
         for (int i = 0; i < Settings.DESKTOPS.length; i++) {
             if (!Settings.DESKTOPS[i].equals(desktop)) continue;
-            if (new File(paths.rootfs, "usr/bin/" + Settings.DESKTOP_BINARIES[i]).exists()) return;
+            if (paths.programInstalled(Settings.DESKTOP_BINARIES[i])) return;
             if (job != null) Jobs.step(job, getString(R.string.job_step_desktop, desktopName(this, desktop)));
             setState(State.WORKING, getString(R.string.status_installing_desktop, desktop));
             Log.line("Installing desktop " + desktop);

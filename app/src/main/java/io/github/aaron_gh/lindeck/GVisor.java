@@ -17,7 +17,8 @@ import java.util.Map;
  * The gVisor sandbox of a hybrid or gVisor installation (see {@link SandboxMode}): runsc and the
  * Sentry from nativeLibraryDir, built by native/gvisor. One sandbox per installation, started when
  * a command or session needs it and stopped when the session ends or LinDeck goes idle. Its init is
- * systemd once the distribution has it (an idle process before, during the first setup).
+ * systemd once the distribution has it (an idle process before, during the first setup); on NixOS,
+ * NixOS's init, which makes /etc and the users and then starts systemd.
  *
  * <p>Commands that run in it go through runsc exec. In a hybrid installation only root commands
  * (setup, package installs, the root helper, Terminal) do, so that file owners in the root file
@@ -75,9 +76,49 @@ final class GVisor {
         return sandbox != null && sandbox.isAlive();
     }
 
+    private boolean nixos() {
+        return installation.distribution == Distribution.NIXOS;
+    }
+
     private boolean hasSystemd() {
-        return new File(paths.rootfs, "usr/lib/systemd/systemd").exists()
+        return nixos() || new File(paths.rootfs, "usr/lib/systemd/systemd").exists()
                 || new File(paths.rootfs, "lib/systemd/systemd").exists();
+    }
+
+    /**
+     * NixOS's init: the system profile's, which nixos-rebuild switch changes, or the image's
+     * /sbin/init before the first start has made the profile.
+     */
+    private String nixosInit() {
+        return java.nio.file.Files.isSymbolicLink(new File(paths.rootfs, "nix/var/nix/profiles/system").toPath())
+                ? "/nix/var/nix/profiles/system/init" : "/sbin/init";
+    }
+
+    /** The PATH of the sandbox's processes. */
+    String guestPath() {
+        // NixOS: setuid wrappers, the user's packages (users.users.user.packages), the system's.
+        return nixos() ? "/run/wrappers/bin:/etc/profiles/per-user/user/bin:/run/current-system/sw/bin:"
+                + "/run/current-system/sw/sbin:" + Proot.GUEST_PATH : Proot.GUEST_PATH;
+    }
+
+    /**
+     * The IDs of the groups the user is a member of in commands (administrator, audio and video): from
+     * the distribution's /etc/group, or Debian's IDs.
+     */
+    private List<String> userGroups() {
+        List<String> out = new ArrayList<>();
+        try {
+            for (String line : java.nio.file.Files.readAllLines(new File(paths.rootfs, "etc/group").toPath(),
+                    StandardCharsets.UTF_8)) {
+                String[] f = line.split(":", -1);
+                if (f.length >= 3 && java.util.Arrays.asList("sudo", "wheel", "audio", "video").contains(f[0])) {
+                    out.add(f[2]);
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        if (out.isEmpty()) out.addAll(java.util.Arrays.asList("27", "29", "44")); // sudo, audio, video
+        return out;
     }
 
     /** Starts the sandbox if it isn't running. */
@@ -181,8 +222,13 @@ final class GVisor {
         hostEnv(pb);
         sandbox = pb.start();
         Proot.pumpAsync(sandbox, "gvisor: ");
-        for (int i = 0; i < 100; i++) {
-            Process p = command(true, null, "/bin/true").redirectErrorStream(true).start();
+        // NixOS: running once its init has activated the system (/run/current-system), which the
+        // first start, making /etc and the users, takes longer for, and systemd listens on the Nix
+        // daemon's socket (which is on disk from the last start before).
+        String[] ready = nixos() ? new String[]{"/bin/sh", "-c", "test -e /run/current-system -a -S /run/systemd/private"
+                + " && systemctl is-active -q nix-daemon.socket"} : new String[]{"/bin/true"};
+        for (int i = 0; i < (nixos() ? 1200 : 100); i++) {
+            Process p = command(true, null, ready).redirectErrorStream(true).start();
             p.getInputStream().readAllBytes();
             if (p.waitFor() == 0) {
                 Log.line("gVisor sandbox running (" + installation.label + (systemdInit ? ", systemd)" : ")"));
@@ -266,13 +312,13 @@ final class GVisor {
                 cmd.add(c);
             }
         } else {
-            for (String g : new String[]{"27", "29", "44"}) { // sudo, audio, video
+            for (String g : userGroups()) {
                 cmd.add("-additional-gids");
                 cmd.add(g);
             }
         }
         String[][] fixed = {
-            {"PATH", Proot.GUEST_PATH}, {"HOME", asRoot ? "/root" : "/home/user"}, {"TERM", "xterm-256color"},
+            {"PATH", guestPath()}, {"HOME", asRoot ? "/root" : "/home/user"}, {"TERM", "xterm-256color"},
             {"LANG", "C.UTF-8"}, {"TMPDIR", "/tmp"}, {"PULSE_CLIENTCONFIG", "/run/lindeck/gvisor-pulse.conf"},
             {"USER", asRoot ? "root" : "user"}, {"LOGNAME", asRoot ? "root" : "user"},
             // Scripts (app-compat.sh, desktop.sh) see where they run.
@@ -296,6 +342,14 @@ final class GVisor {
             }
         }
         cmd.add(id);
+        if (nixos()) {
+            // NixOS's environment for programs (/etc/set-environment, as /etc/profile reads it): the
+            // locale archive, XDG data folders, GTK and Qt modules.
+            cmd.add("/bin/sh");
+            cmd.add("-c");
+            cmd.add("[ -r /etc/set-environment ] && . /etc/set-environment; exec \"$@\"");
+            cmd.add("lindeck");
+        }
         for (String a : argv) cmd.add(a);
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.redirectErrorStream(true);
@@ -313,10 +367,10 @@ final class GVisor {
         JSONObject process = new JSONObject()
                 .put("terminal", false)
                 .put("user", new JSONObject().put("uid", 0).put("gid", 0))
-                .put("args", systemdInit
-                        ? new JSONArray().put("/lib/systemd/systemd")
+                .put("args", nixos() ? new JSONArray().put(nixosInit())
+                        : systemdInit ? new JSONArray().put("/lib/systemd/systemd")
                         : new JSONArray().put("/bin/sleep").put("infinity"))
-                .put("env", new JSONArray().put("PATH=" + Proot.GUEST_PATH).put("container=gvisor"))
+                .put("env", new JSONArray().put("PATH=" + guestPath()).put("container=gvisor"))
                 .put("cwd", "/")
                 .put("capabilities", capSet)
                 .put("rlimits", new JSONArray().put(new JSONObject()

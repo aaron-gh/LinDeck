@@ -69,6 +69,57 @@ final class Paths {
         return out;
     }
 
+    /**
+     * The file at a path in the distribution, with its symlinks followed inside the distribution
+     * (absolute targets such as NixOS's /nix/store paths are in the root file system, not Android's).
+     * Null when the path doesn't resolve.
+     */
+    File guestFile(String guestPath) {
+        String path = guestPath;
+        for (int hops = 0; hops < 40; hops++) {
+            File f = rootfs;
+            String[] parts = path.replaceAll("^/+", "").split("/+");
+            boolean relinked = false;
+            for (int i = 0; i < parts.length && !relinked; i++) {
+                if (parts[i].isEmpty() || parts[i].equals(".")) continue;
+                if (parts[i].equals("..")) {
+                    if (!f.equals(rootfs)) f = f.getParentFile();
+                    continue;
+                }
+                File next = new File(f, parts[i]);
+                if (java.nio.file.Files.isSymbolicLink(next.toPath())) {
+                    String target;
+                    try {
+                        target = java.nio.file.Files.readSymbolicLink(next.toPath()).toString();
+                    } catch (java.io.IOException e) {
+                        return null;
+                    }
+                    String base = target.startsWith("/") ? target
+                            : "/" + rootfs.toPath().relativize(f.toPath()) + "/" + target;
+                    StringBuilder rest = new StringBuilder(base);
+                    for (int j = i + 1; j < parts.length; j++) rest.append('/').append(parts[j]);
+                    path = rest.toString();
+                    relinked = true;
+                } else {
+                    f = next;
+                }
+            }
+            if (!relinked) return f.exists() ? f : null;
+        }
+        return null;
+    }
+
+    /**
+     * Whether a program is installed: in /usr/bin, or on NixOS in the system's packages or the user's
+     * (users.users.user.packages).
+     */
+    boolean programInstalled(String name) {
+        if (new File(rootfs, "usr/bin/" + name).exists() || new File(rootfs, "usr/local/bin/" + name).exists()) return true;
+        if (distribution.distribution != Distribution.NIXOS) return false;
+        return guestFile("/nix/var/nix/profiles/system/sw/bin/" + name) != null
+                || guestFile("/etc/profiles/per-user/user/bin/" + name) != null;
+    }
+
     boolean rootfsInstalled() {
         return new File(rootfs, ".lindeck-installed").isFile();
     }

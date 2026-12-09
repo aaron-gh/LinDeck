@@ -4,6 +4,8 @@
 # installs the session scripts (which make the app offer Start) once none are. Runs as root.
 set -uo pipefail
 . /run/lindeck/distro/distro.sh
+# NixOS: LinDeck's NixOS module with the session's programs.
+[ "$DISTRO" = nixos ] && exec bash /run/lindeck/distro/nixos-setup.sh session
 # desktop_installed, DESKTOP_IDS.
 . /run/lindeck/distro/desktops.sh
 # lindeck_user, lindeck_display_sound, lindeck_helpers.

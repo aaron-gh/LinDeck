@@ -14,6 +14,7 @@ public class InstallationTest {
     @Test
     public void prootInstallationsKeepTheDistributionsIdAndFolder() {
         for (Distribution d : Distribution.values()) {
+            if (!d.supports(SandboxMode.PROOT)) continue;
             Installation i = Installation.of(d, SandboxMode.PROOT);
             assertEquals(d.id, i.id);
             assertEquals(d.dir, i.dir);
@@ -29,7 +30,17 @@ public class InstallationTest {
             assertTrue(ids.add(i.id));
             assertTrue(dirs.add(i.dir));
         }
-        assertEquals(Distribution.values().length * SandboxMode.values().length, ids.size());
+        // NixOS runs in gVisor only.
+        assertEquals((Distribution.values().length - 1) * SandboxMode.values().length + 1, ids.size());
+    }
+
+    @Test
+    public void nixosRunsInGVisorOnly() {
+        Installation nixos = Installation.of(Distribution.NIXOS, SandboxMode.GVISOR);
+        assertEquals("nixos-gvisor", nixos.id);
+        assertSame(nixos, Installation.of(Distribution.NIXOS, SandboxMode.PROOT));
+        assertSame(nixos, Installation.of(Distribution.NIXOS, SandboxMode.HYBRID));
+        assertFalse(nixos.hasX86Support());
     }
 
     @Test

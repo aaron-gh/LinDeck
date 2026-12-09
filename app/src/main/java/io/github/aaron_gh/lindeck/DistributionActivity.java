@@ -169,8 +169,8 @@ public class DistributionActivity extends AppCompatActivity implements SessionSe
         boolean managed = distribution.distribution.managed();
         for (int i = 0; i < Settings.DESKTOPS.length; i++) {
             if (!distribution.hasDesktop(Settings.DESKTOPS[i])) continue;
-            // Arch Linux ARM and Gentoo: the desktops the user installed (LinDeck doesn't install them).
-            if (!managed && !new File(paths.rootfs, "usr/bin/" + Settings.DESKTOP_BINARIES[i]).exists()) continue;
+            // Arch Linux ARM, Gentoo and NixOS: the desktops that are installed (LinDeck installs none itself).
+            if (!managed && !paths.programInstalled(Settings.DESKTOP_BINARIES[i])) continue;
             RadioButton b = radio(desktops, names[i]);
             b.setTag(Settings.DESKTOPS[i]);
             if (Settings.DESKTOPS[i].equals(current)) desktops.check(b.getId());
@@ -210,7 +210,7 @@ public class DistributionActivity extends AppCompatActivity implements SessionSe
         List<Integer> installed = new ArrayList<>();
         for (int i = 0; i < Settings.DESKTOPS.length; i++) {
             if (Settings.DESKTOPS[i].equals(Settings.desktop(this, distribution))) continue;
-            if (new File(paths.rootfs, "usr/bin/" + Settings.DESKTOP_BINARIES[i]).exists()) installed.add(i);
+            if (paths.programInstalled(Settings.DESKTOP_BINARIES[i])) installed.add(i);
         }
         if (installed.isEmpty()) {
             Toast.makeText(this, R.string.remove_desktop_none, Toast.LENGTH_SHORT).show();

@@ -3,6 +3,8 @@
 # Safe to run again.
 set -euo pipefail
 . /run/lindeck/distro/distro.sh
+# NixOS: LinDeck's NixOS module with the desktop.
+[ "$DISTRO" = nixos ] && exec bash /run/lindeck/distro/nixos-setup.sh desktop
 # desktop_packages, for MATE.
 . /run/lindeck/distro/desktops.sh
 # lindeck_user, lindeck_display_sound, lindeck_helpers.

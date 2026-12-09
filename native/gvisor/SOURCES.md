@@ -21,12 +21,21 @@ With `RUNSC_NO_HOST_NS=1`:
 - Files the app can't stat or read (`/proc/sys/...`, pidfd statfs) and refused `chown` on app storage
   are tolerated.
 - File owners in the root file system (`RUNSC_XATTR_OWNERS`, its host path) are kept in the
-  `user.lindeck.owner` extended attribute; files without one, and symlinks, belong to root. Files
-  whose mode denies the app access are opened with a temporary owner permission. Hard links, which
+  `user.lindeck.owner` extended attribute; files without one, and symlinks, belong to root. Sockets
+  the sandbox binds, or changes the owner of, have their owner kept in memory (Linux has no user
+  attributes for sockets); other sockets keep their host owner, the app's UID. Files
+  whose mode denies the app access are opened with a temporary owner permission. Extended attribute
+  lists are read whole from the host, since the host's list also holds the owner attribute, which
+  isn't listed (Nix sizes its buffer to the list it is told). A directory without write permission for its owner
+  gets it while it is moved to another directory, which the host requires (Nix moves read-only
+  build outputs out of its build chroot). Hard links, which
   apps may not make, are copies: data written through one copy reaches the others when the file is
   closed, and so do changes to the mode, owner and times (rpm writes a hard link set's data after
   making the links).
 - Connections from host sockets (`--host-uds`) report the host peer's UID and GID (`SO_PEERCRED`).
+- A Unix socket whose host path is longer than `sockaddr_un` holds is bound through its folder's
+  open FD (`/proc/self/fd/N/name`): app storage paths are long, and Python's multiprocessing binds
+  its socket in deep build folders (Nix builds).
 - `kgslproxy`: Qualcomm KGSL GPU (`/dev/kgsl-*`) and DMA heap (`/dev/dma_heap/*`) passthrough.
 - A trivial `CGROUP_SKB` eBPF program loads (runc's attach support check), and hostinet reports a
   loopback interface when Android refuses the netlink query.

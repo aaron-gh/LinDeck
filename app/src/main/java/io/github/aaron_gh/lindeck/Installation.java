@@ -31,7 +31,7 @@ final class Installation {
     static {
         List<Installation> all = new ArrayList<>();
         for (Distribution d : Distribution.values()) {
-            for (SandboxMode m : SandboxMode.values()) all.add(new Installation(d, m));
+            for (SandboxMode m : SandboxMode.values()) if (d.supports(m)) all.add(new Installation(d, m));
         }
         ALL = Collections.unmodifiableList(all);
     }
@@ -52,13 +52,15 @@ final class Installation {
         suggested = d.suggested;
     }
 
-    /** Every installation, by distribution, then mode. */
+    /** Every installation, by distribution, then mode (only the modes each distribution runs in). */
     static List<Installation> values() {
         return ALL;
     }
 
+    /** The installation of d in m, or in d's default mode where d doesn't run in m. */
     static Installation of(Distribution d, SandboxMode m) {
         for (Installation i : ALL) if (i.distribution == d && i.mode == m) return i;
+        for (Installation i : ALL) if (i.distribution == d && i.mode == d.defaultMode()) return i;
         throw new IllegalArgumentException(d + " " + m);
     }
 

@@ -8,6 +8,8 @@
 # aarch64 Linux.
 set -euo pipefail
 . /run/lindeck/distro/distro.sh
+# NixOS: LINDA's own Nix package.
+[ "$DISTRO" = nixos ] && exec bash /run/lindeck/distro/nixos-linda.sh
 steps 6
 SRC=/opt/linda-src
 VENV=/opt/linda-venv

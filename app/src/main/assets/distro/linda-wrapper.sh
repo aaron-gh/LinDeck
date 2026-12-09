@@ -13,6 +13,10 @@ if [ -z "$LINDECK_SR_INSTANCE" ] && [ -p "$CONTROL" ]; then
 	exit 0
 fi
 export LINDA_AUDIO_SINK="${LINDA_AUDIO_SINK:-pulse}"
+# NixOS: libpulse from LINDA's nixpkgs (nixos-linda.sh).
+if [ -e /opt/linda/libpulse/lib/libpulse.so.0 ]; then
+	export LINDA_PULSE_LIB=/opt/linda/libpulse/lib/libpulse.so.0
+fi
 FAST=$(/run/lindeck/distro/fast-cpus.sh 2>/dev/null)
 if [ -n "$FAST" ]; then
 	exec taskset -c "$FAST" /opt/linda/bin/linda.real "$@"

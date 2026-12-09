@@ -28,6 +28,11 @@ linda)
 	echo "LINDA is not built; starting Orca"
 	;;
 esac
+# NixOS: Orca's Speech Dispatcher client can't start the server (a systemd user socket starts it
+# there, and the session has no systemd user manager). It runs until the session ends.
+if [ -e /etc/NIXOS ] && command -v speech-dispatcher >/dev/null; then
+	speech-dispatcher --spawn --timeout 0
+fi
 FAST=$(/run/lindeck/distro/fast-cpus.sh)
 if [ -n "$FAST" ]; then exec taskset -c "$FAST" orca --replace; fi
 exec orca --replace

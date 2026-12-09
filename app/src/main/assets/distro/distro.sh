@@ -1,6 +1,7 @@
 #!/bin/bash
 # Package manager functions for the installed distribution. Sourced by the other scripts, as root.
-#   DISTRO: debian, ubuntu, fedora or arch (from /etc/os-release).
+#   DISTRO: debian, ubuntu, fedora, arch, gentoo or nixos (from /etc/os-release). The package
+#   functions are for debian, ubuntu, fedora and arch.
 #   pkg_refresh; pkg_upgrade; pkg_install PKG...; pkg_remove PKG... (with what only they needed);
 #   pkg_installed PKG (status 0 when installed); pkg_keep PKG... (keep when pkg_remove would take it).
 #   steps N; step TEXT: progress for the app (Progress.java). steps sets the number of steps; each

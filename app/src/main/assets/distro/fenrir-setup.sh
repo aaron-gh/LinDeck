@@ -14,6 +14,11 @@ debian | ubuntu)
 	pkg_install fenrir
 	exit 0
 	;;
+nixos)
+	# nixpkgs' fenrir is another program.
+	echo "Fenrir isn't available on NixOS: console mode needs it."
+	exit 1
+	;;
 fedora)
 	pkg_install git-core python3-evdev python3-pyudev python3-dbus python3-speechd python3-pyte \
 		python3-setproctitle python3-pexpect python3-pyperclip

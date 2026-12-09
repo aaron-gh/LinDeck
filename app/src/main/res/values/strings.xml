@@ -17,6 +17,7 @@
     <string name="set_up_session">Set Up LinDeck\'s Session</string>
     <string name="desktop_custom">Your session (~/.xsession)</string>
     <string name="software_unmanaged">Install software on Gentoo with emerge in Terminal.</string>
+    <string name="software_nixos">Install software on NixOS in /etc/nixos/configuration.nix (environment.systemPackages), then run nixos-rebuild switch in Terminal.</string>
     <string name="distribution">Distribution</string>
     <string name="distributions_hint">Each installation has its own desktop, apps and home folder. A distribution can be installed in more than one mode. Choose an installation to set its session type, desktop and screen reader.</string>
     <string name="distributions_modes">proot: the fastest desktop and screen reader. No systemd, Docker, Flatpak or Snap apps.

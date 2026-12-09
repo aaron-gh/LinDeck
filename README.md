@@ -1,6 +1,6 @@
 # LinDeck
 
-LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora, Arch Linux ARM or Gentoo), with a desktop, a screen reader, sound and Linux apps. You use it with a keyboard: LinDeck sends the keys of a hardware keyboard to Linux, so a desktop screen reader such as LINDA reads the Linux desktop, apps and web pages the way it does on a computer. LinDeck doesn't need root.
+LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora, Arch Linux ARM, Gentoo or NixOS), with a desktop, a screen reader, sound and Linux apps. You use it with a keyboard: LinDeck sends the keys of a hardware keyboard to Linux, so a desktop screen reader such as LINDA reads the Linux desktop, apps and web pages the way it does on a computer. LinDeck doesn't need root.
 
 The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature. The same guide is in the app: choose **User Guide** in the **App** tab.
 
@@ -9,6 +9,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 - Three modes for each installation: proot (the fastest desktop and screen reader), hybrid (the desktop under proot; systemd, Docker and system services in a gVisor sandbox) and gVisor (everything in the sandbox, with systemd, Docker, Flatpak, Snap and Linux namespaces).
 - Debian 13, Ubuntu 26.04 LTS or Fedora 45, each installed separately, with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma desktop (Plasma on Debian and Ubuntu only).
 - Arch Linux ARM and Gentoo stage 3 as base systems, for users who build their system themselves, with a root shell in **Terminal**. LinDeck's session starts the desktop you install; on Arch Linux ARM, LinDeck can also install its own desktop.
+- NixOS 26.11 in gVisor mode, with NixOS's init and systemd, configured in `/etc/nixos/configuration.nix` with LinDeck's NixOS module. **Install LinDeck's Desktop** adds MATE, Orca and Firefox; **Build LINDA** builds LINDA's own Nix package.
 - LINDA, the NVDA screen reader for Linux, downloaded ready to run or built on the phone, or Orca. A console mode runs a shell with the Fenrir screen reader and Speakup keys.
 - Every key of a hardware keyboard goes to Linux, including Alt+Tab and the Windows key. Meta+Grave, or holding Back, switches the keyboard between Linux and Android.
 - Keyboard profiles add commands to keys that are pressed, held or pressed twice. Profiles for phone keyboards add Ctrl, Escape, Tab, numbers and symbols, and other profiles put LINDA commands, navigation keys and desktop shortcuts on single letters.
@@ -52,6 +53,7 @@ LinDeck is licensed under the GNU General Public License, version 3 or later. It
 - gVisor (Apache-2.0), with LinDeck's changes in `native/gvisor`.
 - talloc (LGPL-3.0-or-later).
 - PulseAudio libraries and modules (LGPL-2.1-or-later), built by GameNative, from VoxDeck.
+- zstd-jni (BSD-2-Clause), for the NixOS image.
 - The gesture recognizer of VoxDeck, from Portputer (Apache-2.0).
 
 ## For developers
@@ -66,7 +68,7 @@ tools/linda-build/build.sh   # LINDA for Install LINDA, in the distribution's ar
 ./gradlew :app:testDebugUnitTest
 ```
 
-Installation IDs are the distribution (`debian`, `ubuntu`, `fedora`, `arch`, `gentoo`) for proot, with `-hybrid` or `-gvisor` for the other modes. `hostcommand` runs Android's `sh` in the app process, in the app's files folder. In debug builds, `files/run/gvisor-flags` adds `runsc` flags, such as `--debug --strace`, at the next sandbox start; the logs are in `files/gvisor/log`.
+Installation IDs are the distribution (`debian`, `ubuntu`, `fedora`, `arch`, `gentoo`) for proot, with `-hybrid` or `-gvisor` for the other modes; NixOS is `nixos-gvisor` only. The `command` action runs in the installation given with `--es distribution ID` while no session runs. `hostcommand` runs Android's `sh` in the app process, in the app's files folder. In debug builds, `files/run/gvisor-flags` adds `runsc` flags, such as `--debug --strace`, at the next sandbox start; the logs are in `files/gvisor/log`.
 
 Builds are signed with the key in `~/.android/lindeck-release.jks` (or `LINDECK_KEYSTORE`), with its password in `LINDECK_KEY_PASSWORD` or, on a Mac, the Keychain item "LinDeck Android signing key". Without the key, builds are signed with the debug key and don't update published builds.
 

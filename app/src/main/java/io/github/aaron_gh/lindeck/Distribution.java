@@ -33,7 +33,14 @@ enum Distribution {
      * up to the user, with emerge in Terminal. No desktop setup or Software screen.
      */
     GENTOO("gentoo", "Gentoo stage 3", "rootfs-gentoo", null, null, "gpkg.tar",
-            new String[]{"application/x-tar"}, new String[0]);
+            new String[]{"application/x-tar"}, new String[0]),
+    /**
+     * NixOS's container image (linuxcontainers.org), in gVisor mode only: NixOS's init and systemd run
+     * the system. A base system; Install LinDeck's Desktop adds LinDeck's NixOS module
+     * (nixos-setup.sh) and rebuilds the system.
+     */
+    NIXOS("nixos", "NixOS 26.11", "rootfs-nixos", null, null, "nix",
+            new String[0], new String[0]);
 
     /** ID in settings and in distro.sh (DISTRO). */
     final String id;
@@ -73,15 +80,28 @@ enum Distribution {
 
     /** box64 is packaged for Debian, Ubuntu and Fedora. */
     boolean hasX86Support() {
-        return this != ARCH && this != GENTOO;
+        return this == DEBIAN || this == UBUNTU || this == FEDORA;
     }
 
     /**
-     * LinDeck installs the desktop with the distribution. Arch Linux ARM and Gentoo, built by their
-     * users, get the base system, a user and a root shell in Terminal.
+     * NixOS runs in gVisor only: its programs are in /nix/store and its /etc is made at each start by
+     * its init, which proot can't run.
+     */
+    boolean supports(SandboxMode mode) {
+        return this != NIXOS || mode == SandboxMode.GVISOR;
+    }
+
+    /** The first mode this distribution runs in, for a mode it doesn't. */
+    SandboxMode defaultMode() {
+        return this == NIXOS ? SandboxMode.GVISOR : SandboxMode.PROOT;
+    }
+
+    /**
+     * LinDeck installs the desktop with the distribution. Arch Linux ARM, Gentoo and NixOS, built by
+     * their users, get the base system, a user and a root shell in Terminal.
      */
     boolean managed() {
-        return this != GENTOO && this != ARCH;
+        return this == DEBIAN || this == UBUNTU || this == FEDORA;
     }
 
     /** Install LinDeck's Desktop (setup.sh) is offered for a distribution LinDeck doesn't manage. */
@@ -97,8 +117,13 @@ enum Distribution {
         return this == DEBIAN || this == UBUNTU || this == FEDORA;
     }
 
+    /** Build LINDA: build-linda.sh, or on NixOS LINDA's flake (nixos-linda.sh). */
+    boolean lindaBuildSupported() {
+        return this != GENTOO;
+    }
+
     /** The Software screen (software.py) knows the package manager. */
     boolean softwareSupported() {
-        return this != GENTOO;
+        return this != GENTOO && this != NIXOS;
     }
 }

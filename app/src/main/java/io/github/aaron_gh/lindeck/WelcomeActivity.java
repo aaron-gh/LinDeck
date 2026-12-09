@@ -356,7 +356,7 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
             b.setText(getString(m == SandboxMode.PROOT ? R.string.mode_proot
                     : m == SandboxMode.HYBRID ? R.string.mode_hybrid : R.string.mode_gvisor));
             b.setTag(m);
-            b.setEnabled(idle);
+            b.setEnabled(idle && chosen.distribution.supports(m));
             modes.addView(b);
             if (m == chosen.mode) modes.check(b.getId());
         }
