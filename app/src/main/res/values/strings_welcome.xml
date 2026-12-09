@@ -38,7 +38,7 @@
     <string name="welcome_capture_service_off">LinDeck Keyboard is off. Turn it on before recording a shortcut that uses Meta.</string>
 
     <string name="welcome_6_title">Session</string>
-    <string name="welcome_6_text">A desktop session runs a graphical desktop with a screen reader. A console session runs a shell with the Fenrir console screen reader and Speakup keys. LinDeck installs a desktop the first time you start it.</string>
+    <string name="welcome_6_text">A desktop session runs a graphical desktop with a screen reader. A console session runs a shell with the Fenrir console screen reader. LinDeck installs a desktop the first time you start it.</string>
 
     <string name="welcome_7_title">Keyboard mode</string>
     <string name="welcome_7_text">In direct mode, every key goes to Linux as you press it. Choose it for a full keyboard.\n\nIn profile mode, the active keyboard profile adds commands to keys. The Compact Keyboard profile adds what phone keyboards don\'t have: Ctrl, Escape, Tab, numbers and symbols. You can change profiles at any time.</string>

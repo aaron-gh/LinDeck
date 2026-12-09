@@ -123,6 +123,15 @@ final class Paths {
                 || guestFile("/etc/profiles/per-user/user/bin/" + name) != null;
     }
 
+    /** Fenrir 2026 (fenrir-setup.sh); earlier installations had the Python program. */
+    boolean fenrirInstalled() {
+        return new File(rootfs, "opt/fenrir/fenrir").isFile();
+    }
+
+    boolean cthulhuInstalled() {
+        return new File(rootfs, "opt/cthulhu/cthulhu").isFile();
+    }
+
     boolean rootfsInstalled() {
         return new File(rootfs, ".lindeck-installed").isFile();
     }

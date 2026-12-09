@@ -780,7 +780,15 @@ public class SessionService extends Service {
             if (Proot.storageAccess()) env.put("LINDECK_STORAGE", "/sdcard");
             boolean console = Settings.console(this);
             if (!console) installDesktopIfMissing(job, desktop);
-            if (console && !paths.programInstalled("fenrir")) {
+            if (!console && "cthulhu".equals(Settings.screenReader(this)) && !paths.cthulhuInstalled()
+                    && paths.distribution.distribution != Distribution.GENTOO
+                    && paths.distribution.distribution != Distribution.NIXOS) {
+                // On failure screenreader.sh starts Orca.
+                Log.line("Installing Cthulhu");
+                if (job != null) Jobs.step(job, getString(R.string.job_step_cthulhu));
+                proot.run(true, true, null, "/bin/bash", "/run/lindeck/distro/cthulhu-setup.sh");
+            }
+            if (console && !paths.fenrirInstalled()) {
                 Log.line("Installing Fenrir for console mode");
                 if (job != null) Jobs.step(job, getString(R.string.job_step_fenrir));
                 proot.run(true, true, null, "/bin/bash", "/run/lindeck/distro/fenrir-setup.sh");

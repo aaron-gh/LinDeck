@@ -282,11 +282,13 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         RadioGroup reader = new RadioGroup(this);
         RadioButton linda = radio(reader, R.string.sr_linda);
         RadioButton orca = radio(reader, R.string.sr_orca);
+        RadioButton cthulhu = radio(reader, R.string.sr_cthulhu);
         RadioButton none = radio(reader, R.string.sr_none);
         String current = Settings.screenReader(this);
-        reader.check("orca".equals(current) ? orca.getId() : "none".equals(current) ? none.getId() : linda.getId());
+        reader.check("orca".equals(current) ? orca.getId() : "cthulhu".equals(current) ? cthulhu.getId()
+                : "none".equals(current) ? none.getId() : linda.getId());
         reader.setOnCheckedChangeListener((g, id) -> Settings.setForAll(this, "screen_reader",
-                id == orca.getId() ? "orca" : id == none.getId() ? "none" : "linda"));
+                id == orca.getId() ? "orca" : id == cthulhu.getId() ? "cthulhu" : id == none.getId() ? "none" : "linda"));
         content.addView(reader);
     }
 

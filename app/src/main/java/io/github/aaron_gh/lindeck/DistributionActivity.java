@@ -188,11 +188,13 @@ public class DistributionActivity extends AppCompatActivity implements SessionSe
         RadioGroup reader = new RadioGroup(this);
         RadioButton linda = radio(reader, getString(R.string.sr_linda));
         RadioButton orca = radio(reader, getString(R.string.sr_orca));
+        RadioButton cthulhu = radio(reader, getString(R.string.sr_cthulhu));
         RadioButton none = radio(reader, getString(R.string.sr_none));
         String sr = Settings.screenReader(this, distribution);
-        reader.check("orca".equals(sr) ? orca.getId() : "none".equals(sr) ? none.getId() : linda.getId());
+        reader.check("orca".equals(sr) ? orca.getId() : "cthulhu".equals(sr) ? cthulhu.getId()
+                : "none".equals(sr) ? none.getId() : linda.getId());
         reader.setOnCheckedChangeListener((g, id) -> Settings.setPerDistribution(this, "screen_reader", distribution,
-                id == orca.getId() ? "orca" : id == none.getId() ? "none" : "linda"));
+                id == orca.getId() ? "orca" : id == cthulhu.getId() ? "cthulhu" : id == none.getId() ? "none" : "linda"));
         root.addView(reader);
     }
 

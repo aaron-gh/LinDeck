@@ -102,7 +102,7 @@ Differences between distributions:
 
 - KDE Plasma is available on Debian and Ubuntu only. Fedora 45 and Arch Linux have Plasma 6.8, which has no X11 session.
 - x86_64 support isn't available on Arch Linux ARM and Gentoo, which have no box64 package, or in gVisor installations (including NixOS).
-- On Fedora and Arch Linux, LinDeck installs Fenrir from its source, at the release Debian has, into `/opt/fenrir`. On Gentoo it does the same for console mode, after you install git, speech-dispatcher and Fenrir's Python modules (evdev, pyudev, dbus-python, pyte, setproctitle, pexpect and pyperclip) with emerge.
+- LinDeck builds Fenrir from its source into `/opt/fenrir`, with a change that lets it read LinDeck's keys without an X server, and with the Go toolchain its build script downloads (about 70 MB, deleted after the build). On Gentoo, install dev-vcs/git, dev-libs/libevdev, x11-libs/libX11, dev-libs/libvterm, media-libs/alsa-lib, x11-libs/libxkbcommon, x11-misc/xkeyboard-config and app-accessibility/speech-dispatcher with emerge first.
 - **Build LINDA** isn't available on Gentoo. On NixOS it builds LINDA's own Nix package; see [](#screen-readers-build).
 - Console mode isn't available on NixOS: nixpkgs has no package of the Fenrir screen reader.
 - The Arch Linux ARM download is checked against the signature of the Arch Linux ARM Build System key.
@@ -250,8 +250,8 @@ Your files and settings in Linux stay between sessions: the home folder, the des
 
 In the **Distributions** tab, choose the distribution, and under **Session type**, choose:
 
-- **Desktop**: a graphical desktop with LINDA or Orca. See [](#sessions-desktop).
-- **Console**: a shell with the Fenrir console screen reader and Speakup keys. See [](#console).
+- **Desktop**: a graphical desktop with LINDA, Orca or Cthulhu. See [](#sessions-desktop).
+- **Console**: a shell with the Fenrir console screen reader. See [](#console).
 
 The session type takes effect the next time a session starts.
 
@@ -283,6 +283,7 @@ In the **Distributions** tab, choose the distribution, and under **Screen reader
 
 - **LINDA**: NVDA for Linux. Its commands, settings and add-ons are those of NVDA. Until LINDA is installed, Orca starts instead.
 - **Orca**: the GNOME screen reader.
+- **Cthulhu**: Stormux's desktop screen reader, written in Go. LinDeck builds it from its source into `/opt/cthulhu` when a session starts with Cthulhu chosen and it isn't installed (not on Gentoo and NixOS). Until it is installed, Orca starts instead. Cthulhu+Space opens its preferences; `cthulhu -l` in a terminal selects the laptop layout (Caps Lock as the Cthulhu key).
 - **None**: no screen reader in Linux.
 
 The screen reader speaks through Linux, with eSpeak NG. Your Android screen reader keeps reading Android.
@@ -353,7 +354,7 @@ LinDeck has these profiles:
 - **Navigation**: the letters move. I, K, J and L are the arrow keys, U and O are Home and End, Y and H are Page Up and Page Down, N and B are Tab and Shift+Tab, M is Enter and Q is Escape.
 - **LINDA (desktop layout)** and **LINDA (laptop layout)**: LINDA commands on single letters. T says the window title, R reads all, F says the focus, G switches browse and focus mode, and O opens the LINDA menu. Y, U and I review the previous, current and next line; H, J and K review words; B, N and M review characters. Space stops speech. Choose the profile that matches the keyboard layout set in LINDA.
 - **Desktop Shortcuts**: MATE shortcuts on single letters. M opens the applications menu (Alt+F1), R the run dialog (Alt+F2), D shows the desktop (Ctrl+Alt+D), W and Q switch windows, C closes the window (Alt+F4) and T opens a terminal.
-- **Speakup (console)**: the console review keys on letters. See [](#console).
+- **Fenrir (console)**: the console review keys on letters. See [](#console).
 - **Full Keyboard**: no actions; every key types.
 
 To switch to the next keyboard profile, press Back twice, or press Meta+Page Down. Meta+Page Up switches to the previous profile. Your Android screen reader says the name of the profile.
@@ -532,16 +533,18 @@ The source is 48 kHz, 16-bit stereo. Changes apply during a session. While Linux
 
 ## Console mode {#console}
 
-In console mode, LinDeck runs a shell with the Fenrir console screen reader instead of a desktop. Fenrir uses the Speakup key layout. In the **Distributions** tab, choose the distribution, choose **Console** under **Session type**, then start a session. LinDeck installs Fenrir the first time if it isn't installed. Console mode isn't available on NixOS. On Arch Linux ARM and Gentoo, choose **Set Up LinDeck's Session** or **Install LinDeck's Desktop** first; on Gentoo, also see [](#setup-distribution).
+In console mode, LinDeck runs a shell with the Fenrir console screen reader instead of a desktop, on a terminal of 80 columns by 25 lines, with no X server. Keys are typed with the layout of **Keyboard layout** in the **Settings** tab. In the **Distributions** tab, choose the distribution, choose **Console** under **Session type**, then start a session. LinDeck builds Fenrir the first time, and again after an installation with an earlier Fenrir. Console mode isn't available on NixOS. On Arch Linux ARM and Gentoo, choose **Set Up LinDeck's Session** or **Install LinDeck's Desktop** first; on Gentoo, also see [](#setup-distribution).
 
 The review keys are on the numeric keypad:
 
 - 7, 8 and 9: previous, current and next line.
 - 4, 5 and 6: previous, current and next word.
 - 1, 2 and 3: previous, current and next character.
-- Plus: read the screen. Period: the cursor position.
+- Period: the cursor position. Enter: speech off until the next key.
 
-The Fenrir key is Insert, the keypad 0 or Meta. Fenrir key+keypad 9 and Fenrir key+keypad 3 move to the bottom and top of the screen. Ctrl stops speech. On a keyboard without a keypad, use the **Speakup (console)** keyboard profile, which puts the review keys on Y, U and I, H, J and K, and B, N and M.
+The Fenrir key is Insert, Meta or the keypad 0. Fenrir key+keypad 5 reads the screen. Fenrir key+keypad 7 and Fenrir key+keypad 9 move to the top and bottom of the screen. Fenrir key+keypad period returns to the cursor. Ctrl stops speech. Fenrir key+H lists the commands, Fenrir key+F1 starts the tutorial, Fenrir key+F opens the Fenrir menu, and Fenrir key+Q exits Fenrir and ends the session. Fenrir saves its settings in `~/.local/share/stormux/fenrirscreenreader`; the laptop layout (Caps Lock as the Fenrir key) is under **Keyboard** in the Fenrir menu.
+
+On a keyboard without a keypad, use the **Fenrir (console)** keyboard profile, which puts the review keys on Y, U and I, H, J and K, and B, N and M; O reads the screen, P is the cursor position, T and G move to the top and bottom, R and F read the screen before and after the cursor, A returns to the cursor, L turns speech off until the next key, Q starts the tutorial and Space stops speech. A **Speakup (console)** profile from an earlier version of LinDeck is replaced unless you changed it.
 
 ## Terminal {#terminal}
 

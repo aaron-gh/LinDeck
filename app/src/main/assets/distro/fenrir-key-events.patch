@@ -1,0 +1,599 @@
+diff --git a/README.md b/README.md
+index c300569..ec8a46f 100644
+--- a/README.md
++++ b/README.md
+@@ -30,8 +30,9 @@ Build requirements:
+ - Linux. The build script obtains the Go version required by [go.mod](go.mod)
+   if a suitable version is not installed.
+ - A C compiler and `pkg-config`.
+-- Development headers and libraries for libevdev, X11, libvterm, and ALSA.
+-  Their pkg-config names are `libevdev`, `x11`, `vterm`, and `alsa`.
++- Development headers and libraries for libevdev, X11, libvterm, ALSA and
++  xkbcommon. Their pkg-config names are `libevdev`, `x11`, `vterm`, `alsa` and
++  `xkbcommon`.
+ 
+ Runtime requirements depend on the features you use:
+ 
+diff --git a/build-fenrir.sh b/build-fenrir.sh
+index 6b78995..791d4a8 100755
+--- a/build-fenrir.sh
++++ b/build-fenrir.sh
+@@ -58,7 +58,7 @@ cd -- "$projectDir"
+ [[ $(uname -s) == Linux ]] || fail "Fenrir requires Linux."
+ command -v pkg-config >/dev/null || fail "Install pkg-config and the native development libraries listed in README.md."
+ missingLibraries=()
+-for library in libevdev x11 vterm alsa; do
++for library in libevdev x11 vterm alsa xkbcommon; do
+     if ! pkg-config --exists "$library"; then
+         missingLibraries+=("$library")
+     fi
+diff --git a/cmd/fenrir/main.go b/cmd/fenrir/main.go
+index 4d858da..b468cdd 100644
+--- a/cmd/fenrir/main.go
++++ b/cmd/fenrir/main.go
+@@ -61,6 +61,7 @@ func runWithReady(args []string, stdout, stderr io.Writer, ready func() error) i
+ 	flags.SetOutput(stderr)
+ 	showVersion := flags.Bool("version", false, "print the version and release channel")
+ 	terminalMode := flags.Bool("x", false, "run an unprivileged shell in this X11 terminal")
++	keyEvents := flags.String("key-events", "", "with -x: read Linux input_event key records from PATH (a FIFO or /dev/fd/N) instead of X11")
+ 	foreground := flags.Bool("f", false, "stay in the foreground (always enabled with -x)")
+ 	configPath := flags.String("config", "", "settings.toml path (default: Fenrir user/system settings directories)")
+ 	keyboardLayout := flags.String("keyboard-layout", "", "keyboard layout name or TOML path (overrides keyboard.layout)")
+@@ -119,6 +120,10 @@ func runWithReady(args []string, stdout, stderr io.Writer, ready func() error) i
+ 		fmt.Fprintln(stdout, "Settings written to", *writeConfig)
+ 		return 0
+ 	}
++	if *keyEvents != "" && !*terminalMode {
++		fmt.Fprintln(stderr, "fenrir: --key-events requires -x")
++		return 2
++	}
+ 	if !*checkConfig && *terminalMode && len(settings.Keyboard.Devices) != 0 {
+ 		fmt.Fprintln(stderr, "fenrir: -x does not use keyboard.devices or --input-device")
+ 		return 2
+@@ -176,7 +181,7 @@ func runWithReady(args []string, stdout, stderr io.Writer, ready func() error) i
+ 	ctx, stop := terminationContext()
+ 	defer stop()
+ 	if *terminalMode {
+-		err = app.StartTerminal(ctx, settings, path, bindings)
++		err = app.StartTerminal(ctx, settings, *keyEvents, path, bindings)
+ 	} else {
+ 		err = app.StartWithReady(ctx, settings, path, bindings, ready)
+ 	}
+diff --git a/docs/user.md b/docs/user.md
+index 8497edc..4424b68 100644
+--- a/docs/user.md
++++ b/docs/user.md
+@@ -41,6 +41,20 @@ X11 mode starts a shell in a new PTY. The launching terminal must supply valid
+ `DISPLAY` and `WINDOWID` environment variables. Keyboard interception is scoped
+ to that terminal window; a desktop screen reader can handle other windows.
+ 
++With `--key-events PATH`, X11 mode reads keys from PATH instead of an X11
++terminal, and needs no display: Linux `input_event` records (`EV_KEY`; other
++types are ignored), from a FIFO or an inherited descriptor such as
++`/dev/fd/3`. This is for hosts that have keyboard events but neither console
++devices nor X11, such as a container that receives keys from another program.
++Fenrir sends every key it does not use to the shell, translated with
++xkbcommon's keymap; set `XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_VARIANT` to
++choose it. Stdin must still be a terminal: its input goes to the shell, and the
++shell's output is written to stdout.
++
++```bash
++./fenrir -x --key-events /dev/fd/3 3<keys.fifo
++```
++
+ Console mode needs access to console devices, keyboard event devices, and
+ `/dev/uinput`. It releases keyboard input on graphical virtual terminals and
+ on text consoles selected in `screen.ignored_vts`.
+@@ -750,6 +764,7 @@ Fenrir runs as `fenrir [options]`. Use `--help` for the built-in reference.
+ | `--version` | Print version and release channel |
+ | `-f` | Keep console mode in the foreground (always enabled with `-x`) |
+ | `-x` | Start a shell inside this X11 terminal |
++| `--key-events PATH` | With `-x`: read key events from PATH instead of X11 |
+ | `--config PATH` | Load a specific TOML settings file |
+ | `--keyboard-layout NAME_OR_PATH` | Select a named layout or TOML file |
+ | `--punctuation-profile NAME_OR_PATH` | Select a punctuation profile |
+diff --git a/internal/app/startup.go b/internal/app/startup.go
+index 7bc0bcd..ca2e888 100644
+--- a/internal/app/startup.go
++++ b/internal/app/startup.go
+@@ -61,15 +61,16 @@ func Start(ctx context.Context, settings config.Settings, configPath string, bin
+ // StartWithReady reports console startup after the first screen and input poll.
+ // A failed notification tears down the reader and releases its keyboards.
+ func StartWithReady(ctx context.Context, settings config.Settings, configPath string, bindings input.Layout, ready func() error) error {
+-	return start(ctx, settings, false, configPath, bindings, ready)
++	return start(ctx, settings, false, "", configPath, bindings, ready)
+ }
+ 
+ // StartTerminal runs the same reader and command dispatcher in an X11 PTY.
+-func StartTerminal(ctx context.Context, settings config.Settings, configPath string, bindings input.Layout) error {
+-	return start(ctx, settings, true, configPath, bindings, nil)
++// With keyEvents, keys come from that file instead of X11 (terminal.OpenKeyEvents).
++func StartTerminal(ctx context.Context, settings config.Settings, keyEvents, configPath string, bindings input.Layout) error {
++	return start(ctx, settings, true, keyEvents, configPath, bindings, nil)
+ }
+ 
+-func start(ctx context.Context, settings config.Settings, terminalMode bool, configPath string, bindings input.Layout, ready func() error) (result error) {
++func start(ctx context.Context, settings config.Settings, terminalMode bool, keyEvents, configPath string, bindings input.Layout, ready func() error) (result error) {
+ 	if err := settings.Validate(); err != nil {
+ 		return err
+ 	}
+@@ -171,7 +172,13 @@ func start(ctx context.Context, settings config.Settings, terminalMode bool, con
+ 	var source Source
+ 	var keyboards Keyboards
+ 	if terminalMode {
+-		session, err := terminal.Open(os.Stdin, os.Stdout, router)
++		var session *terminal.Session
++		var err error
++		if keyEvents != "" {
++			session, err = terminal.OpenKeyEvents(os.Stdin, os.Stdout, keyEvents, router)
++		} else {
++			session, err = terminal.Open(os.Stdin, os.Stdout, router)
++		}
+ 		if err != nil {
+ 			return err
+ 		}
+diff --git a/internal/terminal/key_events_linux_test.go b/internal/terminal/key_events_linux_test.go
+new file mode 100644
+index 0000000..cd5586d
+--- /dev/null
++++ b/internal/terminal/key_events_linux_test.go
+@@ -0,0 +1,107 @@
++//go:build linux && cgo
++
++package terminal
++
++import (
++	"encoding/binary"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++	"unsafe"
++
++	"git.stormux.org/storm/fenrir/internal/command"
++	"git.stormux.org/storm/fenrir/internal/input"
++)
++
++// inputEvent is struct input_event on 64-bit Linux.
++type inputEvent struct {
++	Sec, Usec  int64
++	Type, Code uint16
++	Value      int32
++}
++
++func writeKeys(t *testing.T, w *os.File, keys ...[2]int) {
++	t.Helper()
++	if unsafe.Sizeof(uintptr(0)) != 8 {
++		t.Skip("records written as on 64-bit Linux")
++	}
++	for _, key := range keys {
++		for _, event := range []inputEvent{{Type: 1, Code: uint16(key[0]), Value: int32(key[1])}, {}} {
++			if err := binary.Write(w, binary.NativeEndian, event); err != nil {
++				t.Fatal(err)
++			}
++		}
++	}
++}
++
++func TestKeyEventsTypeTextAndRunCommands(t *testing.T) {
++	t.Setenv("XKB_DEFAULT_LAYOUT", "us")
++	master, slave, err := openPty(25, 80)
++	if err != nil {
++		t.Fatal(err)
++	}
++	outer := os.NewFile(uintptr(slave), "outer terminal")
++	defer outer.Close()
++	defer os.NewFile(uintptr(master), "outer master").Close()
++	keysRead, keysWrite, err := os.Pipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer keysWrite.Close()
++	router, err := input.NewRouter(input.Layout{Bindings: []input.Binding{{Name: "Time", Keys: []string{"FENRIR", "T"}, Command: "time"}}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	out := filepath.Join(t.TempDir(), "line")
++	child := exec.Command("/bin/sh", "-c", `IFS= read -r line; printf '%s' "$line" > "$0"`, out)
++	session, err := openSession(outer, outer, 0, keysRead, child, router)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer session.Close()
++	const shift, ctrl, capsLock, h, i, enter, insert, tKey, a, b, u, x = 42, 29, 58, 35, 23, 28, 110, 20, 30, 48, 22, 45
++	// x then Control+U (erases the line), Shift+H, i, Fenrir+T (a command,
++	// not typed), a held to repeat, Caps Lock b Caps Lock, Enter.
++	writeKeys(t, keysWrite, [2]int{x, 1}, [2]int{x, 0}, [2]int{ctrl, 1}, [2]int{u, 1}, [2]int{u, 0}, [2]int{ctrl, 0},
++		[2]int{shift, 1}, [2]int{h, 1}, [2]int{h, 0}, [2]int{shift, 0},
++		[2]int{i, 1}, [2]int{i, 0},
++		[2]int{insert, 1}, [2]int{tKey, 1}, [2]int{tKey, 0}, [2]int{insert, 0},
++		[2]int{a, 1}, [2]int{a, 2}, [2]int{a, 0},
++		[2]int{capsLock, 1}, [2]int{capsLock, 0}, [2]int{b, 1}, [2]int{b, 0}, [2]int{capsLock, 1}, [2]int{capsLock, 0},
++		[2]int{enter, 1}, [2]int{enter, 0})
++	var commands []command.ID
++	keyboard := session.Keyboard()
++	deadline := time.Now().Add(5 * time.Second)
++	for time.Now().Before(deadline) {
++		if err := keyboard.Poll(true, false, func(decision input.Decision) {
++			if decision.Command != "" {
++				commands = append(commands, decision.Command)
++			}
++		}); err != nil {
++			t.Fatal(err)
++		}
++		if _, err := session.Read(); err != nil && err != ErrClosed {
++			t.Fatal(err)
++		}
++		if data, err := os.ReadFile(out); err == nil && len(data) > 0 {
++			if got := string(data); got != "HiaaB" {
++				t.Fatalf("shell read %q, want %q", got, "HiaaB")
++			}
++			if strings.Join(func() []string {
++				var names []string
++				for _, c := range commands {
++					names = append(names, string(c))
++				}
++				return names
++			}(), ",") != "time" {
++				t.Fatalf("commands %v, want [time]", commands)
++			}
++			return
++		}
++		time.Sleep(10 * time.Millisecond)
++	}
++	t.Fatalf("the shell did not read the typed line; commands %v", commands)
++}
+diff --git a/internal/terminal/keyboard_linux.go b/internal/terminal/keyboard_linux.go
+index aa8e9ec..b4fb762 100644
+--- a/internal/terminal/keyboard_linux.go
++++ b/internal/terminal/keyboard_linux.go
+@@ -61,7 +61,7 @@ func (k *Keyboard) Capture(enabled bool) error {
+ 	// The closing key is already in the router but may not yet be in s.held:
+ 	// Capture(false) can run from handle inside Poll. Keep that grab until its
+ 	// release rather than ungrabbing and regrabbing with an older timestamp.
+-	if !enabled && !s.router.Held(0) && len(s.held) == 0 && s.grabbed {
++	if !enabled && !s.router.Held(0) && len(s.held) == 0 && s.grabbed && !s.direct {
+ 		C.terminal_x_release(s.x)
+ 		s.grabbed = false
+ 	}
+@@ -76,7 +76,7 @@ func (k *Keyboard) Close() error {
+ // The native transaction retains the previous grabs if any new grab is refused.
+ func (k *Keyboard) UpdateModifiers(fenrirKeys, scriptKeys []string) (bool, error) {
+ 	s := k.session
+-	if s.router.Captured() || s.grabbed || s.captureBlocked || len(s.held) != 0 || len(s.replayed) != 0 {
++	if s.router.Captured() || (s.grabbed && !s.direct) || s.captureBlocked || len(s.held) != 0 || len(s.replayed) != 0 {
+ 		return false, nil
+ 	}
+ 	candidate := s.router
+@@ -245,7 +245,7 @@ func (k *Keyboard) Poll(active, numLock bool, handle func(input.Decision)) error
+ 		} else {
+ 			delete(s.replayed, int(event.keycode))
+ 			delete(s.held, int(event.keycode))
+-			if len(s.held) == 0 && s.grabbed && !s.router.Captured() {
++			if len(s.held) == 0 && s.grabbed && !s.router.Captured() && !s.direct {
+ 				C.terminal_x_release(s.x)
+ 				s.grabbed = false
+ 			}
+diff --git a/internal/terminal/native.c b/internal/terminal/native.c
+index 41c04d1..9c1cc9a 100644
+--- a/internal/terminal/native.c
++++ b/internal/terminal/native.c
+@@ -7,7 +7,9 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <locale.h>
+-#include <linux/input-event-codes.h>
++#include <linux/input.h>
++#include <stdlib.h>
++#include <xkbcommon/xkbcommon.h>
+ #include <poll.h>
+ #include <pty.h>
+ #include <string.h>
+@@ -175,7 +177,101 @@ int terminal_key(VTerm *vt, const TerminalEvent *event, char *bytes, int size) {
+     return length;
+ }
+ 
+-struct TerminalX { Display *display; Window window; unsigned int numlock; int grabbed; XIM im; XIC ic; int scriptKeys[KEY_MAX+1]; int scriptKeyCount; unsigned char grabbedKeys[256]; };
++struct TerminalX { Display *display; Window window; unsigned int numlock; int grabbed; XIM im; XIC ic; int scriptKeys[KEY_MAX+1]; int scriptKeyCount; unsigned char grabbedKeys[256];
++    // Key event mode (terminal_events_open): Linux input_event records from a
++    // file descriptor, translated with an xkbcommon keymap. No X11 display.
++    int events, eventFd, eventsDown;
++    struct xkb_context *xkb;
++    struct xkb_keymap *keymap;
++    struct xkb_state *state;
++    unsigned char down[KEY_MAX+1];
++    unsigned char buffer[64 * sizeof(struct input_event)];
++    size_t buffered;
++};
++
++// The keymap comes from the XKB_DEFAULT_RULES, _MODEL, _LAYOUT, _VARIANT and
++// _OPTIONS environment variables, as for other xkbcommon clients.
++TerminalX *terminal_events_open(int fd, int *error) {
++    TerminalX *x = calloc(1, sizeof(*x));
++    if (!x) { *error = ENOMEM; return NULL; }
++    x->events = 1;
++    x->eventFd = fd;
++    x->grabbed = 1;
++    x->xkb = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
++    if (x->xkb) x->keymap = xkb_keymap_new_from_names(x->xkb, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
++    if (x->keymap) x->state = xkb_state_new(x->keymap);
++    if (!x->state) { *error = ENOENT; terminal_x_close(x); return NULL; }
++    int flags = fcntl(fd, F_GETFL);
++    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) { *error = errno; terminal_x_close(x); return NULL; }
++    return x;
++}
++static int events_modifier(TerminalX *x, const char *name) {
++    return xkb_state_mod_name_is_active(x->state, name, XKB_STATE_MODS_EFFECTIVE) > 0;
++}
++static int events_locked(TerminalX *x, const char *name) {
++    return xkb_state_mod_name_is_active(x->state, name, XKB_STATE_MODS_LOCKED) > 0;
++}
++static int events_caps_lock(TerminalX *x, int enabled) {
++    xkb_mod_index_t caps = xkb_keymap_mod_get_index(x->keymap, XKB_MOD_NAME_CAPS);
++    if (caps == XKB_MOD_INVALID) return -ENOENT;
++    xkb_mod_mask_t locked = xkb_state_serialize_mods(x->state, XKB_STATE_MODS_LOCKED);
++    locked = enabled ? locked | (1u << caps) : locked & ~(1u << caps);
++    xkb_state_update_mask(x->state, xkb_state_serialize_mods(x->state, XKB_STATE_MODS_DEPRESSED),
++        xkb_state_serialize_mods(x->state, XKB_STATE_MODS_LATCHED), locked,
++        xkb_state_serialize_layout(x->state, XKB_STATE_LAYOUT_DEPRESSED),
++        xkb_state_serialize_layout(x->state, XKB_STATE_LAYOUT_LATCHED),
++        xkb_state_serialize_layout(x->state, XKB_STATE_LAYOUT_LOCKED));
++    return 0;
++}
++// Fills event as terminal_x_next does from an X11 key event: the modifier
++// state before the key, its unshifted symbol (keypad symbols as translated),
++// and on press the text it types.
++static int events_next(TerminalX *x, TerminalEvent *event) {
++    for (;;) {
++        while (x->buffered < sizeof(struct input_event)) {
++            ssize_t n = read(x->eventFd, x->buffer + x->buffered, sizeof(x->buffer) - x->buffered);
++            if (n > 0) { x->buffered += n; continue; }
++            if (n == 0) return -EPIPE;
++            if (errno == EINTR) continue;
++            return errno == EAGAIN || errno == EWOULDBLOCK ? 0 : -errno;
++        }
++        struct input_event input;
++        memcpy(&input, x->buffer, sizeof(input));
++        x->buffered -= sizeof(input);
++        memmove(x->buffer, x->buffer + sizeof(input), x->buffered);
++        if (input.type != EV_KEY || input.code > KEY_MAX || input.value < 0 || input.value > 2) continue;
++        if (input.value == 0 && !x->down[input.code]) continue;
++        xkb_keycode_t code = input.code + 8;
++        memset(event, 0, sizeof(*event));
++        event->type = 1;
++        event->keycode = code;
++        event->value = input.value != 0;
++        event->time = (unsigned long)input.input_event_sec * 1000 + input.input_event_usec / 1000;
++        if (events_modifier(x, XKB_MOD_NAME_SHIFT)) event->state |= ShiftMask;
++        if (events_locked(x, XKB_MOD_NAME_CAPS)) event->state |= LockMask;
++        if (events_modifier(x, XKB_MOD_NAME_CTRL)) event->state |= ControlMask;
++        if (events_modifier(x, XKB_MOD_NAME_ALT)) event->state |= Mod1Mask;
++        if (events_modifier(x, XKB_MOD_NAME_NUM)) event->state |= Mod2Mask;
++        const xkb_keysym_t *symbols;
++        xkb_layout_index_t layout = xkb_state_key_get_layout(x->state, code);
++        if (layout != XKB_LAYOUT_INVALID && xkb_keymap_key_get_syms_by_level(x->keymap, code, layout, 0, &symbols) > 0)
++            event->symbol = symbols[0];
++        if (event->symbol >= XK_KP_Space && event->symbol <= XK_KP_Equal)
++            event->symbol = xkb_state_key_get_one_sym(x->state, code);
++        if (event->value) {
++            int length = xkb_state_key_get_utf8(x->state, code, event->text, sizeof(event->text));
++            event->length = length > 0 && length < (int)sizeof(event->text) ? length : 0;
++        }
++        // A repeated press neither changes the modifier state nor counts twice.
++        if (input.value != 2) {
++            xkb_state_update_key(x->state, code, input.value ? XKB_KEY_DOWN : XKB_KEY_UP);
++            if (input.value && !x->down[input.code]) x->eventsDown++;
++            if (!input.value) x->eventsDown--;
++            x->down[input.code] = input.value != 0;
++        }
++        return 1;
++    }
++}
+ static int x_error;
+ static int trap_error(Display *display, XErrorEvent *event) {
+     (void)display;
+@@ -292,19 +388,23 @@ static void install_grabs(TerminalX *x) {
+     memcpy(x->grabbedKeys, wanted, sizeof(wanted));
+ }
+ int terminal_x_caps_lock(TerminalX *x, int enabled) {
++    if (x->events) return events_caps_lock(x, enabled);
+     if (!XkbLockModifiers(x->display, XkbUseCoreKbd, LockMask, enabled ? LockMask : 0)) return -EIO;
+     XSync(x->display, False);
+     return 0;
+ }
+ int terminal_x_toggle_caps(TerminalX *x) {
++    if (x->events) return events_caps_lock(x, !events_locked(x, XKB_MOD_NAME_CAPS));
+     XkbStateRec state;
+     if (XkbGetState(x->display, XkbUseCoreKbd, &state) != Success) return -EIO;
+     return terminal_x_caps_lock(x, !(state.locked_mods & LockMask));
+ }
+ int terminal_x_script_keys(TerminalX *x, const int *keys, int count) {
++    if (x->events) return 0;
+     return replace_grabs(x, keys, count, 0);
+ }
+ int terminal_x_update_keys(TerminalX *x, const int *keys, int count) {
++    if (x->events) return 0;
+     return replace_grabs(x, keys, count, 1);
+ }
+ TerminalX *terminal_x_open(unsigned long window, int *error) {
+@@ -340,6 +440,7 @@ TerminalX *terminal_x_open(unsigned long window, int *error) {
+     return x;
+ }
+ void terminal_x_release(TerminalX *x) {
++    if (x->events) return;
+     XUngrabKeyboard(x->display, CurrentTime);
+     XAllowEvents(x->display, AsyncKeyboard, CurrentTime);
+     XFlush(x->display);
+@@ -347,6 +448,13 @@ void terminal_x_release(TerminalX *x) {
+ }
+ void terminal_x_close(TerminalX *x) {
+     if (!x) return;
++    if (x->events) {
++        if (x->state) xkb_state_unref(x->state);
++        if (x->keymap) xkb_keymap_unref(x->keymap);
++        if (x->xkb) xkb_context_unref(x->xkb);
++        free(x);
++        return;
++    }
+     terminal_x_release(x);
+     XErrorHandler previous = begin_trap(x->display);
+     XUngrabKey(x->display, AnyKey, AnyModifier, x->window);
+@@ -356,20 +464,28 @@ void terminal_x_close(TerminalX *x) {
+     XCloseDisplay(x->display);
+     free(x);
+ }
+-int terminal_x_fd(TerminalX *x) { return ConnectionNumber(x->display); }
+-int terminal_x_pending(TerminalX *x) { return XPending(x->display); }
++int terminal_x_fd(TerminalX *x) { return x->events ? x->eventFd : ConnectionNumber(x->display); }
++int terminal_x_pending(TerminalX *x) { return x->events ? x->buffered >= sizeof(struct input_event) : XPending(x->display); }
+ int terminal_x_down(TerminalX *x, int code) {
++    if (x->events) return code >= 8 && code <= KEY_MAX+8 && x->down[code-8];
+     char keys[32];
+     XQueryKeymap(x->display, keys);
+     return (unsigned char)keys[code/8] & (1u << (code%8));
+ }
+ int terminal_x_keys_down(TerminalX *x) {
++    if (x->events) return x->eventsDown > 0;
+     char keys[32];
+     XQueryKeymap(x->display, keys);
+     for (int i=0; i<32; i++) if (keys[i]) return 1;
+     return 0;
+ }
+ int terminal_x_state(TerminalX *x, int *active, int *numlock, int *capslock) {
++    if (x->events) {
++        *active = 1;
++        *numlock = events_locked(x, XKB_MOD_NAME_NUM);
++        *capslock = events_locked(x, XKB_MOD_NAME_CAPS);
++        return 0;
++    }
+     XErrorHandler previous = begin_trap(x->display);
+     Window focus;
+     int revert;
+@@ -396,6 +512,7 @@ int terminal_x_state(TerminalX *x, int *active, int *numlock, int *capslock) {
+     return error ? -EIO : 0;
+ }
+ int terminal_x_next(TerminalX *x, TerminalEvent *event) {
++    if (x->events) return events_next(x, event);
+     if (!XPending(x->display)) return 0;
+     XEvent native;
+     XNextEvent(x->display, &native);
+@@ -435,6 +552,7 @@ int terminal_x_next(TerminalX *x, TerminalEvent *event) {
+     return 1;
+ }
+ int terminal_x_consume(TerminalX *x) {
++    if (x->events) return 0;
+     if (!x->grabbed) {
+         int active, numlock, capslock;
+         int error = terminal_x_state(x, &active, &numlock, &capslock);
+@@ -456,6 +574,7 @@ int terminal_x_consume(TerminalX *x) {
+     return 0;
+ }
+ void terminal_x_replay(TerminalX *x, unsigned long time) {
++    if (x->events) return;
+     XAllowEvents(x->display, ReplayKeyboard, time);
+     XFlush(x->display);
+ }
+diff --git a/internal/terminal/native.h b/internal/terminal/native.h
+index d96245f..ce49f7d 100644
+--- a/internal/terminal/native.h
++++ b/internal/terminal/native.h
+@@ -26,6 +26,7 @@ typedef struct { uint32_t foreground, background, style; } TerminalAttribute;
+ void terminal_cells(VTerm *vt, uint32_t *cells, TerminalAttribute *attributes, int count, int *x, int *y);
+ int terminal_key(VTerm *vt, const TerminalEvent *event, char *bytes, int size);
+ TerminalX *terminal_x_open(unsigned long window, int *error);
++TerminalX *terminal_events_open(int fd, int *error);
+ int terminal_x_caps_lock(TerminalX *x, int enabled);
+ int terminal_x_toggle_caps(TerminalX *x);
+ int terminal_x_script_keys(TerminalX *x, const int *keys, int count);
+diff --git a/internal/terminal/session_linux.go b/internal/terminal/session_linux.go
+index c50eecd..0ed90e7 100644
+--- a/internal/terminal/session_linux.go
++++ b/internal/terminal/session_linux.go
+@@ -23,7 +23,7 @@
+ package terminal
+ 
+ /*
+-#cgo pkg-config: x11 vterm
++#cgo pkg-config: x11 vterm xkbcommon
+ #cgo LDFLAGS: -lutil
+ #include "native.h"
+ */
+@@ -73,9 +73,13 @@ type Session struct {
+ 	wake                 [2]int
+ 	workers              sync.WaitGroup
+ 	child                *exec.Cmd
+-	exited               chan struct{}
+-	closed               bool
+-	eof                  bool
++	keyEvents            *os.File
++	// direct: keys come from keyEvents, not X11. Fenrir encodes every
++	// forwarded key itself, as while it holds an X11 keyboard grab.
++	direct bool
++	exited chan struct{}
++	closed bool
++	eof    bool
+ 
+ 	capsRestore, capsConsumed bool
+ 
+@@ -108,11 +112,29 @@ func Open(inputFile, outputFile *os.File, router input.Router) (*Session, error)
+ 	if shell == "" {
+ 		return nil, fmt.Errorf("-x requires SHELL to name your shell")
+ 	}
+-	return openSession(inputFile, outputFile, window, exec.Command(shell), router)
++	return openSession(inputFile, outputFile, window, nil, exec.Command(shell), router)
+ }
+ 
+-func openSession(inputFile, outputFile *os.File, window uint64, child *exec.Cmd, router input.Router) (_ *Session, result error) {
+-	s := &Session{input: inputFile, output: outputFile, master: -1, router: router,
++// OpenKeyEvents starts the user's shell in a fresh controlling PTY, like Open,
++// with key events from path instead of an X11 terminal: Linux input_event
++// records (EV_KEY; other types are ignored), from a FIFO or an inherited
++// descriptor such as /dev/fd/3. The keymap is xkbcommon's default, set with
++// the XKB_DEFAULT_* environment variables. Stdin must still be a terminal; its
++// input goes to the shell, and the shell's output is written to stdout.
++func OpenKeyEvents(inputFile, outputFile *os.File, path string, router input.Router) (*Session, error) {
++	shell := os.Getenv("SHELL")
++	if shell == "" {
++		return nil, fmt.Errorf("-x requires SHELL to name your shell")
++	}
++	keys, err := os.OpenFile(path, os.O_RDONLY|syscall.O_CLOEXEC, 0)
++	if err != nil {
++		return nil, fmt.Errorf("open key events: %w", err)
++	}
++	return openSession(inputFile, outputFile, 0, keys, exec.Command(shell), router)
++}
++
++func openSession(inputFile, outputFile *os.File, window uint64, keyEvents *os.File, child *exec.Cmd, router input.Router) (_ *Session, result error) {
++	s := &Session{input: inputFile, output: outputFile, master: -1, router: router, keyEvents: keyEvents, direct: keyEvents != nil,
+ 		held: make(map[int]uint16), replayed: make(map[int]uint16),
+ 		events: make(chan error, 1), inputEvents: make(chan error, 1), arm: make(chan waitState, 1), stop: make(chan struct{}), exited: make(chan struct{}),
+ 		wake: [2]int{-1, -1}}
+@@ -130,7 +152,15 @@ func openSession(inputFile, outputFile *os.File, window uint64, child *exec.Cmd,
+ 		return nil, fmt.Errorf("unsupported terminal geometry %dx%d", s.cols, s.rows)
+ 	}
+ 	var xError C.int
+-	s.x = C.terminal_x_open(C.ulong(window), &xError)
++	if s.direct {
++		s.x = C.terminal_events_open(C.int(keyEvents.Fd()), &xError)
++		if s.x == nil {
++			return nil, fmt.Errorf("key events: no keymap from xkbcommon or no access to the events (error %d)", xError)
++		}
++		s.grabbed = true
++	} else {
++		s.x = C.terminal_x_open(C.ulong(window), &xError)
++	}
+ 	if s.x == nil {
+ 		return nil, fmt.Errorf("open X11 terminal or acquire its keys (error %d); check DISPLAY, WINDOWID and competing grabs", xError)
+ 	}
+@@ -245,6 +275,9 @@ func (s *Session) Close() error {
+ 	if s.x != nil {
+ 		C.terminal_x_close(s.x)
+ 	}
++	if s.keyEvents != nil {
++		result = errors.Join(result, s.keyEvents.Close())
++	}
+ 	if s.master >= 0 {
+ 		result = errors.Join(result, syscall.Close(s.master))
+ 	}

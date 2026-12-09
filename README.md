@@ -10,7 +10,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 - Debian 13, Ubuntu 26.04 LTS or Fedora 45, each installed separately, with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma desktop (Plasma on Debian and Ubuntu only).
 - Arch Linux ARM and Gentoo stage 3 as base systems, for users who build their system themselves, with a root shell in **Terminal**. LinDeck's session starts the desktop you install; on Arch Linux ARM, LinDeck can also install its own desktop.
 - NixOS 26.11 in gVisor mode, with NixOS's init and systemd, configured in `/etc/nixos/configuration.nix` with LinDeck's NixOS module. **Install LinDeck's Desktop** adds MATE, Orca and Firefox; **Build LINDA** builds LINDA's own Nix package.
-- LINDA, the NVDA screen reader for Linux, downloaded ready to run or built on the phone, or Orca. A console mode runs a shell with the Fenrir screen reader and Speakup keys.
+- LINDA, the NVDA screen reader for Linux, downloaded ready to run or built on the phone, or Orca. A console mode runs a shell with the Fenrir screen reader.
 - Every key of a hardware keyboard goes to Linux, including Alt+Tab and the Windows key. Meta+Grave, or holding Back, switches the keyboard between Linux and Android.
 - Keyboard profiles add commands to keys that are pressed, held or pressed twice. Profiles for phone keyboards add Ctrl, Escape, Tab, numbers and symbols, and other profiles put LINDA commands, navigation keys and desktop shortcuts on single letters.
 - Gesture profiles turn touch gestures into keys, such as the browse mode letters for web pages.

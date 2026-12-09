@@ -486,6 +486,24 @@ public class KeyEngineTest {
         assertEquals(Arrays.asList(ESC, GRAVE, GRAVE), keys);
     }
 
+    @Test public void unchangedConsoleProfileGetsFenrirLayout() throws Exception {
+        InputConfig old = new InputConfig();
+        old.global = new Profile(InputConfig.GLOBAL_ID, "Global", Profile.Kind.KEYBOARD);
+        old.profiles.add(Profile.fromJson(StockProfiles.speakup().toJson()));
+        old.stockVersion = 5;
+        old.addNewStockForTest();
+        assertEquals("Fenrir (console)", old.profile("stock-speakup").name);
+
+        InputConfig changed = new InputConfig();
+        changed.global = new Profile(InputConfig.GLOBAL_ID, "Global", Profile.Kind.KEYBOARD);
+        Profile mine = Profile.fromJson(StockProfiles.speakup().toJson());
+        mine.put(new Binding(StockProfiles.Z, Binding.Kind.PRESS, null, Action.of(Action.Type.NONE)));
+        changed.profiles.add(mine);
+        changed.stockVersion = 5;
+        changed.addNewStockForTest();
+        assertEquals("Speakup (console)", changed.profile("stock-speakup").name);
+    }
+
     @Test public void recordedCaptureShortcutReplacesTheOthers() {
         config.setCaptureShortcut(KeyCodes.F12, new int[]{KeyCodes.LEFTCTRL});
         down(KeyCodes.LEFTCTRL);

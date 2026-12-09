@@ -31,7 +31,7 @@ final class StockProfiles {
         out.add(linda());
         out.add(lindaLaptop());
         out.add(desktop());
-        out.add(speakup());
+        out.add(fenrir());
         out.add(fullKeyboard());
         out.add(navigationGestures());
         out.add(webGestures());
@@ -203,11 +203,11 @@ final class StockProfiles {
     }
 
     /**
-     * Console mode (Fenrir's Speakup layout) on letter keys, for keyboards without a keypad: the
-     * review keys on Y U I, H J K, B N M as on the keypad, and Insert combinations.
+     * Console mode (Fenrir's desktop layout) on letter keys, for keyboards without a keypad: the
+     * review keys on Y U I, H J K, B N M as on the keypad, and Fenrir key (Insert) combinations.
      */
-    static Profile speakup() {
-        Profile p = new Profile("stock-speakup", "Speakup (console)", Profile.Kind.KEYBOARD);
+    static Profile fenrir() {
+        Profile p = new Profile("stock-speakup", "Fenrir (console)", Profile.Kind.KEYBOARD);
         press(p, Y, tap(KeyCodes.KP7));               // Previous line
         press(p, U, tap(KeyCodes.KP8));               // Current line
         press(p, I, tap(KeyCodes.KP9));               // Next line
@@ -217,15 +217,40 @@ final class StockProfiles {
         press(p, B, tap(KeyCodes.KP1));               // Previous character
         press(p, N, tap(KP2));                        // Current character
         press(p, M, tap(KeyCodes.KP3));               // Next character
-        press(p, O, tap(KeyCodes.KP_PLUS));           // Read screen
-        press(p, P, tap(KP_DOT));                     // Cursor position
-        press(p, T, tap(INS, KeyCodes.KP3));          // Review top
-        press(p, G, tap(INS, KeyCodes.KP9));          // Review bottom
+        press(p, O, tap(INS, KP5));                   // Read screen
+        press(p, P, tap(KP_DOT));                     // Position
+        press(p, T, tap(INS, KeyCodes.KP7));          // Top
+        press(p, G, tap(INS, KeyCodes.KP9));          // Bottom
         press(p, R, tap(INS, KeyCodes.KP8));          // Screen before cursor
-        press(p, F, tap(INS, KeyCodes.KP_PLUS));      // Screen after cursor
-        press(p, L, tap(KP_ENTER));                   // Speech off until the next key
-        press(p, Q, tap(INS, H));                     // Fenrir tutorial mode
+        press(p, F, tap(INS, KP2));                   // Screen after cursor
+        press(p, A, tap(INS, KP_DOT));                // Follow cursor
+        press(p, L, tap(KP_ENTER));                   // Temporary speech silence
+        press(p, Q, tap(INS, F1));                    // Tutorial
         press(p, SPACE, tap(CTRL));                   // Stop speech
+        return p;
+    }
+
+    /** The console profile before Fenrir 2026 (Speakup layout), to replace when unchanged. */
+    static Profile speakup() {
+        Profile p = new Profile("stock-speakup", "Speakup (console)", Profile.Kind.KEYBOARD);
+        press(p, Y, tap(KeyCodes.KP7));
+        press(p, U, tap(KeyCodes.KP8));
+        press(p, I, tap(KeyCodes.KP9));
+        press(p, H, tap(KeyCodes.KP4));
+        press(p, J, tap(KP5));
+        press(p, K, tap(KeyCodes.KP6));
+        press(p, B, tap(KeyCodes.KP1));
+        press(p, N, tap(KP2));
+        press(p, M, tap(KeyCodes.KP3));
+        press(p, O, tap(KeyCodes.KP_PLUS));
+        press(p, P, tap(KP_DOT));
+        press(p, T, tap(INS, KeyCodes.KP3));
+        press(p, G, tap(INS, KeyCodes.KP9));
+        press(p, R, tap(INS, KeyCodes.KP8));
+        press(p, F, tap(INS, KeyCodes.KP_PLUS));
+        press(p, L, tap(KP_ENTER));
+        press(p, Q, tap(INS, H));
+        press(p, SPACE, tap(CTRL));
         return p;
     }
 

@@ -38,6 +38,7 @@
     <string name="job_step_prepare">Preparing Linux</string>
     <string name="job_step_desktop">Installing the %1$s desktop</string>
     <string name="job_step_fenrir">Installing Fenrir</string>
+    <string name="job_step_cthulhu">Installing Cthulhu</string>
     <string name="job_step_start">Starting the desktop and the screen reader</string>
     <string name="job_step_start_console">Starting the console and Fenrir</string>
     <string name="job_step_stop">Stopping the session</string>

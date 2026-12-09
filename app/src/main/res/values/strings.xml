@@ -80,10 +80,11 @@ gVisor: everything runs in a gVisor sandbox with systemd, Docker, Flatpak and Sn
     <string name="clean_linda_build">Remove LINDA Build Files</string>
     <string name="clean_linda_build_confirm">Remove LINDA\'s source, the Rust compiler and the build packages, about 2.6 GB? LINDA keeps working. Build LINDA downloads them again.</string>
     <string name="session_desktop">Desktop: a graphical desktop with LINDA or Orca</string>
-    <string name="session_console">Console: a shell with Fenrir and Speakup keys</string>
+    <string name="session_console">Console: a shell with the Fenrir screen reader</string>
     <string name="screen_reader">Screen reader in session</string>
     <string name="sr_linda">LINDA (Orca until LINDA is built)</string>
     <string name="sr_orca">Orca</string>
+    <string name="sr_cthulhu">Cthulhu</string>
     <string name="sr_none">None</string>
     <string name="xkb_layout">Keyboard layout (XKB); empty: from Linux locale</string>
     <string name="geometry">Screen size</string>

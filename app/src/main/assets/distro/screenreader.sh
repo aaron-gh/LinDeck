@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the screen reader in its own proot instance, started by LinDeck once the desktop is up.
 # Its own tracer keeps applications' system calls (Firefox's especially) from delaying it.
-# Arguments: linda|orca [arguments for the screen reader].
+# Arguments: linda|orca|cthulhu [arguments for the screen reader].
 ENV=/tmp/runtime-user/lindeck-session.env
 for _ in $(seq 100); do
 	[ -f "$ENV" ] && break
@@ -26,6 +26,14 @@ linda)
 		exit $STATUS
 	fi
 	echo "LINDA is not built; starting Orca"
+	;;
+cthulhu)
+	if [ -x /opt/cthulhu/cthulhu ]; then
+		FAST=$(/run/lindeck/distro/fast-cpus.sh)
+		if [ -n "$FAST" ]; then exec taskset -c "$FAST" /opt/cthulhu/cthulhu --replace "$@"; fi
+		exec /opt/cthulhu/cthulhu --replace "$@"
+	fi
+	echo "Cthulhu is not installed; starting Orca"
 	;;
 esac
 # NixOS: Orca's Speech Dispatcher client can't start the server (a systemd user socket starts it

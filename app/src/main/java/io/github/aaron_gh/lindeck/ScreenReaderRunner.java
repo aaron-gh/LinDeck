@@ -34,7 +34,7 @@ final class ScreenReaderRunner {
         this.control = new File(paths.run, "control");
     }
 
-    /** Starts the screen reader ("linda", "orca"; "none" starts nothing) and listens for requests. */
+    /** Starts the screen reader ("linda", "orca", "cthulhu"; "none" starts nothing) and listens for requests. */
     void start(String reader) {
         running = true;
         control.delete();

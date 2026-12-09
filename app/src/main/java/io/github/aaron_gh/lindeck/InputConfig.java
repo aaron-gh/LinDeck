@@ -39,7 +39,7 @@ final class InputConfig {
     int doubleMs = 300;
     /** Which stock profiles this configuration has: see {@link #addNewStock}. */
     int stockVersion;
-    static final int STOCK_VERSION = 5;
+    static final int STOCK_VERSION = 6;
 
     private File file;
 
@@ -224,6 +224,18 @@ final class InputConfig {
 
     private void addNewStock() {
         if (stockVersion >= STOCK_VERSION) return;
+        // Version 6: Fenrir 2026's key layout in the console profile, unless the user changed it.
+        Profile console = profile("stock-speakup");
+        if (stockVersion < 6 && console != null) {
+            try {
+                String old = Profile.fromJson(StockProfiles.speakup().toJson()).toJson().toString();
+                if (old.equals(console.toJson().toString())) {
+                    profiles.set(profiles.indexOf(console), StockProfiles.fenrir());
+                }
+            } catch (org.json.JSONException ignored) {
+                // Left as it is.
+            }
+        }
         for (Profile p : StockProfiles.all()) {
             if (profile(p.id) == null) profiles.add(p);
         }

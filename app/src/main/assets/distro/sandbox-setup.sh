@@ -49,7 +49,7 @@ if [ "$MODE" = gvisor ]; then
 fi
 
 # systemd in a sandbox: no kernel modules, sysctl, udev or consoles. Fenrir is started by the
-# console session (ttyhost.py), not as a service.
+# console session (console-host.py), not as a service.
 if [ -d /etc/systemd/system ]; then
 	for unit in systemd-udevd.service systemd-udevd-control.socket systemd-udevd-kernel.socket \
 		systemd-sysctl.service systemd-modules-load.service run-lock.mount console-getty.service \
