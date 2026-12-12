@@ -14,19 +14,36 @@ for f in /etc/profile.d/lindeck-*.sh; do
 done
 # Game controllers: SDL finds LinDeck's in /dev/input (lindeck-evdev.c), without udev.
 export SDL_JOYSTICK_DISABLE_UDEV=1
+# GLib's network monitor reads routes over netlink, which blocks without end in Android's app
+# domain: xdg-desktop-portal never starts, and programs that wait for it start minutes late.
+[ "${LINDECK_MODE:-}" = gvisor ] || export GIO_USE_NETWORK_MONITOR=base
 export XAUTHORITY="$HOME/.Xauthority"
 # The session environment, for programs started from outside it: . /tmp/runtime-user/lindeck-session.env
+SESSION_VARS="DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS PULSE_SERVER XDG_RUNTIME_DIR XDG_SESSION_TYPE
+	WINEDLLPATH WINEDLLOVERRIDES SDL_JOYSTICK_DISABLE_UDEV TU_DEBUG MESA_VK_WSI_DEBUG MESA_LOADER_DRIVER_OVERRIDE
+	LINDECK_X_SERVER LINDECK_SEAT XKB_DEFAULT_LAYOUT XKB_DEFAULT_VARIANT LIBGL_DRI3_DISABLE LIBGL_ALWAYS_SOFTWARE GBM_ALWAYS_SOFTWARE
+	GTK_MODULES NO_AT_BRIDGE QT_ACCESSIBILITY QT_LINUX_ACCESSIBILITY_ALWAYS_ON ACCESSIBILITY_ENABLED GIO_USE_NETWORK_MONITOR
+	GLYCIN_DISABLE_SANDBOX GNOME_ACCESSIBILITY LANG LANGUAGE
+	LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES LC_PAPER LC_NAME LC_ADDRESS
+	LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION LC_ALL"
 write_session_env() {
 	local v
-	for v in DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS PULSE_SERVER XDG_RUNTIME_DIR XDG_SESSION_TYPE \
-		WINEDLLPATH WINEDLLOVERRIDES SDL_JOYSTICK_DISABLE_UDEV TU_DEBUG MESA_VK_WSI_DEBUG MESA_LOADER_DRIVER_OVERRIDE \
-		LINDECK_X_SERVER LINDECK_SEAT XKB_DEFAULT_LAYOUT XKB_DEFAULT_VARIANT LIBGL_DRI3_DISABLE LIBGL_ALWAYS_SOFTWARE GBM_ALWAYS_SOFTWARE \
-		GTK_MODULES NO_AT_BRIDGE QT_ACCESSIBILITY QT_LINUX_ACCESSIBILITY_ALWAYS_ON ACCESSIBILITY_ENABLED LANG LANGUAGE \
-		LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES LC_PAPER LC_NAME LC_ADDRESS \
-		LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION LC_ALL; do
+	for v in $SESSION_VARS; do
 		[ -n "${!v+x}" ] && printf 'export %s=%q\n' "$v" "${!v}"
 	done >"$XDG_RUNTIME_DIR/lindeck-session.env.tmp"
 	mv "$XDG_RUNTIME_DIR/lindeck-session.env.tmp" "$XDG_RUNTIME_DIR/lindeck-session.env"
+	# shellcheck disable=SC2086
+	update_activation_env $SESSION_VARS
+}
+# The session bus started before these variables were set: the services it starts (portals,
+# search providers) take them from its activation environment.
+update_activation_env() {
+	python3 - "$@" <<'PY' 2>/dev/null
+import os, sys, dbus
+env = {k: os.environ[k] for k in sys.argv[1:] if k in os.environ}
+dbus.SessionBus().get_object("org.freedesktop.DBus", "/org/freedesktop/DBus").UpdateActivationEnvironment(
+    env, dbus_interface="org.freedesktop.DBus")
+PY
 }
 # Programs that need the display: started once the desktop is up on LinDeck's seat.
 start_helpers() {

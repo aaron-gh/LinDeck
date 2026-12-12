@@ -33,14 +33,18 @@ mkdir -p /tmp/.X11-unix /tmp/.ICE-unix && chmod 1777 /tmp/.X11-unix /tmp/.ICE-un
 
 # gVisor installations: descriptors don't pass between the sandbox and LinDeck's X server, so
 # DRI3 can't share buffers with it (and Mesa's DRI3 start hangs there); OpenGL draws through the X
-# protocol instead, with the processor (gVisor installations have no GPU access).
+# protocol instead, with the processor.
 [ "${LINDECK_MODE:-}" = gvisor ] && [ "${LINDECK_X_SERVER:-}" = lorie ] && export LIBGL_DRI3_DISABLE=1 LIBGL_ALWAYS_SOFTWARE=1
 # Without a Vulkan driver, Mesa falls back to Zink (OpenGL on Vulkan) for DRI3, which can hang as it
 # starts (GTK programs, mate-session): OpenGL with the processor from the start.
-if [ "${LINDECK_X_SERVER:-}" = lorie ] &&
-	! ls /usr/share/vulkan/icd.d/*.json /usr/local/share/vulkan/icd.d/*.json /etc/vulkan/icd.d/*.json >/dev/null 2>&1; then
-	export LIBGL_ALWAYS_SOFTWARE=1
-fi
+vulkan_driver() {
+	local f
+	for f in /usr/share/vulkan/icd.d/*.json /usr/local/share/vulkan/icd.d/*.json /etc/vulkan/icd.d/*.json; do
+		[ -e "$f" ] && return 0
+	done
+	return 1
+}
+[ "${LINDECK_X_SERVER:-}" = lorie ] && ! vulkan_driver && export LIBGL_ALWAYS_SOFTWARE=1
 
 XPID=
 if [ "${LINDECK_SEAT:-}" = 1 ]; then

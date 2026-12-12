@@ -298,6 +298,7 @@ desktop_start_seat() {
 		if [ -n "${LINDECK_GPU:-}" ]; then export WLR_RENDERER=gles2; else export WLR_RENDERER=pixman; fi
 		# No logind: wlroots opens the devices itself.
 		export LIBSEAT_BACKEND=noop XDG_CURRENT_DESKTOP=sway
+		update_activation_env XDG_CURRENT_DESKTOP
 		exec sway
 		;;
 	plasma)
@@ -310,6 +311,10 @@ desktop_start_seat() {
 		;;
 	gnome-shell)
 		export XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_DESKTOP=gnome GNOME_SHELL_SESSION_MODE=user
+		update_activation_env XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP
+		# GNOME Shell locks the screen only through GDM, and otherwise reports at each start that
+		# screen locking is off.
+		gsettings set org.gnome.desktop.lockdown disable-lock-screen true 2>/dev/null
 		lindeck_logind
 		lindeck_seat_bus
 		# The settings daemons gnome-session starts with systemd: themes and fonts (XSettings for

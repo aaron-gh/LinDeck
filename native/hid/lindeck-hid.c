@@ -26,7 +26,8 @@
  * The same library makes game controllers and the keyboard and pointer of Wayland sessions Linux
  * evdev devices (lindeck-evdev.c), makes LinDeck's display a DRM/KMS device for Wayland compositors
  * (lindeck-drm.c), with their sysfs folders listed in libudev enumerations (below), and makes
- * written file pages executable where Android's policy refuses it, for Wine (lindeck-exec.c).
+ * written file pages executable where Android's policy refuses it, for Wine (lindeck-exec.c), and
+ * opens /proc/N/root, which proot can't, as the root (procRoot, below).
  *
  * Built by build.sh against glibc 2.31, with glibc 2.17's symbol versions only (the first for
  * arm64), so that it loads into programs with an older glibc too, such as those in snaps with an
@@ -50,6 +51,7 @@
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -335,6 +337,26 @@ void lindeckAsDevice(int fd, struct stat *st) {
 	st->st_rdev = node->rdev;
 }
 
+/* proot resolves /proc/N/root to the root's path outside proot, which doesn't exist inside it, so
+ * opening it fails with ENOENT; xdg-desktop-portal opens it to tell Flatpak apps from others, and
+ * refuses requests without it. Every process under proot has the same root. */
+static int procRoot(const char *path, int flags, int r) {
+	if (r != -1 || errno != ENOENT || !path || strncmp(path, "/proc/", 6) != 0 ||
+		(flags & (O_ACCMODE | O_CREAT)) != O_RDONLY)
+		return r;
+	const char *p = path + 6;
+	if (strncmp(p, "self/", 5) == 0) {
+		p += 4;
+	} else {
+		if (*p < '0' || *p > '9') return r;
+		while (*p >= '0' && *p <= '9') p++;
+	}
+	if (strcmp(p, "/root") != 0 && strcmp(p, "/root/") != 0) return r;
+	int fd = (int)syscall(SYS_openat, AT_FDCWD, "/", flags, 0);
+	if (fd == -1) errno = ENOENT;
+	return fd;
+}
+
 #define MODE_ARG(flags) \
 	mode_t mode = 0; \
 	if ((flags) & (O_CREAT | O_TMPFILE)) { \
@@ -349,7 +371,7 @@ EXPORT int open(const char *path, int flags, ...) {
 	int r = openOurs(path, flags);
 	if (r != -2) return r;
 	REAL(open, OpenFn);
-	return real_open(path, flags, mode);
+	return procRoot(path, flags, real_open(path, flags, mode));
 }
 
 EXPORT int open64(const char *path, int flags, ...) {
@@ -357,7 +379,7 @@ EXPORT int open64(const char *path, int flags, ...) {
 	int r = openOurs(path, flags);
 	if (r != -2) return r;
 	REAL(open64, OpenFn);
-	return real_open64(path, flags, mode);
+	return procRoot(path, flags, real_open64(path, flags, mode));
 }
 
 EXPORT int openat(int dirfd, const char *path, int flags, ...) {
@@ -365,7 +387,7 @@ EXPORT int openat(int dirfd, const char *path, int flags, ...) {
 	int r = openOurs(path, flags);
 	if (r != -2) return r;
 	REAL(openat, OpenAtFn);
-	return real_openat(dirfd, path, flags, mode);
+	return procRoot(path, flags, real_openat(dirfd, path, flags, mode));
 }
 
 EXPORT int openat64(int dirfd, const char *path, int flags, ...) {
@@ -373,35 +395,35 @@ EXPORT int openat64(int dirfd, const char *path, int flags, ...) {
 	int r = openOurs(path, flags);
 	if (r != -2) return r;
 	REAL(openat64, OpenAtFn);
-	return real_openat64(dirfd, path, flags, mode);
+	return procRoot(path, flags, real_openat64(dirfd, path, flags, mode));
 }
 
 EXPORT int __open_2(const char *path, int flags) {
 	int r = openOurs(path, flags);
 	if (r != -2) return r;
 	REAL(__open_2, OpenCheckFn);
-	return real___open_2(path, flags);
+	return procRoot(path, flags, real___open_2(path, flags));
 }
 
 EXPORT int __open64_2(const char *path, int flags) {
 	int r = openOurs(path, flags);
 	if (r != -2) return r;
 	REAL(__open64_2, OpenCheckFn);
-	return real___open64_2(path, flags);
+	return procRoot(path, flags, real___open64_2(path, flags));
 }
 
 EXPORT int __openat_2(int dirfd, const char *path, int flags) {
 	int r = openOurs(path, flags);
 	if (r != -2) return r;
 	REAL(__openat_2, OpenAtCheckFn);
-	return real___openat_2(dirfd, path, flags);
+	return procRoot(path, flags, real___openat_2(dirfd, path, flags));
 }
 
 EXPORT int __openat64_2(int dirfd, const char *path, int flags) {
 	int r = openOurs(path, flags);
 	if (r != -2) return r;
 	REAL(__openat64_2, OpenAtCheckFn);
-	return real___openat64_2(dirfd, path, flags);
+	return procRoot(path, flags, real___openat64_2(dirfd, path, flags));
 }
 
 static int ours(int fd) {
