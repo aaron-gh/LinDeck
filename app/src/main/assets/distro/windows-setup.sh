@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs Windows support (Debian and Ubuntu): Hangover's Wine for arm64, which runs x86_64 Windows
-# programs through FEX (ARM64EC) and 32-bit ones through box64 or FEX (WoW64), with the libraries it
+# programs through FEX (ARM64EC) and 32-bit ones through FEX or box64 (WoW64), with the libraries it
 # recommends and those Audiogame Manager's dependency lists name for Wine; nvdaControllerClient
 # DLLs as Wine builtin DLLs, which Wine loads in place of the copies programs ship, so that programs
 # that speak through NVDA speak through Speech Dispatcher (nvda-speech.py, started with the session);
@@ -130,13 +130,31 @@ cat >/etc/profile.d/lindeck-wine.sh <<'CONF'
 # LinDeck's nvdaControllerClient DLLs (windows-setup.sh), as builtin DLLs.
 export WINEDLLPATH="/usr/local/lib/lindeck-wine${WINEDLLPATH:+:$WINEDLLPATH}"
 export WINEDLLOVERRIDES="nvdacontrollerclient,nvdacontrollerclient32,nvdacontrollerclient64=b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+# 32-bit Windows code through FEX: through box64, the Visual C++ runtime installers (vcrun2019,
+# which games and Audiogame Manager install) spin without end. HODLL=wowbox64.dll for box64.
+export HODLL=${HODLL:-libwow64fex.dll}
 CONF
 
 step "Installing winetricks"
-if ! command -v winetricks >/dev/null; then
-	curl -fL --retry 3 -o /usr/local/bin/winetricks.new \
-		"https://raw.githubusercontent.com/Winetricks/winetricks/$WINETRICKS/src/winetricks"
-	chmod 755 /usr/local/bin/winetricks.new
-	mv /usr/local/bin/winetricks.new /usr/local/bin/winetricks
+# winetricks in LinDeck's folder, started by a wrapper that runs lindeck-wine-fix after it: its
+# Visual C++ runtimes would otherwise stop Wine's own programs in the Wine folder.
+install -m 755 /run/lindeck/distro/lindeck-wine-fix.sh /usr/local/bin/lindeck-wine-fix
+if [ -f /usr/local/bin/winetricks ] && ! grep -q lindeck-wine-fix /usr/local/bin/winetricks; then
+	mv -f /usr/local/bin/winetricks "$LIB/winetricks"
 fi
+if [ ! -x "$LIB/winetricks" ]; then
+	curl -fL --retry 3 -o "$LIB/winetricks.new" \
+		"https://raw.githubusercontent.com/Winetricks/winetricks/$WINETRICKS/src/winetricks"
+	chmod 755 "$LIB/winetricks.new"
+	mv "$LIB/winetricks.new" "$LIB/winetricks"
+fi
+cat >/usr/local/bin/winetricks <<SH
+#!/bin/sh
+# LinDeck (windows-setup.sh): winetricks, then lindeck-wine-fix for its Wine folder.
+"$LIB/winetricks" "\$@"
+status=\$?
+lindeck-wine-fix
+exit \$status
+SH
+chmod 755 /usr/local/bin/winetricks
 echo "Installed Wine $(wine --version 2>/dev/null | sed 's/^wine-//')"

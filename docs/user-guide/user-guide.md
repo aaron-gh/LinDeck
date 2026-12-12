@@ -543,13 +543,14 @@ Flatpak apps, and Snap packages on Ubuntu, run only in gVisor installations (see
 
 ### Windows programs {#windows}
 
-**Install Windows Support** in the **Software** screen installs Wine from the Hangover project, built for 64-bit ARM: Wine itself runs without translation, and only the Windows program's code is translated, by FEX for 64-bit programs and by box64 for 32-bit programs. It also installs Wine Mono for .NET programs, and winetricks. It's available on Debian 13 and Ubuntu 26.04, in proot and hybrid installations, and takes about 1.2 GB.
+**Install Windows Support** in the **Software** screen installs Wine from the Hangover project, built for 64-bit ARM: Wine itself runs without translation, and only the Windows program's code is translated, by FEX. It also installs the libraries Wine recommends and those Audiogame Manager's dependency lists name for Wine (GStreamer for games' music and video, MP3, OpenAL), Wine Mono for .NET programs, and winetricks. It's available on Debian 13 and Ubuntu 26.04, in proot and hybrid installations, and takes about 1.2 GB.
 
 - To start a Windows program, run `wine program.exe` in a terminal, or open the `.exe` file in the file manager. Installers run the same way.
 - The first Windows program creates the Wine folder `~/.wine` (drive C:), which takes about 30 seconds.
-- To run a 32-bit program with FEX instead of box64, start it with `HODLL=libwow64fex.dll wine program.exe`.
+- To run a 32-bit program with box64 instead of FEX, start it with `HODLL=wowbox64.dll wine program.exe`.
 - Windows programs that speak through NVDA (many audio games, with their `nvdaControllerClient.dll`) speak through Speech Dispatcher: Wine loads LinDeck's version of the library in place of the program's own. Restart the session after **Install Windows Support** for this.
 - Windows programs that use SAPI, the Windows text-to-speech, need a SAPI voice in Wine. Audiogame Manager installs one.
+- winetricks' Visual C++ runtimes (`vcrun2019` and the like) replace DLLs that Wine's own programs need; LinDeck's `winetricks` puts Wine's copies back afterwards (`lindeck-wine-fix`). After installing a runtime some other way, run `lindeck-wine-fix` (with `WINEPREFIX` for a folder other than `~/.wine`).
 - Game controllers work in Windows programs as Xbox 360 controllers (XInput). See [](#game-controllers).
 - Without GPU support, Windows programs draw with the processor, and 3D games run slowly or not at all. See [](#gpu).
 
@@ -559,6 +560,7 @@ Audiogame Manager, from the Stormux project, installs and starts Windows audio g
 
 - Open **Audiogame Manager** from the applications menu, or run `audiogame-manager` in a terminal. It shows its menus in yad windows.
 - The first time, it creates its own Wine folder, `~/.local/wine64`, with the Windows text-to-speech and a voice. This takes several minutes.
+- It also installs the programs Audiogame Manager uses: xdotool and xclip for installers, w3m for game documentation, translate-shell for translations, qjoypad for playing keyboard games with a controller, and ocrdesktop, which reads a window's text with OCR when a screen reader can't.
 - Audiogame Manager is under the Common Public Attribution License. LinDeck downloads it from its Git repository; choosing **Install Audiogame Manager** again updates it.
 
 

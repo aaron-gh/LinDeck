@@ -26,7 +26,7 @@ final class SoftwareSupport {
     /** Assets software.py and the session launcher use. */
     private static final String[] ASSETS = {"software.py", "distro.sh", "app-compat.sh", "launch.sh", "launcher.py",
             "braille-setup.sh", "lindeck-brl.c", "brltty-hid.c", "brltty-hid.h", "brltty-hid.ktb",
-            "windows-setup.sh", "agm-setup.sh", "gpu-setup.sh", "lindeck-dxvk.sh", "steam-setup.sh", "steam-install.py", "steam-compat.py",
+            "windows-setup.sh", "agm-setup.sh", "gpu-setup.sh", "lindeck-dxvk.sh", "lindeck-wine-fix.sh", "steam-setup.sh", "steam-install.py", "steam-compat.py",
             "lindeck-steam.sh", "lindeck-steam-services.py", "lindeck-proton.sh", "lindeck-fex.py", "steamos-stub.sh", "nvda-speech.py", "nvdaControllerClient32.dll", "nvdaControllerClient64.dll"};
 
     static final class Package {

@@ -16,9 +16,10 @@ pkg_refresh
 # What its check (.includes/checkup.sh) and its game installers use. yad: its windows, which screen
 # readers read; dialog: in a terminal; xdotool and xclip: installers that need keys pressed or text
 # copied; w3m: game documentation; translate-shell: translations; qjoypad: gamepads for keyboard
-# games; iproute2: ss; x11-utils: xprop; libglib2.0-bin: gdbus.
+# games; iproute2: ss; x11-utils: xprop; libglib2.0-bin: gdbus; bsdextrautils: hexdump, which checks
+# that a downloaded installer is a Windows program (without it, every download is refused).
 pkg_install git dialog yad sox gawk xz-utils p7zip-full cabextract unzip curl wget file perl iproute2 sqlite3 \
-	procps xdotool xclip w3m qjoypad dos2unix x11-utils libglib2.0-bin
+	procps xdotool xclip w3m qjoypad dos2unix x11-utils libglib2.0-bin bsdextrautils
 for name in unrar-free translate-shell; do
 	if pkg_available "$name"; then pkg_install "$name"; fi
 done
@@ -58,11 +59,15 @@ else
 fi
 
 step "Setting up Audiogame Manager"
-if ! command -v FEXLoader >/dev/null; then
+# LinDeck's FEXLoader, unless FEX's own is installed. Audiogame Manager runs each Wine command
+# through it, after winetricks installs a Visual C++ runtime too: lindeck-wine-fix first.
+if ! command -v FEXLoader >/dev/null || grep -q "LinDeck (agm-setup.sh)" "$(command -v FEXLoader)"; then
 	cat >/usr/local/bin/FEXLoader <<'SH'
 #!/bin/sh
-# LinDeck (agm-setup.sh): Wine runs on arm64 itself; FEXLoader -- COMMAND runs COMMAND.
+# LinDeck (agm-setup.sh): Wine runs on arm64 itself; FEXLoader -- COMMAND runs COMMAND, after
+# lindeck-wine-fix for the Wine folder.
 [ "${1:-}" = -- ] && shift
+command -v lindeck-wine-fix >/dev/null && lindeck-wine-fix
 exec "$@"
 SH
 	chmod 755 /usr/local/bin/FEXLoader
