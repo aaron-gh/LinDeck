@@ -95,6 +95,7 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         findViewById(R.id.install_windows).setOnClickListener(v -> run("windows-support"));
         findViewById(R.id.install_agm).setOnClickListener(v -> run("audiogame-manager"));
         findViewById(R.id.install_gpu).setOnClickListener(v -> run("gpu-support"));
+        findViewById(R.id.install_steam).setOnClickListener(v -> run("steam-support"));
         showSupportButtons();
         updateButtons();
 
@@ -195,6 +196,8 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
                 getString(R.string.software_install_agm), true);
         Jobs.button(findViewById(R.id.install_gpu), SessionService.softwareKey("gpu-support"),
                 getString(R.string.software_install_gpu), true);
+        Jobs.button(findViewById(R.id.install_steam), SessionService.softwareKey("steam-support"),
+                getString(R.string.software_install_steam), true);
     }
 
     /** Each support button is shown until what it installs is installed. */
@@ -208,6 +211,8 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
                 ? View.VISIBLE : View.GONE);
         findViewById(R.id.install_gpu).setVisibility(paths.distribution.hasGpuSupport()
                 && !installed("usr/local/lib/lindeck-turnip/libvulkan_freedreno.so") ? View.VISIBLE : View.GONE);
+        findViewById(R.id.install_steam).setVisibility(paths.distribution.hasSteamSupport()
+                && !installed("usr/local/bin/lindeck-steam") ? View.VISIBLE : View.GONE);
     }
 
     private boolean installed(String path) {

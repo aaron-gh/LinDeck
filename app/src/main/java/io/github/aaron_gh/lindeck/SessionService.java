@@ -248,6 +248,8 @@ public class SessionService extends Service {
                 return Jobs.add(key, c.getString(R.string.job_software_windows), c.getString(R.string.job_software_windows_done));
             case "gpu-support":
                 return Jobs.add(key, c.getString(R.string.job_software_gpu), c.getString(R.string.job_software_gpu_done));
+            case "steam-support":
+                return Jobs.add(key, c.getString(R.string.job_software_steam), c.getString(R.string.job_software_steam_done));
             case "audiogame-manager":
                 return Jobs.add(key, c.getString(R.string.job_software_agm), c.getString(R.string.job_software_agm_done));
             default: {

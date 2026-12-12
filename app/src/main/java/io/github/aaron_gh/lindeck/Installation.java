@@ -96,6 +96,12 @@ final class Installation {
                 || distribution == Distribution.FEDORA || distribution == Distribution.ARCH);
     }
 
+    /** Valve's arm64 Steam client (steam-setup.sh): the distributions LinDeck installs packages for. */
+    boolean hasSteamSupport() {
+        return distribution == Distribution.DEBIAN || distribution == Distribution.UBUNTU
+                || distribution == Distribution.FEDORA || distribution == Distribution.ARCH;
+    }
+
     /** systemd and other services run in a gVisor sandbox. */
     boolean sandboxed() {
         return mode != SandboxMode.PROOT;

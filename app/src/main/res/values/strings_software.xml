@@ -11,6 +11,7 @@
     <string name="software_install_windows">Install Windows Support</string>
     <string name="software_install_agm">Install Audiogame Manager</string>
     <string name="software_install_gpu">Install GPU Support</string>
+    <string name="software_install_steam">Install Steam</string>
     <string name="software_suggested">Suggested</string>
     <string name="software_results">Search Results</string>
     <string name="software_apps">Installed Applications</string>

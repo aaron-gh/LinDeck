@@ -27,6 +27,8 @@
  *   the compositor has it already: UI_DEV_CREATE (CREATE_MAGIC) and UI_DEV_DESTROY (DESTROY_MAGIC)
  *   attach to it and detach, events written go to it, and the lights the compositor writes to it
  *   are read back. UI_GET_SYSNAME gives its name from /run/lindeck/seat/uinput (SYSNAME=inputN).
+ * - Programs Valve's Steam client starts (lindeck-steam.c) can't open /dev/uinput, and games it
+ *   starts see game controllers as Steam Input's virtual pads (28de:11ff).
  * - stat, lstat, fstatat, statx and fstat report a character device with Linux's evdev major: SDL tells
  *   devices apart by device number.
  */
@@ -49,6 +51,7 @@
 
 #include "lindeck-drm.h"
 #include "lindeck-evdev.h"
+#include "lindeck-steam.h"
 
 #define EXPORT __attribute__((visibility("default")))
 #define FIRST_EVENT 16
@@ -169,6 +172,12 @@ static Pad *loadPad(int n) {
 	if (value(text, "KEYS", field, sizeof(field))) codes(field, p->keys, sizeof(p->keys), KEY_MAX);
 	if (value(text, "REL", field, sizeof(field))) codes(field, p->rels, sizeof(p->rels), REL_MAX);
 	if (value(text, "PROPS", field, sizeof(field))) codes(field, p->props, sizeof(p->props), INPUT_PROP_MAX);
+	/* Games Steam starts look for Steam Input's virtual pads, and Steam can't make them here (no
+	 * uinput for it, below): they see the controller as one. */
+	if (n >= 64 && lindeckSteamGame()) {
+		p->id = (struct input_id){.bustype = BUS_USB, .vendor = 0x28de, .product = 0x11ff, .version = 1};
+		snprintf(p->name, sizeof(p->name), "Microsoft X-Box 360 pad %d", n - 64);
+	}
 	p->repeat[0] = 250;
 	p->repeat[1] = 33;
 	if (value(text, "ABS", field, sizeof(field))) {
@@ -227,6 +236,11 @@ static Pad *loadUinput(void) {
 int evdevOpen(const char *path, int flags) {
 	int n = path && strcmp(path, UINPUT_PATH) == 0 ? -1 : eventNumber(path);
 	if (n < 0 && (!path || strcmp(path, UINPUT_PATH) != 0)) return -2;
+	/* LinDeck's uinput device is LINDA's keyboard: Steam's virtual pads would type into it. */
+	if (n < 0 && lindeckSteamProcess()) {
+		errno = ENOENT;
+		return -1;
+	}
 	struct sockaddr_un address = {.sun_family = AF_UNIX};
 	if (n >= 0) snprintf(address.sun_path, sizeof(address.sun_path), SOCKET_DIR "/event%d.sock", n);
 	else snprintf(address.sun_path, sizeof(address.sun_path), "%s", UINPUT_SOCKET);

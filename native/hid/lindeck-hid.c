@@ -27,7 +27,8 @@
  * evdev devices (lindeck-evdev.c), makes LinDeck's display a DRM/KMS device for Wayland compositors
  * (lindeck-drm.c), with their sysfs folders listed in libudev enumerations (below), and makes
  * written file pages executable where Android's policy refuses it, for Wine (lindeck-exec.c), and
- * opens /proc/N/root, which proot can't, as the root (procRoot, below).
+ * opens /proc/N/root, which proot can't, as the root (procRoot, below). Valve's Steam client gets
+ * the workarounds in lindeck-steam.c.
  *
  * Built by build.sh against glibc 2.31, with glibc 2.17's symbol versions only (the first for
  * arm64), so that it loads into programs with an older glibc too, such as those in snaps with an
@@ -58,6 +59,7 @@
 
 #include "lindeck-drm.h"
 #include "lindeck-evdev.h"
+#include "lindeck-steam.h"
 
 #define EXPORT __attribute__((visibility("default")))
 #define FIRST_NODE 64
@@ -307,6 +309,7 @@ static int openNode(int n, int flags) {
 
 /* -2 when the path isn't one of LinDeck's devices. */
 static int openOurs(const char *path, int flags) {
+	if (path && path[0] == '/' && path[1] == 'p') return lindeckSteamStatus(path, flags);
 	if (!path || strncmp(path, "/dev/", 5) != 0) return -2;
 	int e = evdevOpen(path, flags);
 	if (e != -2) return e;

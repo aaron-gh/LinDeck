@@ -58,6 +58,8 @@
     <string name="job_software_agm_done">Audiogame Manager is installed.</string>
     <string name="job_software_gpu">Installing GPU Support</string>
     <string name="job_software_gpu_done">GPU support is installed. Restart the session to use it.</string>
+    <string name="job_software_steam">Installing Steam</string>
+    <string name="job_software_steam_done">Steam is installed. Start it from the applications menu.</string>
     <string name="job_software_braille_done">Braille display support is installed. Restart the session to use it.</string>
     <string name="job_step_copy">Copying the file</string>
 

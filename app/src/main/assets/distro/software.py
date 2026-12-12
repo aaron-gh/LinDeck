@@ -233,6 +233,11 @@ def gpu_support():
 	return subprocess.run(["/bin/bash", "/run/lindeck/distro/gpu-setup.sh"], env=APT_ENV).returncode
 
 
+def steam_support():
+	"""Installs Valve's Steam client and LinDeck's launcher for it (steam-setup.sh)."""
+	return subprocess.run(["/bin/bash", "/run/lindeck/distro/steam-setup.sh"], env=APT_ENV).returncode
+
+
 def audiogame_manager():
 	"""Installs Audiogame Manager (agm-setup.sh), after Windows support."""
 	if not os.path.exists("/usr/bin/wine") or not os.path.exists("/usr/local/bin/lindeck-nvda-speech"):
@@ -375,6 +380,8 @@ def main(argv):
 		return audiogame_manager()
 	elif op == "gpu-support":
 		return gpu_support()
+	elif op == "steam-support":
+		return steam_support()
 	elif op == "appimage-install":
 		return appimage_install(args[0])
 	else:

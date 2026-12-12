@@ -97,6 +97,12 @@
         android:text="@string/software_install_gpu" />
 
     <Button
+        android:id="@+id/install_steam"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/software_install_steam" />
+
+    <Button
         android:id="@+id/install_braille"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
