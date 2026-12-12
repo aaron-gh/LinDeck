@@ -573,6 +573,19 @@ On phones with a Snapdragon processor (an Adreno GPU), **Install GPU Support** i
 - In gVisor installations, programs on LinDeck's X server can't share GPU memory with it: Vulkan programs there present their frames as images, and OpenGL programs draw with the processor.
 - Phones with other GPUs (Mali, PowerVR, Xclipse) don't have this button.
 
+### Steam {#steam}
+
+**Install Steam** in the **Software** screen installs Valve's Steam client for 64-bit ARM Linux, the one SteamOS uses on ARM, and LinDeck's launcher for it. It's available on Debian, Ubuntu, Fedora and Arch Linux ARM, in every mode, and downloads about 360 MB; the client then updates itself at its first start, about 670 MB more.
+
+- Open **Steam** from the applications menu, or run `lindeck-steam` in a terminal. Steam starts in the interface of the Steam Deck (Big Picture), full screen. To use Steam's desktop interface instead, put `LINDECK_STEAM_UI=desktop` in `~/.config/lindeck/steam.conf`.
+- Sign in with your account name and password, or with the QR code and the Steam Mobile App.
+- Screen readers read Steam's interface: LINDA and Orca find its text, buttons and fields. Steam's own screen reader settings (**Settings**, **Accessibility**) control Orca, as on SteamOS: turning Steam's screen reader on starts Orca when no screen reader runs, and Steam's screen reader controls (stop talking, next and previous word, heading and landmark, browse and focus mode) go to Orca.
+- Windows games run through Valve's Proton for ARM ("Proton Experimental (ARM64)"), which Steam downloads after you sign in: Wine runs without translation and FEX translates the game's code. LinDeck sets it as Steam's compatibility tool for every game without one of its own.
+- Linux games for x86 processors run through FEX: in a game's **Properties**, **Compatibility**, choose **Linux x86 (FEX)**. Steam downloads FEX and the Steam Linux Runtime the first time.
+- Games draw on the GPU with GPU support (see [](#gpu)); Steam's own interface draws with the processor.
+- Game controllers work in games as Steam's virtual Xbox 360 controllers. Steam Input's remapping of controllers doesn't work: Android doesn't let Steam create virtual devices.
+- Games with anti-cheat software that needs Windows or VAC don't run.
+
 ## Audio input {#audio-input}
 
 **Audio Input** in the **Input** tab adds the phone's microphones and other Android input devices to Linux as the PulseAudio source **Android Audio Input**, the default source.

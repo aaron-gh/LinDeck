@@ -73,11 +73,14 @@ mkdir -p /etc/dbus-1/system.d
 cat >/etc/dbus-1/system.d/lindeck-logind.conf <<'EOF'
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<!-- LinDeck: LinDeck's logind (lindeck-logind.py), run by the session's user. -->
+<!-- LinDeck: LinDeck's logind (lindeck-logind.py), run by the session's user, and the NetworkManager
+     stand-in for Steam (lindeck-steam-services.py) where the sandbox has none. -->
 <busconfig>
   <policy context="default">
     <allow own="org.freedesktop.login1"/>
     <allow send_destination="org.freedesktop.login1"/>
+    <allow own="org.freedesktop.NetworkManager"/>
+    <allow send_destination="org.freedesktop.NetworkManager"/>
   </policy>
 </busconfig>
 EOF

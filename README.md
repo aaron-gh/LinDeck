@@ -29,6 +29,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 - Windows programs run in Wine for 64-bit ARM (Hangover), with FEX and box64 for x86 code, after **Install Windows Support** (Debian and Ubuntu). Programs that speak through NVDA's controller library speak through Speech Dispatcher. **Install Audiogame Manager** adds Stormux's installer for Windows audio games.
 - Game controllers connected to the phone are Xbox 360 controllers in Linux, for SDL games and Wine.
 - On phones with an Adreno GPU, **Install GPU Support** installs Turnip, Mesa's Vulkan driver, for Vulkan programs and DXVK in Wine.
+- **Install Steam** installs Valve's Steam client for ARM in Steam Deck mode, readable with LINDA and Orca, with Windows games through Valve's ARM64 Proton and x86 Linux games through FEX.
 - LinDeck updates itself from GitHub releases, with a choice of stable releases or development builds.
 
 ## Requirements

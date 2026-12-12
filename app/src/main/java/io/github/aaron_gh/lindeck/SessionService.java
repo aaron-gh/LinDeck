@@ -430,7 +430,18 @@ public class SessionService extends Service {
             case ACTION_LAUNCH: {
                 String desktop = intent.getStringExtra(EXTRA_DESKTOP_FILE);
                 if (desktop != null && !SoftwareSupport.launch(paths, desktop)) {
-                    Log.line("No session launcher is running; start the session first.");
+                    if (state == State.RUNNING && proot.gvisor != null) {
+                        // The launcher's FIFO is in the sandbox's own /tmp: launch.sh writes to it there.
+                        new Thread(() -> {
+                            try {
+                                proot.run(false, null, "/bin/bash", "/run/lindeck/distro/launch.sh", desktop);
+                            } catch (Exception e) {
+                                Log.line("Launch failed: " + e.getMessage());
+                            }
+                        }, "launch").start();
+                    } else {
+                        Log.line("No session launcher is running; start the session first.");
+                    }
                 }
                 if (state == State.IDLE) stopSelfIfIdle();
                 break;
