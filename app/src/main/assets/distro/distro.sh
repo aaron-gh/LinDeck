@@ -61,6 +61,16 @@ pkg_remove() {
 	esac
 }
 
+# True if the package can be installed: a candidate version in the configured sources.
+pkg_available() {
+	case "$DISTRO" in
+	debian | ubuntu) apt-cache policy "$1" 2>/dev/null | grep -q 'Candidate: [^(]' ;;
+	fedora) dnf -q list --available "$1" >/dev/null 2>&1 || rpm -q "$1" >/dev/null 2>&1 ;;
+	arch) pacman -Si "$1" >/dev/null 2>&1 ;;
+	*) return 1 ;;
+	esac
+}
+
 pkg_installed() {
 	case "$DISTRO" in
 	debian | ubuntu) [ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null)" = "ii " ] ;;

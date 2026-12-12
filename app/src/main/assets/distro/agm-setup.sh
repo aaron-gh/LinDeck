@@ -13,8 +13,41 @@ DATA=/home/user/.local/share/audiogame-manager
 
 step "Installing Audiogame Manager's packages"
 pkg_refresh
-# yad: its windows, which screen readers read; dialog: in a terminal. iproute2: ss.
-pkg_install git dialog yad sox gawk xz-utils p7zip-full cabextract unzip curl iproute2 sqlite3
+# What its check (.includes/checkup.sh) and its game installers use. yad: its windows, which screen
+# readers read; dialog: in a terminal; xdotool and xclip: installers that need keys pressed or text
+# copied; w3m: game documentation; translate-shell: translations; qjoypad: gamepads for keyboard
+# games; iproute2: ss; x11-utils: xprop; libglib2.0-bin: gdbus.
+pkg_install git dialog yad sox gawk xz-utils p7zip-full cabextract unzip curl wget file perl iproute2 sqlite3 \
+	procps xdotool xclip w3m qjoypad dos2unix x11-utils libglib2.0-bin
+for name in unrar-free translate-shell; do
+	if pkg_available "$name"; then pkg_install "$name"; fi
+done
+# translate-shell is one script, trans (upstream's single-file install); Debian 13 has no package of it
+# for arm64.
+if ! command -v trans >/dev/null; then
+	curl -fL --retry 3 -o /usr/local/bin/trans.new \
+		https://raw.githubusercontent.com/soimort/translate-shell/gh-pages/trans
+	chmod 755 /usr/local/bin/trans.new
+	mv /usr/local/bin/trans.new /usr/local/bin/trans
+fi
+# ocrdesktop: reads a window's text with OCR, for installers whose windows screen readers can't
+# read. Not packaged for Debian or Ubuntu: from its Git repository, with pytesseract from PyPI.
+pkg_install tesseract-ocr tesseract-ocr-eng python3-pil python3-gi python3-pyatspi gir1.2-atspi-2.0 \
+	gir1.2-gtk-3.0 gir1.2-wnck-3.0 python3-scipy python3-webcolors python3-packaging python3-pip
+if [ -d /opt/ocrdesktop/.git ]; then
+	git -C /opt/ocrdesktop pull --ff-only
+else
+	rm -rf /opt/ocrdesktop
+	git clone --depth 1 https://github.com/chrys87/ocrdesktop.git /opt/ocrdesktop
+fi
+python3 -m pip install --quiet --no-deps --upgrade --target /opt/ocrdesktop/vendor pytesseract ||
+	python3 -m pip install --quiet --no-deps --upgrade --break-system-packages --target /opt/ocrdesktop/vendor pytesseract
+cat >/usr/local/bin/ocrdesktop <<'SH'
+#!/bin/sh
+# LinDeck (agm-setup.sh): ocrdesktop from /opt/ocrdesktop.
+PYTHONPATH=/opt/ocrdesktop/src:/opt/ocrdesktop/vendor${PYTHONPATH:+:$PYTHONPATH} exec python3 -c 'import sys; from ocrdesktop.main import main; sys.argv[0] = "ocrdesktop"; sys.exit(main())' "$@"
+SH
+chmod 755 /usr/local/bin/ocrdesktop
 
 step "Downloading Audiogame Manager"
 if [ -d "$DIR/.git" ]; then

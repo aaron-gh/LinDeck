@@ -1,6 +1,7 @@
 #!/bin/bash
 # Installs Windows support (Debian and Ubuntu): Hangover's Wine for arm64, which runs x86_64 Windows
-# programs through FEX (ARM64EC) and 32-bit ones through box64 or FEX (WoW64); nvdaControllerClient
+# programs through FEX (ARM64EC) and 32-bit ones through box64 or FEX (WoW64), with the libraries it
+# recommends and those Audiogame Manager's dependency lists name for Wine; nvdaControllerClient
 # DLLs as Wine builtin DLLs, which Wine loads in place of the copies programs ship, so that programs
 # that speak through NVDA speak through Speech Dispatcher (nvda-speech.py, started with the session);
 # Wine Mono, for .NET programs; and winetricks. Wine needs liblindeck-hid.so's executable page copies (lindeck-exec.c).
@@ -53,6 +54,39 @@ pkg_refresh
 # Speech Dispatcher's Python module for nvda-speech.py; SDL for game controllers.
 apt_get install -y "${DEBS[@]}" cabextract unzip p7zip-full xz-utils curl ca-certificates speech-dispatcher \
 	python3-speechd libsdl2-2.0-0
+# What Wine recommends, which LinDeck's installations don't install by themselves (setup.sh): TLS for
+# HTTPS, fonts, the X extensions, Kerberos, printing, ODBC, cameras, ALSA's plugins.
+recommended=()
+IFS=, read -r -a alternatives <<<"$(dpkg-query -W -f='${Recommends}' hangover-wine 2>/dev/null)"
+for alternative in "${alternatives[@]}"; do
+	# The alternatives, with Debian 13's and Ubuntu's renamed packages of the same libraries
+	# (libcups2t64 for libcups2, libodbc2 for libodbc1).
+	for name in $(printf '%s' "$alternative" | sed 's/([^)]*)//g; s/|/ /g; s/libodbc1/libodbc1 libodbc2/'); do
+		for package in "$name" "${name}t64"; do
+			if pkg_available "$package"; then
+				recommended+=("$package")
+				continue 3
+			fi
+		done
+	done
+done
+# What Audiogame Manager's dependency installers (wine/install-dependencies-*.sh) add for Wine on
+# other systems, for arm64 Wine: GStreamer for games' music and video, MP3 and OpenAL, Mesa, and
+# the tools winetricks and game installers use.
+extra=()
+for alternative in "gstreamer1.0-plugins-base" "gstreamer1.0-plugins-good" "gstreamer1.0-plugins-bad" \
+	"gstreamer1.0-plugins-ugly" "gstreamer1.0-libav" "gstreamer1.0-pulseaudio" "libmpg123-0t64 libmpg123-0" \
+	"libopenal1" "libpng16-16t64 libpng16-16" "libjpeg62-turbo libjpeg8" "libgnutls30t64 libgnutls30" \
+	"libwbclient0" "libpulse0" "libncurses6" "libgl1-mesa-dri" "libglx-mesa0" "libasound2-plugins" "dos2unix" \
+	"xdg-utils" "wget" "sox" "sqlite3" "gawk" "dialog" "w3m"; do
+	for name in $alternative; do
+		if pkg_available "$name"; then
+			extra+=("$name")
+			break
+		fi
+	done
+done
+apt_get install -y "${recommended[@]}" "${extra[@]}"
 # DXVK (Direct3D 8 to 11 on Vulkan), for a GPU driver.
 if [ ${#DEBS[@]} -gt 0 ]; then
 	rm -f "$LIB"/dxvk-*.tar.gz
