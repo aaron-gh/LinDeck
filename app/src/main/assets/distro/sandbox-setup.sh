@@ -51,14 +51,15 @@ fi
 # systemd in a sandbox: no kernel modules, sysctl, udev or consoles. Fenrir is started by the
 # console session (console-host.py), not as a service. /tmp is the sandbox's tmpfs already, with
 # the X socket folder of LinDeck's X server mounted in it (GVisor.java): systemd's tmp.mount would
-# hide that.
+# hide that. LinDeck's session is the display: no display manager (Fedora's GNOME Shell brings GDM).
 if [ -d /etc/systemd/system ]; then
 	for unit in systemd-udevd.service systemd-udevd-control.socket systemd-udevd-kernel.socket \
 		systemd-sysctl.service systemd-modules-load.service run-lock.mount console-getty.service \
-		getty@tty1.service fenrir.service tmp.mount; do
+		getty@tty1.service fenrir.service tmp.mount display-manager.service gdm.service sddm.service \
+		lightdm.service; do
 		ln -sfn /dev/null "/etc/systemd/system/$unit"
 	done
-	systemctl stop tmp.mount 2>/dev/null
+	systemctl stop tmp.mount display-manager.service gdm.service sddm.service lightdm.service 2>/dev/null
 fi
 
 # LinDeck's seat (VirtualSeat.java, desktops.sh): LinDeck's logind (lindeck-logind.py) has the name

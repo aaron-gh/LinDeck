@@ -2,10 +2,10 @@
 # The desktops LinDeck can start (no systemd). sway, plasma and gnome-shell are Wayland desktops: on
 # LinDeck's seat (LINDECK_SEAT=1, VirtualSeat.java) the compositor is the display server, on the
 # seat's display (/dev/dri/card0) with its keyboard and pointer, as on a PC; GNOME Shell and KWin get
-# the devices from lindeck-logind.py. Without the seat (gVisor installations) the compositor runs as
-# a window filling the X screen (wlroots' and KWin's X11 backends, GNOME Shell 48 as the X11 window
-# manager); keys reach it through the X server like any window's. The other desktops run under the
-# X server.
+# the devices from lindeck-logind.py. Without the seat (Xvnc, the test X server) the compositor runs
+# as a window filling the X screen (wlroots' and KWin's X11 backends, GNOME Shell 48 as the X11
+# window manager); keys reach it through the X server like any window's. The other desktops run
+# under the X server.
 #   desktops.sh install ID   installs the packages (as root)
 #   . desktops.sh; desktop_prepare ID; desktop_start ID   (desktop.sh, as user)
 # IDs: mate xfce lxqt i3 gnome (GNOME Flashback with Metacity) kde (Plasma, X11 session; Debian and

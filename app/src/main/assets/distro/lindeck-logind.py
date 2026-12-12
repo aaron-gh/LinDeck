@@ -192,7 +192,13 @@ class Logind:
 		self.type = os.environ.get("XDG_SESSION_TYPE", "wayland")
 		self.session_class = "user"
 		info = Gio.DBusNodeInfo.new_for_xml(INTERFACES)
-		for path, name in ((MANAGER, "Manager"), (SESSION, "Session"), (SEAT, "Seat"), (USER, "User")):
+		objects = [(MANAGER, "Manager"), (SESSION, "Session"), (SEAT, "Seat"), (USER, "User")]
+		# systemd-logind's names for the caller's own session, user and seat (GNOME Shell 51 asks for
+		# session/auto when XDG_SESSION_ID isn't set).
+		for kind in ("session", "user", "seat"):
+			for alias in ("auto", "self"):
+				objects.append(("%s/%s/%s" % (MANAGER, kind, alias), kind.capitalize()))
+		for path, name in objects:
 			bus.register_object(path, info.lookup_interface("org.freedesktop.login1." + name),
 				self.call, self.get, None)
 		if polkit:
