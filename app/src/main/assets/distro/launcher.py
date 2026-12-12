@@ -13,6 +13,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 
 FIFO = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "lindeck-launch")
 FIELD_CODES = {"%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k", "%v", "%m"}
@@ -75,7 +76,14 @@ def main():
 		pass
 	while True:
 		ensure_fifo()
-		with open(FIFO, encoding="utf-8") as f:
+		try:
+			f = open(FIFO, encoding="utf-8")
+		except OSError as e:
+			# Seen under proot after starting a program: ENOENT for the FIFO just made.
+			print(f"launcher: {FIFO}: {e}", flush=True)
+			time.sleep(1)
+			continue
+		with f:
 			for line in f:
 				kind, _, value = line.rstrip("\n").partition("\t")
 				if value:
