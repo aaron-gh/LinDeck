@@ -188,11 +188,15 @@
             android:exported="false" />
         <!-- The X server's display (Termux:X11's lorie): its activity without a launcher entry, and the
              receiver of its start broadcast, which the X server sends with LinDeck's UID; its preferences
-             screen without a launcher entry. Its preference receiver and accessibility service aren't used. -->
+             screen without a launcher entry. Its preference receiver and accessibility service aren't used.
+             The display's task has an affinity of its own: with the app's, the launcher brought the
+             display to the front instead of the main screen, and closing the display closed the app. -->
         <activity
             android:name="com.termux.x11.MainActivity"
             android:exported="false"
             android:launchMode="singleInstance"
+            android:taskAffinity=".desktopview"
+            android:label="@string/desktop_view"
             android:theme="@style/LorieAppTheme"
             android:configChanges="fontScale|orientation|screenSize|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|screenLayout|touchscreen|uiMode|smallestScreenSize|density"
             android:resizeableActivity="true"
