@@ -80,6 +80,14 @@ chmod 755 /usr/local/bin/audiogame-manager
 # Audiogame Manager starts this as its nvda2speechd, and downloads its own only when it is missing.
 install -d -o user -g user /home/user/.local /home/user/.local/share "$DATA"
 ln -sfn /usr/local/bin/lindeck-nvda-speech "$DATA/nvda2speechd"
+# Wine loads LinDeck's nvdaControllerClient DLLs in place of those in games' folders (lindeck-wine.sh,
+# windows-setup.sh), so Audiogame Manager's copying of its own over them at each start is turned off.
+SETTINGS=/home/user/.config/storm-games/audiogame-manager/settings.conf
+install -d -o user -g user /home/user/.config /home/user/.config/storm-games "${SETTINGS%/*}"
+if ! grep -qs '^skipDllReplace=' "$SETTINGS"; then
+	echo 'skipDllReplace="true"' >>"$SETTINGS"
+	chown user:user "$SETTINGS"
+fi
 install -d /usr/local/share/applications
 cat >/usr/local/share/applications/audiogame-manager.desktop <<DESKTOP
 [Desktop Entry]
