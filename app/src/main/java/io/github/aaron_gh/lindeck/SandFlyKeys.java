@@ -68,6 +68,7 @@ final class SandFlyKeys {
     static void update() {
         main.post(SandFlyKeys::apply);
         Braille.update();
+        Gamepads.update();
     }
 
     private static void apply() {

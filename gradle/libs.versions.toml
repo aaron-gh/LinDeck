@@ -13,3 +13,4 @@ org-json = "org.json:json:20250517"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }

@@ -71,12 +71,29 @@ final class Installation {
     }
 
     boolean hasDesktop(String desktop) {
+        // GNOME Shell runs on LinDeck's seat (VirtualSeat) in every mode.
+        if ("gnome-shell".equals(desktop) && (distribution == Distribution.UBUNTU || distribution == Distribution.FEDORA
+                || distribution == Distribution.ARCH)) {
+            return true;
+        }
         return distribution.hasDesktop(desktop);
     }
 
     /** x86_64 programs run through box64 by proot (PROOT_X86_64_RUNNER); gVisor has no such hook. */
     boolean hasX86Support() {
         return distribution.hasX86Support() && mode != SandboxMode.GVISOR;
+    }
+
+    /** Hangover's Wine (windows-setup.sh): Debian and Ubuntu, with programs under proot. */
+    boolean hasWindowsSupport() {
+        return (distribution == Distribution.DEBIAN || distribution == Distribution.UBUNTU) && mode != SandboxMode.GVISOR;
+    }
+
+    /** Turnip (gpu-setup.sh): an Adreno GPU, in every mode (gVisor: through its KGSL proxy). */
+    boolean hasGpuSupport() {
+        return new java.io.File("/dev/kgsl-3d0").exists()
+                && (distribution == Distribution.DEBIAN || distribution == Distribution.UBUNTU
+                || distribution == Distribution.FEDORA || distribution == Distribution.ARCH);
     }
 
     /** systemd and other services run in a gVisor sandbox. */

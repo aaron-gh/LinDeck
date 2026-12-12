@@ -30,7 +30,6 @@ need() {
 	*) missing+=("$1") ;;
 	esac
 }
-need Xvnc tigervnc 'net-misc/tigervnc (USE=server)'
 need xkbcomp xorg-xkbcomp x11-apps/xkbcomp
 need xauth xorg-xauth x11-apps/xauth
 need mcookie util-linux sys-apps/util-linux

@@ -8,6 +8,9 @@
     <string name="software_install_appimage">Install AppImage</string>
     <string name="software_install_x86">Install x86_64 Support</string>
     <string name="software_install_braille">Install Braille Display Support</string>
+    <string name="software_install_windows">Install Windows Support</string>
+    <string name="software_install_agm">Install Audiogame Manager</string>
+    <string name="software_install_gpu">Install GPU Support</string>
     <string name="software_suggested">Suggested</string>
     <string name="software_results">Search Results</string>
     <string name="software_apps">Installed Applications</string>

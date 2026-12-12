@@ -116,6 +116,8 @@ dependencies {
     implementation libs.commons.compress
     // Gentoo's stage 3 is a .tar.xz.
     implementation libs.xz
+    // The X server (Termux:X11's lorie, native/lorie/fetch.sh).
+    implementation project(':lorie')
     // The NixOS image is a squashfs with zstd blocks. The AAR holds the Android library; unit tests
     // use the JAR's macOS and Linux libraries.
     implementation(libs.zstd.jni) { artifact { type = 'aar' } }

@@ -23,10 +23,12 @@ import java.util.zip.DeflaterOutputStream;
 import java.util.zip.InflaterInputStream;
 
 /**
- * Text between the Android clipboard and the Linux clipboard (X CLIPBOARD selection), through a
- * connection to Xvnc's VNC socket with the Extended Clipboard pseudo-encoding (UTF-8 text). Xvnc
- * sends each Linux copy; Android text is announced to Xvnc, which takes the X selection and asks for
- * the text when a Linux program pastes.
+ * Text between the Android clipboard and the Linux clipboard (X CLIPBOARD selection). With LinDeck's
+ * X server, through clipboard.py in the session, which connects to /run/lindeck/clipboard.sock
+ * (messages both ways: a 4-byte big-endian length and UTF-8 text). With Xvnc, through a connection to
+ * its VNC socket with the Extended Clipboard pseudo-encoding (UTF-8 text): Xvnc sends each Linux
+ * copy; Android text is announced to Xvnc, which takes the X selection and asks for the text when a
+ * Linux program pastes.
  *
  * Android lets an app read its clipboard only while one of its windows has input focus: Android text
  * goes to Linux when a LinDeck window gets focus and, while it has focus, at each copy.
@@ -51,6 +53,9 @@ final class ClipboardSync {
     private static volatile String androidText;
     /** The text last passed in either direction, so that it isn't passed back. */
     private static volatile String lastText;
+    /** LinDeck's X server: clipboard.py's connection; null with Xvnc. */
+    private static volatile LocalSocket bridge;
+    private static volatile boolean bridgeMode;
 
     private ClipboardSync() {
     }
@@ -65,12 +70,22 @@ final class ClipboardSync {
 
     /** For a desktop session: connects to Xvnc's socket once it is there, and again after it closes. */
     static synchronized void start(Context c, File vncSocket) {
+        start(c, false, () -> loop(vncSocket));
+    }
+
+    /** For a session with LinDeck's X server: clipboard.py connects to this socket. */
+    static synchronized void startBridge(Context c, File socketPath) {
+        start(c, true, () -> serve(socketPath));
+    }
+
+    private static void start(Context c, boolean bridged, Runnable transport) {
         if (running || !enabled(c)) return;
         Context app = c.getApplicationContext();
         running = true;
+        bridgeMode = bridged;
         lastText = null;
         androidText = null;
-        thread = new Thread(() -> loop(vncSocket), "clipboard");
+        thread = new Thread(transport, "clipboard");
         thread.setDaemon(true);
         thread.start();
         main.post(() -> {
@@ -92,8 +107,80 @@ final class ClipboardSync {
         });
     }
 
+    /** clipboard.py's connections, one at a time; each sends Linux copies and receives Android text. */
+    private static void serve(File path) {
+        path.delete();
+        LocalSocket bind = new LocalSocket(LocalSocket.SOCKET_STREAM);
+        try {
+            bind.bind(new LocalSocketAddress(path.getAbsolutePath(), LocalSocketAddress.Namespace.FILESYSTEM));
+            android.net.LocalServerSocket server = new android.net.LocalServerSocket(bind.getFileDescriptor());
+            socket = bind;
+            while (running) {
+                LocalSocket s = server.accept();
+                bridge = s;
+                Log.line("Clipboard sync connected");
+                if (androidText != null) sendBridge(androidText);
+                try {
+                    DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream(), 1 << 14));
+                    while (running) {
+                        int length = in.readInt();
+                        if (length < 0 || length > MAX_TEXT) throw new IOException("text over " + MAX_TEXT + " bytes");
+                        byte[] b = new byte[length];
+                        in.readFully(b);
+                        fromLinux(new String(b, StandardCharsets.UTF_8));
+                    }
+                } catch (IOException e) {
+                    if (running) Log.line("Clipboard sync: connection closed");
+                } finally {
+                    bridge = null;
+                    try {
+                        s.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+        } catch (IOException e) {
+            if (running) Log.line("Clipboard sync: " + e.getMessage());
+        } finally {
+            path.delete();
+        }
+    }
+
+    private static void sendBridge(String text) {
+        LocalSocket s = bridge;
+        if (s == null) return;
+        byte[] utf8 = text.getBytes(StandardCharsets.UTF_8);
+        try {
+            synchronized (ClipboardSync.class) {
+                DataOutputStream o = new DataOutputStream(s.getOutputStream());
+                o.writeInt(utf8.length);
+                o.write(utf8);
+                o.flush();
+            }
+        } catch (IOException e) {
+            try {
+                s.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
     private static void closeSocket() {
+        LocalSocket b = bridge;
+        if (b != null) {
+            try {
+                b.close();
+            } catch (IOException ignored) {
+            }
+        }
         LocalSocket s = socket;
+        if (s != null && bridgeMode) {
+            try {
+                // Unblocks accept(); closing a server socket made from a descriptor doesn't.
+                android.system.Os.shutdown(s.getFileDescriptor(), android.system.OsConstants.SHUT_RDWR);
+            } catch (android.system.ErrnoException ignored) {
+            }
+        }
         if (s == null) return;
         try {
             s.close();
@@ -264,6 +351,11 @@ final class ClipboardSync {
 
     private static void notifyLinux() {
         new Thread(() -> {
+            if (bridgeMode) {
+                String text = androidText;
+                if (text != null) sendBridge(text);
+                return;
+            }
             try {
                 sendFlags(NOTIFY | TEXT);
             } catch (IOException e) {
@@ -313,7 +405,7 @@ final class ClipboardSync {
 
     /** When keyboard capture turns on with another app in front: takes input focus briefly to read the clipboard. */
     static void onCaptureOn(Context c) {
-        if (!running || out == null) return;
+        if (!running || (bridgeMode ? bridge == null : out == null)) return;
         if (LinDeckApp.inFront()) {
             main.post(() -> fromAndroid(c));
             return;

@@ -73,8 +73,12 @@ enum Distribution {
         return DEBIAN;
     }
 
-    /** KDE Plasma 6.8, in Fedora 45 and Arch Linux, has no X11 session. */
+    /**
+     * KDE Plasma 6.8, in Fedora 45 and Arch Linux, has no X11 session; GNOME Shell runs on X11 up to
+     * GNOME 48 (Debian 13), and later GNOME has neither an X11 session nor a nested mode.
+     */
     boolean hasDesktop(String desktop) {
+        if ("gnome-shell".equals(desktop)) return this == DEBIAN;
         return !"kde".equals(desktop) || this == DEBIAN || this == UBUNTU;
     }
 

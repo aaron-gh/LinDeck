@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -22,16 +23,19 @@ import androidx.appcompat.app.AppCompatActivity;
 import java.io.File;
 
 /**
- * The Linux desktop on the phone's screen (Xvnc through its private Unix socket), with touch as a
- * touchpad or as direct pointing, and a connected mouse. In View mode touches stay with the Android
+ * The Linux desktop on the phone's screen: Xvnc's (through its private Unix socket), or the display of
+ * LinDeck's seat, on which Wayland desktops run ({@link VirtualSeat}); with touch as a touchpad or
+ * as direct pointing, and a connected mouse. In View mode touches stay with the Android
  * screen reader; in the other modes LinDeck Keyboard passes them through to this view.
  */
-public class DesktopViewActivity extends AppCompatActivity implements RfbClient.Listener {
+public class DesktopViewActivity extends AppCompatActivity implements RfbClient.Listener, VirtualSeat.Listener {
     enum Mode { VIEW, TOUCHPAD, DIRECT }
 
     static volatile DesktopViewActivity showing;
 
     private RfbClient rfb;
+    /** Showing the seat's display instead of Xvnc's. */
+    private boolean seat;
     private Screen screen;
     private Button modeButton;
     private Mode mode = Mode.VIEW;
@@ -80,8 +84,14 @@ public class DesktopViewActivity extends AppCompatActivity implements RfbClient.
     protected void onResume() {
         super.onResume();
         showing = this;
-        rfb = new RfbClient(new Paths(this).vncSocket, this);
-        rfb.start();
+        seat = VirtualSeat.active();
+        if (seat) {
+            screen.resize(VirtualSeat.width(), VirtualSeat.height());
+            VirtualSeat.setListener(this);
+        } else {
+            rfb = new RfbClient(new Paths(this).vncSocket, this);
+            rfb.start();
+        }
         screen.post(this::updateRegion);
     }
 
@@ -89,6 +99,7 @@ public class DesktopViewActivity extends AppCompatActivity implements RfbClient.
     protected void onPause() {
         showing = null;
         updateRegion();
+        if (seat) VirtualSeat.setListener(null);
         if (rfb != null) rfb.stop();
         rfb = null;
         super.onPause();
@@ -107,6 +118,17 @@ public class DesktopViewActivity extends AppCompatActivity implements RfbClient.
         return new Rect(loc[0], loc[1], loc[0] + screen.getWidth(), loc[1] + screen.getHeight());
     }
 
+    /** Game controllers, where LinDeck Keyboard doesn't take their motion (before Android 14). */
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        return Gamepads.motion(e) || super.dispatchGenericMotionEvent(e);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        return Gamepads.key(e) || super.dispatchKeyEvent(e);
+    }
+
     @Override
     public void onResize(int width, int height) {
         main.post(() -> screen.resize(width, height));
@@ -115,6 +137,14 @@ public class DesktopViewActivity extends AppCompatActivity implements RfbClient.
     @Override
     public void onUpdate() {
         main.post(screen::refresh);
+    }
+
+    /** A frame of the seat's display. */
+    @Override
+    public void onFrame() {
+        // At most one waiting: the newest frame is drawn.
+        main.removeCallbacks(screen.refreshTask);
+        main.post(screen.refreshTask);
     }
 
     @Override
@@ -142,6 +172,7 @@ public class DesktopViewActivity extends AppCompatActivity implements RfbClient.
         private int maxPointers;
         private boolean moved, dragging, longPressed;
         private final Runnable longPress = this::onLongPress;
+        final Runnable refreshTask = this::refresh;
 
         Screen(Context c) {
             super(c);
@@ -163,10 +194,15 @@ public class DesktopViewActivity extends AppCompatActivity implements RfbClient.
 
         void refresh() {
             RfbClient c = rfb;
-            if (c == null || bitmap == null) return;
-            synchronized (c) {
-                if (c.width == bitmap.getWidth() && c.height == bitmap.getHeight()) {
-                    bitmap.setPixels(c.pixels, 0, c.width, 0, 0, c.width, c.height);
+            if (bitmap == null) return;
+            if (seat) {
+                VirtualSeat.draw(bitmap);
+            } else {
+                if (c == null) return;
+                synchronized (c) {
+                    if (c.width == bitmap.getWidth() && c.height == bitmap.getHeight()) {
+                        bitmap.setPixels(c.pixels, 0, c.width, 0, 0, c.width, c.height);
+                    }
                 }
             }
             // Debug: files/run/view-snapshot asks for the picture as files/run/test/view.png.
@@ -205,8 +241,12 @@ public class DesktopViewActivity extends AppCompatActivity implements RfbClient.
         }
 
         private void send() {
-            RfbClient c = rfb;
-            if (c != null) c.pointer(buttons, Math.round(px), Math.round(py));
+            if (seat) {
+                VirtualSeat.pointer(buttons, Math.round(px), Math.round(py));
+            } else {
+                RfbClient c = rfb;
+                if (c != null) c.pointer(buttons, Math.round(px), Math.round(py));
+            }
             invalidate();
         }
 

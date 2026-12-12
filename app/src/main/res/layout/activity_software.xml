@@ -79,6 +79,24 @@
         android:text="@string/software_install_x86" />
 
     <Button
+        android:id="@+id/install_windows"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/software_install_windows" />
+
+    <Button
+        android:id="@+id/install_agm"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/software_install_agm" />
+
+    <Button
+        android:id="@+id/install_gpu"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/software_install_gpu" />
+
+    <Button
         android:id="@+id/install_braille"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

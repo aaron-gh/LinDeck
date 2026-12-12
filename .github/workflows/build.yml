@@ -40,6 +40,10 @@ jobs:
       - name: Build gVisor
         run: ANDROID_NDK="$ANDROID_NDK_LATEST_HOME" native/gvisor/build.sh
 
+      # The X server: Termux:X11's lorie module at the pinned commit (native/lorie), which Gradle builds.
+      - name: Fetch Termux:X11
+        run: native/lorie/fetch.sh
+
       # Pull requests from forks have no secrets and are signed with a new debug key.
       - name: Install the signing key
         env:

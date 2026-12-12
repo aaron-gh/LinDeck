@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -37,6 +38,7 @@
 
     <application
         android:name=".LinDeckApp"
+        tools:replace="android:name"
         android:allowBackup="false"
         android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"
@@ -184,5 +186,35 @@
         <receiver
             android:name=".Updater$StatusReceiver"
             android:exported="false" />
+        <!-- The X server's display (Termux:X11's lorie): its activity without a launcher entry, and the
+             receiver of its start broadcast, which the X server sends with LinDeck's UID; its preferences
+             screen without a launcher entry. Its preference receiver and accessibility service aren't used. -->
+        <activity
+            android:name="com.termux.x11.MainActivity"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:theme="@style/LorieAppTheme"
+            android:configChanges="fontScale|orientation|screenSize|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|screenLayout|touchscreen|uiMode|smallestScreenSize|density"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="stateHidden|adjustNothing"
+            tools:node="replace" />
+        <activity android:name="com.termux.x11.MainActivity$MainActivityTagged" tools:node="remove" />
+        <activity
+            android:name="com.termux.x11.LoriePreferences"
+            android:exported="false"
+            android:theme="@style/Theme.AppCompat.DayNight"
+            android:excludeFromRecents="true"
+            tools:node="replace" />
+        <receiver android:name="com.termux.x11.LoriePreferences$Receiver" tools:node="remove" />
+        <service android:name="com.termux.x11.utils.KeyInterceptor" tools:node="remove" />
+        <receiver
+            android:name="com.termux.x11.LorieApp$Receiver"
+            android:exported="false"
+            tools:node="replace">
+            <intent-filter>
+                <action android:name="com.termux.x11.CmdEntryPoint.ACTION_START" />
+                <action android:name="com.termux.x11.ACTION_STOP" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

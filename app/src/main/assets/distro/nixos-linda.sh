@@ -24,9 +24,9 @@ with urllib.request.urlopen("https://api.github.com/repos/getlinda/linda/commits
     print(json.load(r)["sha"])
 ')}
 echo "LINDA commit $COMMIT"
-# The flake's package without its test phases: the key capture helper's tests (linda-keyd, which
-# LinDeck doesn't use: keys come through X) need SO_PEERPIDFD, which the sandbox doesn't have, and
-# the install check runs the programs under strace with injected faults.
+# The flake's package without its test phases: the key capture helper's tests (linda-keyd) need
+# SO_PEERPIDFD, which the sandbox doesn't have (the helper itself does without it), and the install
+# check runs the programs under strace with injected faults.
 # The download settings of LinDeck's module (nixos-lindeck.nix), for systems set up before it had them.
 nix build --impure --option substitute true --option connect-timeout 30 --option download-attempts 5 \
 	--profile "$PROFILE" --expr "

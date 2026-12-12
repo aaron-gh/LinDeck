@@ -1,0 +1,32 @@
+lorie: -geometry WxH, the screen size from the start (LinDeck)
+
+The screen is 1280x1024 until the display activity connects and sets its size; LinDeck
+sessions often run without it. -geometry gives the size from the start.
+
+--- a/lorie/xserver/InitOutput.c	2026-12-11 19:45:32
++++ b/lorie/xserver/InitOutput.c	2026-12-11 19:45:32
+@@ -280,6 +280,7 @@
+ void ddxUseMsg(void) {
+     ErrorF("-xstartup \"command\"\n");
+     ErrorF("-- command args...     start `command` after server startup\n");
++    ErrorF("-geometry WxH          screen size until the display activity sets one\n");
+     ErrorF("-legacy-drawing        use legacy drawing, without using AHardwareBuffers\n");
+     ErrorF("-force-bgra            force flipping colours (RGBA->BGRA)\n");
+     ErrorF("-disable-dri3          disabling DRI3 support (to let lavapipe work)\n");
+@@ -311,6 +312,16 @@
+         return argc - i;
+     }
+ 
++    if (strcmp(argv[i], "-geometry") == 0) {  /* -geometry WxH: the screen size until the display activity sets one */
++        unsigned int w, h;
++        CHECK_FOR_REQUIRED_ARGUMENTS(1);
++        if (sscanf(argv[i + 1], "%ux%u", &w, &h) == 2 && w > 0 && h > 0 && w <= 32767 && h <= 32767) {
++            pvfb->root.width = w;
++            pvfb->root.height = h;
++        }
++        return 2;
++    }
++
+     if (strcmp(argv[i], "-legacy-drawing") == 0) {
+         pvfb->root.legacyDrawing = TRUE;
+         return 1;

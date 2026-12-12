@@ -244,6 +244,12 @@ public class SessionService extends Service {
                 return Jobs.add(key, c.getString(R.string.job_software_x86), c.getString(R.string.job_software_x86_done));
             case "braille-support":
                 return Jobs.add(key, c.getString(R.string.job_software_braille), c.getString(R.string.job_software_braille_done));
+            case "windows-support":
+                return Jobs.add(key, c.getString(R.string.job_software_windows), c.getString(R.string.job_software_windows_done));
+            case "gpu-support":
+                return Jobs.add(key, c.getString(R.string.job_software_gpu), c.getString(R.string.job_software_gpu_done));
+            case "audiogame-manager":
+                return Jobs.add(key, c.getString(R.string.job_software_agm), c.getString(R.string.job_software_agm_done));
             default: {
                 // install-file and appimage-install: a path; the Software screen's copies start with "lindeck-".
                 String name = new File(what).getName();
@@ -771,6 +777,7 @@ public class SessionService extends Service {
             KeyBridge.start(paths.keySocket);
             Braille.start(this, paths);
             SecurityKeys.start(this, paths);
+            Gamepads.start(this, paths);
             Map<String, String> env = new HashMap<>();
             env.put("LINDECK_SCREEN_READER", Settings.screenReader(this));
             env.put("LINDECK_XKB_LAYOUT", Settings.xkbLayout(this));
@@ -801,6 +808,15 @@ public class SessionService extends Service {
                 runSandboxSetup();
                 env.put("LINDECK_MODE", paths.distribution.mode.name().toLowerCase(java.util.Locale.ROOT));
             }
+            // Wayland desktops run as display servers on LinDeck's seat; other desktops on LinDeck's X server.
+            boolean seat = !console && VirtualSeat.supports(paths, desktop);
+            if (seat) {
+                VirtualSeat.start(paths, Settings.geometry(this));
+                env.put("LINDECK_SEAT", "1");
+            } else if (!console && !XServer.useXvnc(paths)) {
+                XServer.start(this, paths);
+                env.put("LINDECK_X_SERVER", "lorie");
+            }
             Process p = proot.command(false, env, "/bin/bash",
                     console ? "/run/lindeck/distro/console.sh" : "/run/lindeck/distro/session.sh").start();
             session = p;
@@ -808,7 +824,8 @@ public class SessionService extends Service {
             if (!console) {
                 screenReader = new ScreenReaderRunner(proot, paths);
                 screenReader.start(Settings.screenReader(this));
-                ClipboardSync.start(this, paths.vncSocket);
+                if (XServer.useXvnc(paths)) ClipboardSync.start(this, paths.vncSocket);
+                else ClipboardSync.startBridge(this, new File(paths.run, "clipboard.sock"));
             }
             acquireWakeLock();
             workingJob = null;
@@ -845,7 +862,17 @@ public class SessionService extends Service {
 
     private void clearTemporaryFiles() {
         File[] tmp = new File(paths.rootfs, "tmp").listFiles();
-        if (tmp != null) for (File f : tmp) RootfsInstaller.deleteTree(f);
+        if (tmp != null) {
+            for (File f : tmp) {
+                // The X socket folder stays: a running gVisor sandbox has it mounted (GVisor.spec).
+                if (f.getName().equals(".X11-unix")) {
+                    File[] sockets = f.listFiles();
+                    if (sockets != null) for (File s : sockets) RootfsInstaller.deleteTree(s);
+                } else {
+                    RootfsInstaller.deleteTree(f);
+                }
+            }
+        }
         for (String name : new String[]{"root.sock", "vnc.sock", "control", "audio-onsets.log", "key-timing.log"}) {
             new File(paths.run, name).delete();
         }
@@ -884,6 +911,9 @@ public class SessionService extends Service {
         ClipboardSync.stop();
         Braille.stop();
         SecurityKeys.stop();
+        Gamepads.stop();
+        XServer.stop();
+        VirtualSeat.stop();
         audioInput.stop();
         pulse.stop();
         releaseWakeLock();

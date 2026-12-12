@@ -75,6 +75,22 @@ final class Proot {
         if (gvisor != null && gvisor.hybrid() && gvisor.systemBusSocket().exists()) {
             bind(cmd, gvisor.systemBusSocket().getAbsolutePath(), "/run/dbus/system_bus_socket");
         }
+        // Game controllers (Gamepads, lindeck-evdev.c); Android's own /dev/input can't be read.
+        File input = new File(paths.run, "input");
+        input.mkdirs();
+        bind(cmd, input.getAbsolutePath(), "/dev/input");
+        // LinDeck's seat for Wayland desktops (VirtualSeat): the display's /dev/dri, and the sysfs
+        // folders and udev data of the display and input devices. Android doesn't let /sys/class
+        // and /sys/dev/char be listed; these show LinDeck's devices only.
+        VirtualSeat.prepare(paths);
+        File seat = new File(paths.run, "seat");
+        bind(cmd, new File(seat, "dri").getAbsolutePath(), "/dev/dri");
+        bind(cmd, new File(seat, "devices").getAbsolutePath(), "/sys/devices/lindeck");
+        bind(cmd, new File(seat, "virtual-input").getAbsolutePath(), "/sys/devices/virtual/input");
+        bind(cmd, new File(seat, "class/drm").getAbsolutePath(), "/sys/class/drm");
+        bind(cmd, new File(seat, "class/input").getAbsolutePath(), "/sys/class/input");
+        bind(cmd, new File(seat, "dev/char").getAbsolutePath(), "/sys/dev/char");
+        bind(cmd, new File(seat, "udev").getAbsolutePath(), "/run/udev");
         // Android's /dev/bus/usb can't be read; BRLTTY finds a lent USB braille display here.
         paths.usbDevices.mkdirs();
         bind(cmd, paths.usbDevices.getAbsolutePath(), "/dev/bus/usb");

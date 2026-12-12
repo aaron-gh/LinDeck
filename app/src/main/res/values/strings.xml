@@ -45,8 +45,11 @@ gVisor: everything runs in a gVisor sandbox with systemd, Docker, Flatpak and Sn
     <string name="cancel_task">Cancel</string>
     <string name="restart_session">Restart Session</string>
     <string name="desktop_view">Desktop View</string>
+    <!-- The X server's display activity (Termux:X11's) in Android: Desktop View. -->
+    <string name="lorie_app_name" translatable="false">Desktop View</string>
     <string name="close">Close</string>
     <string name="view_mode">Touch: %1$s</string>
+    <string name="desktop_view_touch">Desktop View Touch: %1$s</string>
     <string name="view_mode_view">view only (screen reader)</string>
     <string name="view_mode_touchpad">touchpad</string>
     <string name="view_mode_direct">direct pointing</string>
@@ -55,6 +58,8 @@ gVisor: everything runs in a gVisor sandbox with systemd, Docker, Flatpak and Sn
     <string name="keyboard_capture">Keyboard Capture</string>
     <string name="keyboard_capture_other_apps">Keyboard Capture in Other Apps</string>
     <string name="capture_other_apps_hint">Off: keys go to Linux only while LinDeck is in front.</string>
+    <string name="gamepads_to_linux">Game Controllers to Linux</string>
+    <string name="gamepads_hint">While keyboard capture is on, game controllers are Xbox 360 controllers in Linux. Sticks and triggers need Android 14 or later, or Desktop View in front.</string>
     <string name="capture_hint">To switch the keyboard between Linux and Android during a session, press %1$s or hold Back. A rising tone means Linux, and a falling tone means Android.</string>
     <string name="key_remapping">Key Remapping</string>
     <string name="accessibility_settings">Accessibility Settings</string>
@@ -71,6 +76,9 @@ gVisor: everything runs in a gVisor sandbox with systemd, Docker, Flatpak and Sn
         <item>i3 (tiling window manager)</item>
         <item>GNOME Flashback (GNOME panels with Metacity)</item>
         <item>KDE Plasma (X11 session, large)</item>
+        <item>Sway (Wayland, tiling)</item>
+        <item>KDE Plasma (Wayland session, large)</item>
+        <item>GNOME Shell (Wayland, large)</item>
     </string-array>
     <string name="status_installing_desktop">Installing desktop %1$s</string>
     <string name="remove_distribution_confirm">Remove %1$s, with its desktop, apps, LINDA and home folder? The files can\'t be recovered.</string>

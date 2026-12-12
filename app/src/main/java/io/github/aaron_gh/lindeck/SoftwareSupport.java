@@ -25,7 +25,8 @@ final class SoftwareSupport {
     static final String SCRIPT = "/run/lindeck/distro/software.py";
     /** Assets software.py and the session launcher use. */
     private static final String[] ASSETS = {"software.py", "distro.sh", "app-compat.sh", "launch.sh", "launcher.py",
-            "braille-setup.sh", "lindeck-brl.c", "brltty-hid.c", "brltty-hid.h", "brltty-hid.ktb"};
+            "braille-setup.sh", "lindeck-brl.c", "brltty-hid.c", "brltty-hid.h", "brltty-hid.ktb",
+            "windows-setup.sh", "agm-setup.sh", "gpu-setup.sh", "lindeck-dxvk.sh", "nvda-speech.py", "nvdaControllerClient32.dll", "nvdaControllerClient64.dll"};
 
     static final class Package {
         final String name;

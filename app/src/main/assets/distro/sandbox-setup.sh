@@ -49,14 +49,50 @@ if [ "$MODE" = gvisor ]; then
 fi
 
 # systemd in a sandbox: no kernel modules, sysctl, udev or consoles. Fenrir is started by the
-# console session (console-host.py), not as a service.
+# console session (console-host.py), not as a service. /tmp is the sandbox's tmpfs already, with
+# the X socket folder of LinDeck's X server mounted in it (GVisor.java): systemd's tmp.mount would
+# hide that.
 if [ -d /etc/systemd/system ]; then
 	for unit in systemd-udevd.service systemd-udevd-control.socket systemd-udevd-kernel.socket \
 		systemd-sysctl.service systemd-modules-load.service run-lock.mount console-getty.service \
-		getty@tty1.service fenrir.service; do
+		getty@tty1.service fenrir.service tmp.mount; do
 		ln -sfn /dev/null "/etc/systemd/system/$unit"
 	done
+	systemctl stop tmp.mount 2>/dev/null
 fi
+
+# LinDeck's seat (VirtualSeat.java, desktops.sh): LinDeck's logind (lindeck-logind.py) has the name
+# org.freedesktop.login1 on this system bus and gives the Wayland compositor its devices; systemd's
+# has no seat or session to manage in the sandbox.
+if [ -d /etc/systemd/system ]; then
+	ln -sfn /dev/null /etc/systemd/system/systemd-logind.service
+	systemctl stop systemd-logind.service 2>/dev/null
+fi
+mkdir -p /etc/dbus-1/system.d
+cat >/etc/dbus-1/system.d/lindeck-logind.conf <<'EOF'
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<!-- LinDeck: LinDeck's logind (lindeck-logind.py), run by the session's user. -->
+<busconfig>
+  <policy context="default">
+    <allow own="org.freedesktop.login1"/>
+    <allow send_destination="org.freedesktop.login1"/>
+  </policy>
+</busconfig>
+EOF
+dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig 2>/dev/null
+# The folders of the session's files, which LinDeck's logind writes for sd-login, and of LINDA's key
+# helper's socket (linda-keyd): the session user's. This file's name comes before systemd.conf's,
+# whose lines for the same folders it overrides.
+mkdir -p /etc/tmpfiles.d
+cat >/etc/tmpfiles.d/lindeck-logind.conf <<'EOF'
+# LinDeck: LinDeck's logind and linda-keyd, run by the session's user.
+d /run/systemd/sessions 0755 user user -
+d /run/systemd/users 0755 user user -
+d /run/systemd/seats 0755 user user -
+d /run/linda-keyd 0755 user user -
+EOF
+systemd-tmpfiles --create /etc/tmpfiles.d/lindeck-logind.conf 2>/dev/null
 
 # Docker: image layers on app storage need the vfs storage driver (overlayfs needs device nodes and
 # trusted.* attributes); there are no iptables or bridges, so containers use --network host.

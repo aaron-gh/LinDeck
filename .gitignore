@@ -3,6 +3,7 @@ build/
 local.properties
 third_party/
 native/proot/out/
+native/turnip/out/
 *.iml
 .idea/
 .kotlin/

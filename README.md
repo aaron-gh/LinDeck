@@ -7,7 +7,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 ## Features
 
 - Three modes for each installation: proot (the fastest desktop and screen reader), hybrid (the desktop under proot; systemd, Docker and system services in a gVisor sandbox) and gVisor (everything in the sandbox, with systemd, Docker, Flatpak, Snap and Linux namespaces).
-- Debian 13, Ubuntu 26.04 LTS or Fedora 45, each installed separately, with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma desktop (Plasma on Debian and Ubuntu only).
+- Debian 13, Ubuntu 26.04 LTS or Fedora 45, each installed separately, with the MATE, Xfce, LXQt, i3, GNOME Flashback or KDE Plasma (X11) desktop (Plasma X11 on Debian and Ubuntu only), or the Sway, KDE Plasma (Wayland) and GNOME Shell desktops, which run as Wayland display servers on a display, keyboard and pointer LinDeck emulates.
 - Arch Linux ARM and Gentoo stage 3 as base systems, for users who build their system themselves, with a root shell in **Terminal**. LinDeck's session starts the desktop you install; on Arch Linux ARM, LinDeck can also install its own desktop.
 - NixOS 26.11 in gVisor mode, with NixOS's init and systemd, configured in `/etc/nixos/configuration.nix` with LinDeck's NixOS module. **Install LinDeck's Desktop** adds MATE, Orca and Firefox; **Build LINDA** builds LINDA's own Nix package.
 - LINDA, the NVDA screen reader for Linux, downloaded ready to run or built on the phone, or Orca. A console mode runs a shell with the Fenrir screen reader.
@@ -19,11 +19,16 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 - USB security keys (FIDO2, U2F) work in Linux browsers and programs for two-step sign-in and passkeys.
 - **Terminal**: a root shell whose output the Android screen reader reads, with command history.
 - Linux sound plays through Android, and Linux programs record from Android audio input devices, with a choice of device and audio source (Microphone, Camcorder, Unprocessed and others).
+- LinDeck's X server is Termux:X11's, built in, in every mode: it draws into **Desktop View** and supports DRI3, so Vulkan and OpenGL (Zink) programs use the GPU with GPU support.
+- The Wayland desktops run as display servers on a display, keyboard and pointer LinDeck emulates, in every mode, on the GPU with GPU support (gVisor installations included); LINDA takes their keys through its key helper, linda-keyd, which LinDeck starts with the session.
 - **Desktop View** shows the desktop on the phone's screen, with touch as a touchpad or direct pointing, and a connected mouse.
 - Android's Files app and file pickers show the Linux home folder. With All files access, Linux has the phone's storage at `/sdcard`.
 - Clipboard sync: text copied in Linux goes to the Android clipboard, and Android text goes to Linux.
 - The **Software** screen installs the distribution's apps, package files and AppImages. `sudo` works in a terminal.
 - x86_64 Linux programs and AppImages run through box64, after **Install x86_64 Support** on the **Software** screen (not on Arch Linux ARM, Gentoo or in gVisor installations).
+- Windows programs run in Wine for 64-bit ARM (Hangover), with FEX and box64 for x86 code, after **Install Windows Support** (Debian and Ubuntu). Programs that speak through NVDA's controller library speak through Speech Dispatcher. **Install Audiogame Manager** adds Stormux's installer for Windows audio games.
+- Game controllers connected to the phone are Xbox 360 controllers in Linux, for SDL games and Wine.
+- On phones with an Adreno GPU, **Install GPU Support** installs Turnip, Mesa's Vulkan driver, for Vulkan programs and DXVK in Wine.
 - LinDeck updates itself from GitHub releases, with a choice of stable releases or development builds.
 
 ## Requirements
@@ -56,15 +61,20 @@ LinDeck is licensed under the GNU General Public License, version 3 or later. It
 - PulseAudio libraries and modules (LGPL-2.1-or-later), built by GameNative, from VoxDeck.
 - zstd-jni (BSD-2-Clause), for the NixOS image.
 - The gesture recognizer of VoxDeck, from Portputer (Apache-2.0).
+- Termux:X11 (GPL-3.0), LinDeck's X server, built from the source `native/lorie/fetch.sh` fetches, with the X.Org server and libraries it includes.
+- The nvdaControllerClient DLLs of nvda2speechd by Rastislav Kish (LGPL-2.1-only), built by `native/wine/build.sh`.
 
 ## For developers
 
 To build LinDeck:
 
 ```
+native/lorie/fetch.sh        # Termux:X11's source (the X server), which Gradle builds with the app
 native/proot/build.sh        # proot and its loader, from third_party/ (see native/proot/SOURCES.md)
 native/gvisor/build.sh       # gVisor for hybrid and gVisor installations (Go and the NDK; see native/gvisor/SOURCES.md)
-native/hid/build.sh          # liblindeck-hid.so, USB security keys as hidraw devices in Linux (Docker; see native/hid/lindeck-hid.c)
+native/hid/build.sh          # liblindeck-hid.so: USB security keys as hidraw devices, game controllers as evdev devices, executable page copies for Wine (Docker; see native/hid)
+native/wine/build.sh         # nvdaControllerClient32.dll and nvdaControllerClient64.dll for Windows support (Docker)
+native/turnip/build.sh       # Turnip with KGSL support for Install GPU Support (Docker; CI: .github/workflows/turnip.yml)
 tools/linda-build/build.sh   # LINDA for Install LINDA, in the distribution's arm64 container (CI: .github/workflows/linda.yml)
 ./gradlew :app:assembleDebug     # or :app:assembleRelease
 ./gradlew :app:testDebugUnitTest

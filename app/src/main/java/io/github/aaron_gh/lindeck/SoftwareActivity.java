@@ -92,6 +92,9 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         findViewById(R.id.install_appimage).setOnClickListener(v -> pickAppImage.launch(new String[]{"*/*"}));
         findViewById(R.id.install_x86).setOnClickListener(v -> run("x86-support"));
         findViewById(R.id.install_braille).setOnClickListener(v -> run("braille-support"));
+        findViewById(R.id.install_windows).setOnClickListener(v -> run("windows-support"));
+        findViewById(R.id.install_agm).setOnClickListener(v -> run("audiogame-manager"));
+        findViewById(R.id.install_gpu).setOnClickListener(v -> run("gpu-support"));
         showSupportButtons();
         updateButtons();
 
@@ -186,6 +189,12 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
                 getString(R.string.software_install_x86), true);
         Jobs.button(findViewById(R.id.install_braille), SessionService.softwareKey("braille-support"),
                 getString(R.string.software_install_braille), true);
+        Jobs.button(findViewById(R.id.install_windows), SessionService.softwareKey("windows-support"),
+                getString(R.string.software_install_windows), true);
+        Jobs.button(findViewById(R.id.install_agm), SessionService.softwareKey("audiogame-manager"),
+                getString(R.string.software_install_agm), true);
+        Jobs.button(findViewById(R.id.install_gpu), SessionService.softwareKey("gpu-support"),
+                getString(R.string.software_install_gpu), true);
     }
 
     /** Each support button is shown until what it installs is installed. */
@@ -193,6 +202,16 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         findViewById(R.id.install_x86).setVisibility(box64Installed() || !paths.distribution.hasX86Support()
                 ? View.GONE : View.VISIBLE);
         findViewById(R.id.install_braille).setVisibility(Braille.installed(paths) ? View.GONE : View.VISIBLE);
+        boolean windows = paths.distribution.hasWindowsSupport();
+        findViewById(R.id.install_windows).setVisibility(windows && !installed("usr/bin/wine") ? View.VISIBLE : View.GONE);
+        findViewById(R.id.install_agm).setVisibility(windows && !installed("opt/audiogame-manager/audiogame-manager.sh")
+                ? View.VISIBLE : View.GONE);
+        findViewById(R.id.install_gpu).setVisibility(paths.distribution.hasGpuSupport()
+                && !installed("usr/local/lib/lindeck-turnip/libvulkan_freedreno.so") ? View.VISIBLE : View.GONE);
+    }
+
+    private boolean installed(String path) {
+        return new File(paths.rootfs, path).isFile();
     }
 
     private boolean box64Installed() {

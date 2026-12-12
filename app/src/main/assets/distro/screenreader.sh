@@ -3,7 +3,8 @@
 # Its own tracer keeps applications' system calls (Firefox's especially) from delaying it.
 # Arguments: linda|orca|cthulhu [arguments for the screen reader].
 ENV=/tmp/runtime-user/lindeck-session.env
-for _ in $(seq 100); do
+# On LinDeck's seat desktop.sh writes it once the compositor is up.
+for _ in $(seq 300); do
 	[ -f "$ENV" ] && break
 	sleep 0.2
 done

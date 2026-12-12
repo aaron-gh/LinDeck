@@ -71,6 +71,25 @@ final class Settings {
         SandFlyKeys.update();
     }
 
+    /** Desktop View's touch mode: VIEW (touches stay with the screen reader), TOUCHPAD or DIRECT. */
+    static String viewMode(Context c) {
+        return prefs(c).getString("view_mode", "VIEW");
+    }
+
+    static void setViewMode(Context c, String mode) {
+        prefs(c).edit().putString("view_mode", mode).apply();
+    }
+
+    /** Game controllers go to Linux while keyboard capture is active ({@link Gamepads}). */
+    static boolean gamepads(Context c) {
+        return prefs(c).getBoolean("gamepads", true);
+    }
+
+    static void setGamepads(Context c, boolean on) {
+        prefs(c).edit().putBoolean("gamepads", on).apply();
+        Gamepads.update();
+    }
+
     static void setCaptureEnabled(Context c, boolean on) {
         prefs(c).edit().putBoolean("capture", on).apply();
         SandFlyKeys.update();
@@ -91,9 +110,10 @@ final class Settings {
     /** Desktop IDs in desktops.sh, with the program that shows each is installed. */
     /** The user's ~/.xsession (desktops.sh: custom). */
     static final String CUSTOM_DESKTOP = "custom";
-    static final String[] DESKTOPS = {"mate", "xfce", "lxqt", "i3", "gnome", "kde"};
+    static final String[] DESKTOPS = {"mate", "xfce", "lxqt", "i3", "gnome", "kde", "sway", "plasma", "gnome-shell"};
     static final String[] DESKTOP_BINARIES = {"mate-session", "startxfce4", "startlxqt", "i3", "gnome-session",
-            "startplasma-x11"};
+            "startplasma-x11", "sway", "startplasma-wayland",
+            "gnome-shell"};
 
     /** The distribution sessions, setup, Software, Terminal and Root command use. */
     static Installation distribution(Context c) {

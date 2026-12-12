@@ -52,6 +52,12 @@
     <string name="job_software_x86">Installing x86_64 Support</string>
     <string name="job_software_x86_done">x86_64 support is installed.</string>
     <string name="job_software_braille">Installing Braille Display Support</string>
+    <string name="job_software_windows">Installing Windows Support</string>
+    <string name="job_software_windows_done">Windows support is installed. Restart the session to use speech from Windows programs.</string>
+    <string name="job_software_agm">Installing Audiogame Manager</string>
+    <string name="job_software_agm_done">Audiogame Manager is installed.</string>
+    <string name="job_software_gpu">Installing GPU Support</string>
+    <string name="job_software_gpu_done">GPU support is installed. Restart the session to use it.</string>
     <string name="job_software_braille_done">Braille display support is installed. Restart the session to use it.</string>
     <string name="job_step_copy">Copying the file</string>
 

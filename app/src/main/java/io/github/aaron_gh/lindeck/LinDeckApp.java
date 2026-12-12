@@ -8,9 +8,10 @@ import android.os.Looper;
 
 /**
  * Tracks whether a LinDeck activity is in front, for keyboard capture with Keyboard Capture in Other
- * Apps off, and passes the Android clipboard to Linux when a LinDeck window gets input focus.
+ * Apps off, and passes the Android clipboard to Linux when a LinDeck window gets input focus. A
+ * LorieApp: the X server's display ({@link XServer}) needs it.
  */
-public class LinDeckApp extends Application {
+public class LinDeckApp extends com.termux.x11.LorieApp {
     /** Time without a resumed activity before LinDeck counts as left, so switching screens doesn't count. */
     private static final long LEAVE_DELAY_MS = 500;
 
@@ -32,6 +33,10 @@ public class LinDeckApp extends Application {
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override
             public void onActivityResumed(Activity a) {
+                if (a instanceof com.termux.x11.MainActivity) {
+                    XServer.display = a;
+                    main.postDelayed(LinDeckApp::updateRegion, 300);
+                }
                 resumed++;
                 main.removeCallbacks(leave);
                 setInFront(true);
@@ -39,6 +44,10 @@ public class LinDeckApp extends Application {
 
             @Override
             public void onActivityPaused(Activity a) {
+                if (a == XServer.display) {
+                    XServer.display = null;
+                    updateRegion();
+                }
                 if (--resumed <= 0) {
                     resumed = 0;
                     main.postDelayed(leave, LEAVE_DELAY_MS);
@@ -80,5 +89,19 @@ public class LinDeckApp extends Application {
         inFront = front;
         if (!front && !Settings.captureInOtherApps(this)) KeyForwardService.onCaptureChanged(false);
         SandFlyKeys.update();
+    }
+
+    /** The display activity's notification (Termux:X11's options) isn't shown. */
+    @Override
+    public void onActivityResumed(com.termux.x11.MainActivity activity) {
+    }
+
+    @Override
+    public void onActivityPaused() {
+    }
+
+    private static void updateRegion() {
+        KeyForwardService s = KeyForwardService.instance();
+        if (s != null) s.applyRegion();
     }
 }

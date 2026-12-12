@@ -10,6 +10,7 @@ import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityWindowInfo;
 
@@ -69,6 +70,7 @@ public class KeyForwardService extends AccessibilityService {
         applyRegion();
         Log.line("LinDeck Keyboard connected");
         SandFlyKeys.update();
+        Gamepads.update();
     }
 
     @Override
@@ -82,7 +84,7 @@ public class KeyForwardService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (GesturePadActivity.showing == null && DesktopViewActivity.showing == null) return;
+        if (GesturePadActivity.showing == null && DesktopViewActivity.showing == null && XServer.display == null) return;
         int t = event.getEventType();
         if (t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || t == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             main.removeCallbacks(reassert);
@@ -99,8 +101,35 @@ public class KeyForwardService extends AccessibilityService {
         return new java.io.File(getFilesDir(), "run/key-timing").exists();
     }
 
+    /**
+     * Android 14 and later: joystick motion (sticks, triggers) comes to this service instead of the
+     * app in front while [on], for {@link Gamepads}.
+     */
+    void setJoystickCapture(boolean on) {
+        if (android.os.Build.VERSION.SDK_INT < 34) return;
+        main.post(() -> {
+            AccessibilityServiceInfo info = getServiceInfo();
+            if (info == null) return;
+            int sources = on ? InputDevice.SOURCE_JOYSTICK : 0;
+            if (info.getMotionEventSources() == sources) return;
+            try {
+                info.setMotionEventSources(sources);
+                setServiceInfo(info);
+            } catch (RuntimeException e) {
+                Log.line("Game controllers: sticks and triggers go to Android: " + e.getMessage());
+            }
+        });
+    }
+
+    @Override
+    public void onMotionEvent(MotionEvent e) {
+        Gamepads.motion(e);
+    }
+
     @Override
     protected boolean onKeyEvent(KeyEvent e) {
+        // Game controllers' buttons, while controllers go to Linux.
+        if (Gamepads.key(e)) return true;
         long received = android.os.SystemClock.uptimeMillis();
         boolean timing = timing();
         if (!fromKeyboard(e) && !(timing && e.getDeviceId() == KeyCharacterMap.VIRTUAL_KEYBOARD)) {
@@ -163,7 +192,7 @@ public class KeyForwardService extends AccessibilityService {
     void applyRegion() {
         GesturePadActivity pad = GesturePadActivity.showing;
         DesktopViewActivity view = DesktopViewActivity.showing;
-        Rect area = pad != null ? pad.touchArea() : view != null ? view.touchArea() : null;
+        Rect area = pad != null ? pad.touchArea() : view != null ? view.touchArea() : XServer.touchArea();
         if (area == null) {
             clearRegion();
             return;

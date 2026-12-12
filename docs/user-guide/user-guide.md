@@ -102,6 +102,7 @@ Differences between distributions:
 
 - KDE Plasma is available on Debian and Ubuntu only. Fedora 45 and Arch Linux have Plasma 6.8, which has no X11 session.
 - x86_64 support isn't available on Arch Linux ARM and Gentoo, which have no box64 package, or in gVisor installations (including NixOS).
+- Windows support is available on Debian and Ubuntu, in proot and hybrid installations.
 - LinDeck builds Fenrir from its source into `/opt/fenrir`, with a change that lets it read LinDeck's keys without an X server, and with the Go toolchain its build script downloads (about 70 MB, deleted after the build). On Gentoo, install dev-vcs/git, dev-libs/libevdev, x11-libs/libX11, dev-libs/libvterm, media-libs/alsa-lib, x11-libs/libxkbcommon, x11-misc/xkeyboard-config and app-accessibility/speech-dispatcher with emerge first.
 - **Build LINDA** isn't available on Gentoo. On NixOS it builds LINDA's own Nix package; see [](#screen-readers-build).
 - Console mode isn't available on NixOS: nixpkgs has no package of the Fenrir screen reader.
@@ -112,7 +113,7 @@ Differences between distributions:
 Each distribution can be installed in three modes. Each installation has its own folder, home folder and settings, so the same distribution can be installed in all three.
 
 - **proot**: everything runs under proot. The desktop and the screen reader respond fastest. There is no systemd, Docker, Flatpak, Snap or other program that needs Linux namespaces.
-- **Hybrid**: the desktop, the screen reader and desktop apps run under proot, at proot's speed. Flatpak and Snap apps don't run in a hybrid installation. systemd and the system services (the D-Bus system bus, logind, polkit, udisks, Docker) run in a gVisor sandbox. Desktop programs use the sandbox's system bus, so `systemctl` works in a terminal. Package installs (`sudo`, the **Software** screen, **Terminal** and **Root command**) run in the sandbox, so file owners are real and package scripts start their services.
+- **Hybrid**: the desktop, the screen reader and desktop apps run under proot, at proot's speed. Flatpak and Snap apps don't run in a hybrid installation. systemd and the system services (the D-Bus system bus, polkit, udisks, Docker) run in a gVisor sandbox. Desktop programs use the sandbox's system bus, so `systemctl` works in a terminal. Package installs (`sudo`, the **Software** screen, **Terminal** and **Root command**) run in the sandbox, so file owners are real and package scripts start their services.
 - **gVisor**: everything runs in a gVisor sandbox with systemd, Linux namespaces and cgroups: Docker, `sudo`, bubblewrap and Snap work as on a computer. The screen reader responds more slowly: on a Galaxy Z Fold7, speech for a menu starts about 130 ms after Alt+F1, against 85 ms with proot.
 
 | | proot | Hybrid | gVisor |
@@ -123,6 +124,9 @@ Each distribution can be installed in three modes. Each installation has its own
 | Flatpak apps | no | no | yes |
 | Snap packages (Ubuntu) | no | no | yes |
 | x86_64 programs (box64) | yes | in the desktop | no |
+| Windows programs (Wine) | yes | in the desktop | no |
+| Game controllers | yes | in the desktop | no |
+| GPU (Turnip) | yes | in the desktop | no |
 
 The sandbox runs while a session runs, and for tasks such as package installs. Stopping the session stops systemd and its services.
 
@@ -148,7 +152,7 @@ NixOS runs in gVisor mode only: its programs are in `/nix/store`, and its init m
 
 On Arch Linux ARM, Gentoo and NixOS, LinDeck can start a desktop you installed yourself.
 
-1. In **Terminal**, install the desktop and the programs LinDeck's session needs: TigerVNC's X server (Xvnc), xkbcomp, xauth, xdpyinfo, setxkbmap, D-Bus, Python with Python Xlib, and Orca for speech. On Arch Linux ARM: `pacman -S tigervnc xorg-xkbcomp xorg-xauth xorg-xdpyinfo xorg-setxkbmap dbus python python-xlib orca`. On Gentoo, the packages are `net-misc/tigervnc` (with the `server` USE flag), `x11-apps/xkbcomp`, `x11-apps/xauth`, `x11-apps/xdpyinfo`, `x11-apps/setxkbmap`, `sys-apps/dbus`, `dev-python/python-xlib` and `app-accessibility/orca`. On NixOS, **Set Up LinDeck's Session** adds these to the system; add the desktop to `/etc/nixos/configuration.nix`, for example `services.xserver.desktopManager.xfce.enable = true;`, and Orca with `services.orca.enable = true;`.
+1. In **Terminal**, install the desktop and the programs LinDeck's session needs: xkbcomp, xauth, xdpyinfo, setxkbmap, D-Bus, Python with Python Xlib, and Orca for speech. On Arch Linux ARM: `pacman -S xorg-xkbcomp xorg-xauth xorg-xdpyinfo xorg-setxkbmap dbus python python-xlib orca`. On Gentoo, the packages are `x11-apps/xkbcomp`, `x11-apps/xauth`, `x11-apps/xdpyinfo`, `x11-apps/setxkbmap`, `sys-apps/dbus`, `dev-python/python-xlib` and `app-accessibility/orca`. On NixOS, **Set Up LinDeck's Session** adds these to the system; add the desktop to `/etc/nixos/configuration.nix`, for example `services.xserver.desktopManager.xfce.enable = true;`, and Orca with `services.orca.enable = true;`.
 2. In the **Distributions** tab, choose the distribution, then **Set Up LinDeck's Session**. On Arch Linux ARM and Gentoo it installs no packages: it sets up the user, sound and LinDeck's session scripts, and lists any programs that are missing. Install those, then choose the button again. On NixOS it adds LinDeck's session to the system and rebuilds it.
 3. Start the session.
 
@@ -264,9 +268,21 @@ In the **Distributions** tab, choose the distribution, and under **Desktop**, ch
 - **LXQt**: a light desktop built with Qt.
 - **i3**: a tiling window manager controlled from the keyboard.
 - **GNOME Flashback**: the GNOME panels and apps with the Metacity window manager.
-- **KDE Plasma**: the Plasma desktop. It needs more storage and memory than the others. Debian and Ubuntu only.
+- **KDE Plasma (X11 session)**: the Plasma desktop. It needs more storage and memory than the others. Debian and Ubuntu only.
+- **Sway**: a tiling Wayland desktop, controlled from the keyboard like i3, with its configuration in `~/.config/sway/config`.
+- **KDE Plasma (Wayland session)**: Plasma on Wayland, on every distribution LinDeck installs; Fedora 45 and Arch Linux ARM have only this Plasma.
+- **GNOME Shell**: the standard GNOME desktop: GNOME 48 on Debian 13, and the GNOME of Ubuntu 26.04, Fedora 45 and Arch Linux ARM.
 
-GNOME Shell, the standard GNOME desktop, isn't available: it needs Wayland or graphics acceleration, which LinDeck doesn't have.
+The Wayland desktops (Sway, KDE Plasma (Wayland session) and GNOME Shell) run as the display server, as on a PC, in proot, hybrid and gVisor installations: LinDeck gives them a display, a keyboard and a pointer of their own (`/dev/dri/card0` and `/dev/input`), and Desktop View shows the display. With GPU support they and their programs draw on the GPU, in every mode (see [](#gpu)); without it, with the processor. X11 programs run in them through Xwayland. The other desktops run on LinDeck's X server in every mode.
+
+Keys reach the screen reader on the Wayland desktops:
+
+- **LINDA**: LinDeck starts LINDA's key helper, linda-keyd, with the session. LINDA takes the keyboard through it, keeps its own commands and passes the other keys on to the desktop, as on a computer.
+- **Orca**: on GNOME Shell, GNOME passes keys to Orca.
+
+The clipboard is shared with Android as on the other desktops.
+
+In proot installations, the session of GNOME Shell and KDE Plasma has a D-Bus system bus of its own, without system services such as NetworkManager or UPower, so the network, power and user settings in their panels and settings don't work. In hybrid and gVisor installations, LinDeck's own logind takes the place of systemd-logind in the sandbox, for every desktop. In hybrid installations, GNOME Shell and KWin themselves use a bus of their own too, since the sandbox's can't pass them their devices: GNOME Shell's panel has no network or power settings there, while the programs they start, KDE Plasma's panel among them, use the sandbox's.
 
 ### Remove a desktop {#sessions-remove-desktop}
 
@@ -303,7 +319,7 @@ If the distribution's packages are older than the ones LINDA was built with, **I
 
 **Build LINDA** builds LINDA from its source on the phone, with the newest LINDA source. On Arch Linux ARM and NixOS, it is the way to get LINDA. It isn't available on Gentoo.
 
-On NixOS, **Build LINDA** builds LINDA's own Nix package (the flake at github:getlinda/linda, at its newest commit) into the Nix profile `/nix/var/nix/profiles/linda`. It downloads about 1.7 GB from cache.nixos.org, builds LINDA's engine and Python code, and takes about two hours on a Galaxy Z Fold7. LINDA's package doesn't run its tests here: the tests of its key capture helper need a socket feature the gVisor sandbox doesn't have, and LinDeck doesn't use that helper.
+On NixOS, **Build LINDA** builds LINDA's own Nix package (the flake at github:getlinda/linda, at its newest commit) into the Nix profile `/nix/var/nix/profiles/linda`. It downloads about 1.7 GB from cache.nixos.org, builds LINDA's engine and Python code, and takes about two hours on a Galaxy Z Fold7. LINDA's package doesn't run its tests here: the tests of its key capture helper need a socket feature the gVisor sandbox doesn't have, and LinDeck doesn't use that helper on NixOS.
 
 1. Install Linux and the desktop first. See [](#setup-install).
 2. In the **Linux** tab, choose **Build LINDA**.
@@ -422,6 +438,16 @@ To sign in, touch the key when the site or program asks. While a session runs, A
 - In gVisor installations, LinDeck sets a Flatpak override for every app (`flatpak override --system --show` lists it), so that Flatpak apps get the keys.
 - NFC and Bluetooth security keys, and a phone as a passkey (sign-in with a QR code), don't work in Linux.
 
+## Game controllers {#game-controllers}
+
+While a session runs and keyboard capture is on, game controllers connected to the phone (Bluetooth or USB) are Xbox 360 controllers in Linux: SDL games, Wine (XInput and DirectInput) and other programs see them in `/dev/input`. The first controller is `/dev/input/event64`, the next `/dev/input/event65`.
+
+- The buttons, the d-pad, both sticks and both triggers work. Controllers whose triggers are buttons press the trigger all the way.
+- On Android 14 and later, sticks and triggers reach Linux while any app is in front. On Android 12 and 13, they reach Linux only while Desktop View is in front; buttons reach Linux in every app.
+- While keyboard capture is off, or with **Game Controllers to Linux** off in the **Input** tab, controllers go to Android.
+- Programs that use udev to find controllers don't find these; SDL looks in `/dev/input`, which LinDeck sets with `SDL_JOYSTICK_DISABLE_UDEV=1` in the session.
+- Rumble and the controller's lights don't work.
+
 ## Gestures {#gestures}
 
 The Gesture Pad turns touch gestures into keys and commands for Linux. It covers the whole screen, and touches reach it while TalkBack or SandFly is on.
@@ -440,7 +466,7 @@ In every gesture profile, swipe right and left with three fingers for the next a
 
 Desktop View shows the Linux desktop on the phone's screen, for sighted help or for people who use the screen. Linux runs the same whether Desktop View is open or not.
 
-To open it, choose **Desktop View** in the **Session** tab. The **Touch** button at the top switches between:
+To open it, choose **Desktop View** in the **Session** tab. **Desktop View Touch**, below it, switches between:
 
 - **View only**: touches go to your Android screen reader.
 - **Touchpad**: drag to move the pointer. Tap to click, tap with two fingers to right-click, and drag with two fingers to scroll. To drag, touch and hold, then move.
@@ -449,6 +475,10 @@ To open it, choose **Desktop View** in the **Session** tab. The **Touch** button
 A Bluetooth or USB mouse works over the picture: move the pointer, click with any button and scroll with the wheel.
 
 Linux apps receive touch as a mouse. Gestures for touch screens, such as pinch to zoom, aren't available.
+
+The desktop has the size of the **Screen size** setting, 1920×1080 by default, whatever the size of the phone's screen; Desktop View scales it to fit. To leave Desktop View, use Android's Back gesture or button.
+
+LinDeck's X server is Termux:X11's, built into LinDeck. It draws the desktop into Desktop View and lets programs use the GPU (see [](#gpu)). It serves gVisor installations too, where programs draw with the processor. The Wayland desktops have no X server: Desktop View shows their display and has a **Touch** button at the top (see [](#sessions-desktop)).
 
 ## Files and clipboard {#files}
 
@@ -491,6 +521,9 @@ Each distribution has thousands of apps. To install and remove them, choose **So
 - **Install .deb File** (Debian and Ubuntu), **Install .rpm File** (Fedora) or **Install .pkg.tar.zst File** (Arch Linux ARM) installs a package file from the phone's storage.
 - **Install AppImage** installs an AppImage for 64-bit ARM or x86_64. An x86_64 AppImage installs x86_64 support first if it isn't installed.
 - **Install x86_64 Support** installs box64, and on Debian and Ubuntu adds amd64 packages to apt. The button is hidden once box64 is installed, on Arch Linux ARM, and in gVisor installations.
+- **Install Windows Support** installs Wine for Windows programs. See [](#windows).
+- **Install Audiogame Manager** installs Audiogame Manager, which installs and starts Windows audio games, and Windows support first if it isn't installed. See [](#audiogame-manager).
+- **Install GPU Support** installs the Vulkan driver for the phone's GPU. See [](#gpu).
 - **Update All Packages** updates the distribution and every app.
 
 Installs and removals show at the top of the **Software** screen with a progress bar. While a package installs or is removed, the list shows it as "installing" or "removing". See [](#getting-started-tasks).
@@ -507,6 +540,38 @@ With x86_64 support installed, programs for 64-bit x86 computers run through box
 - With x86_64 support, `apt update` also downloads the amd64 package lists, about 10 MB.
 
 Flatpak apps, and Snap packages on Ubuntu, run only in gVisor installations (see [](#setup-mode)).
+
+### Windows programs {#windows}
+
+**Install Windows Support** in the **Software** screen installs Wine from the Hangover project, built for 64-bit ARM: Wine itself runs without translation, and only the Windows program's code is translated, by FEX for 64-bit programs and by box64 for 32-bit programs. It also installs Wine Mono for .NET programs, and winetricks. It's available on Debian 13 and Ubuntu 26.04, in proot and hybrid installations, and takes about 1.2 GB.
+
+- To start a Windows program, run `wine program.exe` in a terminal, or open the `.exe` file in the file manager. Installers run the same way.
+- The first Windows program creates the Wine folder `~/.wine` (drive C:), which takes about 30 seconds.
+- To run a 32-bit program with FEX instead of box64, start it with `HODLL=libwow64fex.dll wine program.exe`.
+- Windows programs that speak through NVDA (many audio games, with their `nvdaControllerClient.dll`) speak through Speech Dispatcher: Wine loads LinDeck's version of the library in place of the program's own. Restart the session after **Install Windows Support** for this.
+- Windows programs that use SAPI, the Windows text-to-speech, need a SAPI voice in Wine. Audiogame Manager installs one.
+- Game controllers work in Windows programs as Xbox 360 controllers (XInput). See [](#game-controllers).
+- Without GPU support, Windows programs draw with the processor, and 3D games run slowly or not at all. See [](#gpu).
+
+### Audiogame Manager {#audiogame-manager}
+
+Audiogame Manager, from the Stormux project, installs and starts Windows audio games in Wine. **Install Audiogame Manager** in the **Software** screen downloads it into `/opt/audiogame-manager` and adds it to the applications menu, after Windows support.
+
+- Open **Audiogame Manager** from the applications menu, or run `audiogame-manager` in a terminal. It shows its menus in yad windows.
+- The first time, it creates its own Wine folder, `~/.local/wine64`, with the Windows text-to-speech and a voice. This takes several minutes.
+- Audiogame Manager is under the Common Public Attribution License. LinDeck downloads it from its Git repository; choosing **Install Audiogame Manager** again updates it.
+
+
+### GPU {#gpu}
+
+On phones with a Snapdragon processor (an Adreno GPU), **Install GPU Support** in the **Software** screen installs Turnip, Mesa's Vulkan driver for Adreno GPUs, built with support for Android's GPU driver. It downloads about 3 MB from LinDeck's releases. It's available on Debian, Ubuntu, Fedora and Arch Linux ARM, in proot, hybrid and gVisor installations. Restart the session after the install.
+
+- Vulkan programs use the GPU. `vulkaninfo --summary` shows it, such as "Adreno (TM) 830".
+- In Wine, DXVK runs Direct3D 8, 9, 10 and 11 on the GPU. Turn it on for a Wine folder with `lindeck-dxvk` in a terminal: for `~/.wine`, or for another folder with `WINEPREFIX=~/.local/wine64 lindeck-dxvk`. `lindeck-dxvk off` turns it off.
+- OpenGL programs use the GPU through Zink, Mesa's OpenGL on Vulkan: `glxinfo -B` shows "zink Vulkan 1.4(Adreno ...)". To run a program with the processor instead, start it with `MESA_LOADER_DRIVER_OVERRIDE=llvmpipe`.
+- The Wayland desktops (see [](#sessions-desktop)) draw on the GPU, and so do their programs: OpenGL, Vulkan, and X11 programs through Xwayland. This works in gVisor installations too.
+- In gVisor installations, programs on LinDeck's X server can't share GPU memory with it: Vulkan programs there present their frames as images, and OpenGL programs draw with the processor.
+- Phones with other GPUs (Mali, PowerVR, Xclipse) don't have this button.
 
 ## Audio input {#audio-input}
 

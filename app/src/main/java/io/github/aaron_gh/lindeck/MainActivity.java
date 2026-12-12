@@ -13,6 +13,7 @@ import android.text.TextUtils;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -102,7 +103,20 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
                 .setPositiveButton(R.string.remove, (d, w) -> SessionService.request(this, SessionService.ACTION_CLEAN_LINDA_BUILD))
                 .setNegativeButton(R.string.cancel, null)
                 .show());
-        findViewById(R.id.desktop_view).setOnClickListener(v -> startActivity(new Intent(this, DesktopViewActivity.class)));
+        Button touch = findViewById(R.id.desktop_view_touch);
+        touch.setOnClickListener(v -> {
+            String[] modes = {"VIEW", "TOUCHPAD", "DIRECT"};
+            int i = java.util.Arrays.asList(modes).indexOf(Settings.viewMode(this));
+            Settings.setViewMode(this, modes[(i + 1) % modes.length]);
+            XServer.applyTouchMode(this);
+            showViewMode(touch);
+        });
+        showViewMode(touch);
+        // With LinDeck's X server, its own display activity; with Xvnc or LinDeck's seat (Wayland
+        // desktops), LinDeck's view.
+        findViewById(R.id.desktop_view).setOnClickListener(v -> startActivity(new Intent(this,
+                XServer.useXvnc(paths) || VirtualSeat.active() ? DesktopViewActivity.class
+                        : com.termux.x11.MainActivity.class)));
         buildLinda = findViewById(R.id.build_linda);
         installLinda = findViewById(R.id.install_linda);
         runCommand = findViewById(R.id.run_command);
@@ -152,7 +166,8 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
             Settings.prefs(this).edit().putBoolean("clipboard_sync", on).apply();
             if (!on) ClipboardSync.stop();
             else if (SessionService.state() == SessionService.State.RUNNING && !Settings.console(this)) {
-                ClipboardSync.start(this, paths.vncSocket);
+                if (XServer.useXvnc(paths)) ClipboardSync.start(this, paths.vncSocket);
+                else ClipboardSync.startBridge(this, new java.io.File(paths.run, "clipboard.sock"));
             }
         });
         findViewById(R.id.copy_log).setOnClickListener(v -> {
@@ -169,6 +184,9 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         });
         captureOtherApps.setChecked(Settings.captureInOtherApps(this));
         captureOtherApps.setOnCheckedChangeListener((b, on) -> Settings.setCaptureInOtherApps(this, on));
+        CompoundButton gamepads = findViewById(R.id.gamepads);
+        gamepads.setChecked(Settings.gamepads(this));
+        gamepads.setOnCheckedChangeListener((b, on) -> Settings.setGamepads(this, on));
 
         ((RadioGroup) findViewById(R.id.session_distribution)).setOnCheckedChangeListener((g, id) -> {
             View b = g.findViewById(id);
@@ -415,5 +433,14 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
     @Override
     public void onLine(String line) {
         runOnUiThread(log::refresh);
+    }
+
+    /** Desktop View's touch mode; with Xvnc, Desktop View has its own button for it. */
+    private void showViewMode(Button touch) {
+        String mode = Settings.viewMode(this);
+        int label = "TOUCHPAD".equals(mode) ? R.string.view_mode_touchpad : "DIRECT".equals(mode)
+                ? R.string.view_mode_direct : R.string.view_mode_view;
+        touch.setText(getString(R.string.desktop_view_touch, getString(label)));
+        touch.setVisibility(XServer.useXvnc(paths) ? View.GONE : View.VISIBLE);
     }
 }

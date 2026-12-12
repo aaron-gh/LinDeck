@@ -388,6 +388,27 @@ final class GVisor {
                 .put(bind(paths.run.getAbsolutePath(), "/run/lindeck"))
                 .put(bind(paths.usbDevices.getAbsolutePath(), "/dev/bus/usb"));
         paths.usbDevices.mkdirs();
+        // LinDeck's X server (XServer) makes its socket outside the sandbox; X programs connect
+        // to it as a host socket (--host-uds). Xwayland's socket goes there too.
+        File xSockets = new File(paths.rootfs, "tmp/.X11-unix");
+        xSockets.mkdirs();
+        xSockets.setWritable(true, false);
+        mounts.put(bind(xSockets.getAbsolutePath(), "/tmp/.X11-unix"));
+        // Game controllers and LinDeck's seat (VirtualSeat), as in proot (Proot.command): the
+        // display's /dev/dri, the input devices, and their sysfs folders and udev data. gVisor's
+        // sysfs takes these mounts on folders it makes for them.
+        VirtualSeat.prepare(paths);
+        File input = new File(paths.run, "input");
+        input.mkdirs();
+        File seat = new File(paths.run, "seat");
+        mounts.put(bind(input.getAbsolutePath(), "/dev/input"))
+                .put(bind(new File(seat, "dri").getAbsolutePath(), "/dev/dri"))
+                .put(bind(new File(seat, "devices").getAbsolutePath(), "/sys/devices/lindeck"))
+                .put(bind(new File(seat, "virtual-input").getAbsolutePath(), "/sys/devices/virtual/input"))
+                .put(bind(new File(seat, "class/drm").getAbsolutePath(), "/sys/class/drm"))
+                .put(bind(new File(seat, "class/input").getAbsolutePath(), "/sys/class/input"))
+                .put(bind(new File(seat, "dev/char").getAbsolutePath(), "/sys/dev/char"))
+                .put(bind(new File(seat, "udev").getAbsolutePath(), "/run/udev"));
         if (Proot.storageAccess()) {
             for (File volume : paths.storageVolumes()) {
                 mounts.put(bind(volume.getAbsolutePath(), volume.getAbsolutePath()));

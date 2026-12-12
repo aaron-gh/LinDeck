@@ -89,6 +89,11 @@
                     android:text="@string/desktop_view" />
 
                 <Button
+                    android:id="@+id/desktop_view_touch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <Button
                     android:id="@+id/type_text"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -203,6 +208,19 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/capture_other_apps_hint" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/gamepads"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="@string/gamepads_to_linux" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/gamepads_hint" />
 
                 <Button
                     android:id="@+id/profiles"

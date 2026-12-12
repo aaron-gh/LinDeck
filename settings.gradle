@@ -14,3 +14,10 @@ dependencyResolutionManagement {
 }
 rootProject.name = "lindeck"
 include ':app'
+// LinDeck's X server: Termux:X11's :lorie module, from native/lorie/fetch.sh.
+include ':lorie', ':shell-loader:stub'
+project(':lorie').projectDir = file('third_party/termux-x11/lorie')
+project(':shell-loader:stub').projectDir = file('third_party/termux-x11/shell-loader/stub')
+// Only the folder of :shell-loader:stub; its own build file is for Termux:X11's app.
+project(':shell-loader').projectDir = file('third_party/termux-x11/shell-loader')
+project(':shell-loader').buildFileName = 'no-build-file.gradle'

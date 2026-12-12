@@ -44,13 +44,21 @@ final class KeyBridge {
         }
     }
 
-    /** True while the injector in the session is connected; keys are captured only then. */
+    /**
+     * True while the injector in the session is connected, or on LinDeck's seat (Wayland desktops)
+     * while the compositor has the keyboard open; keys are captured only then.
+     */
     static boolean connected() {
+        if (VirtualSeat.active()) return VirtualSeat.keyboardConnected();
         KeyBridge b = instance;
         return b != null && b.client != null;
     }
 
     static void send(boolean down, int evdev) {
+        if (VirtualSeat.active()) {
+            VirtualSeat.key(down, evdev);
+            return;
+        }
         KeyBridge b = instance;
         if (b == null) return;
         byte[] rec = {(byte) (down ? 1 : 0), 0, (byte) (evdev & 0xFF), (byte) ((evdev >> 8) & 0xFF)};
@@ -59,6 +67,10 @@ final class KeyBridge {
 
     /** Types text in the session: record 2, u8 0, u16 LE byte length, UTF-8 bytes (at most 65535). */
     static void sendText(String text) {
+        if (VirtualSeat.active()) {
+            VirtualSeat.type(text);
+            return;
+        }
         KeyBridge b = instance;
         if (b == null || text.isEmpty()) return;
         byte[] utf8 = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);

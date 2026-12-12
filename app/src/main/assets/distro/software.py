@@ -223,6 +223,25 @@ def braille_support():
 	return subprocess.run(["/bin/bash", "/run/lindeck/distro/braille-setup.sh"], env=APT_ENV).returncode
 
 
+def windows_support():
+	"""Installs Hangover's Wine and speech for Windows programs (windows-setup.sh)."""
+	return subprocess.run(["/bin/bash", "/run/lindeck/distro/windows-setup.sh"], env=APT_ENV).returncode
+
+
+def gpu_support():
+	"""Installs Turnip, the Vulkan driver for Adreno GPUs (gpu-setup.sh)."""
+	return subprocess.run(["/bin/bash", "/run/lindeck/distro/gpu-setup.sh"], env=APT_ENV).returncode
+
+
+def audiogame_manager():
+	"""Installs Audiogame Manager (agm-setup.sh), after Windows support."""
+	if not os.path.exists("/usr/bin/wine") or not os.path.exists("/usr/local/bin/lindeck-nvda-speech"):
+		r = windows_support()
+		if r:
+			return r
+	return subprocess.run(["/bin/bash", "/run/lindeck/distro/agm-setup.sh"], env=APT_ENV).returncode
+
+
 def x86_support():
 	"""Installs box64; on Debian and Ubuntu also adds amd64 as a dpkg architecture, for x86_64 libraries."""
 	if DISTRO == "fedora":
@@ -350,6 +369,12 @@ def main(argv):
 		return x86_support()
 	elif op == "braille-support":
 		return braille_support()
+	elif op == "windows-support":
+		return windows_support()
+	elif op == "audiogame-manager":
+		return audiogame_manager()
+	elif op == "gpu-support":
+		return gpu_support()
 	elif op == "appimage-install":
 		return appimage_install(args[0])
 	else:

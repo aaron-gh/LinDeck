@@ -1,9 +1,17 @@
 #!/bin/bash
-# The desktops LinDeck can start, under its X server (Xvnc, software rendering, no systemd).
+# The desktops LinDeck can start (no systemd). sway, plasma and gnome-shell are Wayland desktops: on
+# LinDeck's seat (LINDECK_SEAT=1, VirtualSeat.java) the compositor is the display server, on the
+# seat's display (/dev/dri/card0) with its keyboard and pointer, as on a PC; GNOME Shell and KWin get
+# the devices from lindeck-logind.py. Without the seat (gVisor installations) the compositor runs as
+# a window filling the X screen (wlroots' and KWin's X11 backends, GNOME Shell 48 as the X11 window
+# manager); keys reach it through the X server like any window's. The other desktops run under the
+# X server.
 #   desktops.sh install ID   installs the packages (as root)
 #   . desktops.sh; desktop_prepare ID; desktop_start ID   (desktop.sh, as user)
 # IDs: mate xfce lxqt i3 gnome (GNOME Flashback with Metacity) kde (Plasma, X11 session; Debian and
-# Ubuntu only), and custom: the user's own ~/.xsession (an executable file).
+# Ubuntu only), sway (Wayland), plasma (Plasma, Wayland session), and custom: the user's own
+# ~/.xsession (an executable file), and gnome-shell (GNOME Shell; without the seat Debian 13's
+# GNOME 48 only: later GNOME has no X11 mode).
 #   desktop_resolve ID   the desktop to start: ID if installed, else the first installed one, else
 #                        custom if ~/.xsession is executable (for desktops the user installed)
 . /run/lindeck/distro/distro.sh
@@ -28,6 +36,24 @@ desktop_packages() {
 	fedora:gnome | arch:gnome) echo gnome-session gnome-flashback gnome-panel metacity gnome-terminal ;;
 	# Plasma 6.8 has no X11 session; Debian and Ubuntu have an earlier Plasma.
 	debian:kde | ubuntu:kde) echo plasma-desktop plasma-workspace konsole ;;
+	debian:sway | ubuntu:sway) echo sway swaybg foot xwayland ;;
+	fedora:sway) echo sway swaybg foot xorg-x11-server-Xwayland ;;
+	arch:sway) echo sway swaybg foot xorg-xwayland ;;
+	debian:plasma | ubuntu:plasma) echo plasma-desktop plasma-workspace kwin-wayland konsole xwayland python3-gi ;;
+	fedora:plasma) echo plasma-desktop plasma-workspace kwin konsole xorg-x11-server-Xwayland python3-gobject ;;
+	arch:plasma) echo plasma-desktop plasma-workspace kwin konsole xorg-xwayland python-gobject ;;
+	debian:gnome-shell | ubuntu:gnome-shell)
+		echo gnome-shell gnome-session gnome-settings-daemon gnome-control-center nautilus gnome-text-editor \
+			gnome-console xwayland python3-gi
+		;;
+	fedora:gnome-shell)
+		echo gnome-shell gnome-session gnome-settings-daemon gnome-control-center nautilus gnome-text-editor \
+			gnome-console xorg-x11-server-Xwayland python3-gobject
+		;;
+	arch:gnome-shell)
+		echo gnome-shell gnome-session gnome-settings-daemon gnome-control-center nautilus gnome-text-editor \
+			gnome-console xorg-xwayland python-gobject
+		;;
 	esac
 }
 
@@ -40,10 +66,132 @@ desktop_binary() {
 	i3) echo i3 ;;
 	gnome) echo gnome-session ;;
 	kde) echo startplasma-x11 ;;
+	sway) echo sway ;;
+	plasma) echo startplasma-wayland ;;
+	gnome-shell) echo gnome-shell ;;
 	esac
 }
 
-DESKTOP_IDS="mate xfce lxqt i3 gnome kde"
+DESKTOP_IDS="mate xfce lxqt i3 gnome kde sway plasma gnome-shell"
+
+# A D-Bus system bus of the session's user, in proot installations (no systemd), for desktops that
+# need one (GNOME Shell, KWin). Any user may own and call any name; no services are started on
+# demand. Hybrid and gVisor installations have the sandbox's.
+lindeck_system_bus() {
+	[ "${LINDECK_MODE:-}" = hybrid ] && return
+	dbus-send --system --dest=org.freedesktop.DBus --print-reply / org.freedesktop.DBus.ListNames >/dev/null 2>&1 && return
+	local conf="$XDG_RUNTIME_DIR/lindeck-system-bus.conf"
+	cat >"$conf" <<'CONF'
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>system</type>
+  <listen>unix:path=/run/dbus/system_bus_socket</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow user="*"/>
+    <allow own="*"/>
+    <allow send_destination="*"/>
+    <allow receive_sender="*"/>
+  </policy>
+</busconfig>
+CONF
+	mkdir -p /run/dbus
+	rm -f /run/dbus/system_bus_socket
+	dbus-daemon --config-file="$conf" --fork >/dev/null
+}
+
+# LinDeck's logind (lindeck-logind.py) on the session's system bus, for GNOME Shell and KWin on the
+# seat, and for every desktop in hybrid and gVisor installations, whose sandbox has systemd's
+# masked (sandbox-setup.sh); it writes the session's files in /run/systemd for sd-login.
+lindeck_logind() {
+	dbus-send --system --dest=org.freedesktop.login1 --print-reply /org/freedesktop/login1 \
+		org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && return
+	lindeck_system_bus
+	python3 /run/lindeck/distro/lindeck-logind.py &
+	for _ in $(seq 50); do
+		dbus-send --system --dest=org.freedesktop.login1 --print-reply /org/freedesktop/login1 \
+			org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && return
+		sleep 0.1
+	done
+	echo "LinDeck's logind did not start"
+}
+
+# A D-Bus bus of the session's own at the socket path $1, open to the session's user.
+lindeck_private_bus() {
+	cat >"$1.conf" <<CONF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>system</type>
+  <listen>unix:path=$1</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow user="*"/>
+    <allow own="*"/>
+    <allow send_destination="*"/>
+    <allow receive_sender="*"/>
+  </policy>
+</busconfig>
+CONF
+	rm -f "$1"
+	dbus-daemon --config-file="$1.conf" --fork >/dev/null
+}
+
+# Hybrid installations: the sandbox's system bus can't pass descriptors between programs outside
+# the sandbox, so LinDeck's logind can't give the compositor its devices there. The compositor
+# (liblindeck-hid.so: LINDECK_SEAT_BUS_PROGRAMS) takes a bus of the session's own as its system bus,
+# with LinDeck's logind on it; the programs it starts keep the sandbox's.
+lindeck_seat_bus() {
+	[ "${LINDECK_MODE:-}" = hybrid ] || return 0
+	local bus="$XDG_RUNTIME_DIR/lindeck-seat-bus"
+	lindeck_private_bus "$bus" || return
+	DBUS_SYSTEM_BUS_ADDRESS="unix:path=$bus" python3 /run/lindeck/distro/lindeck-logind.py --no-files &
+	for _ in $(seq 50); do
+		DBUS_SYSTEM_BUS_ADDRESS="unix:path=$bus" dbus-send --system --dest=org.freedesktop.login1 --print-reply \
+			/org/freedesktop/login1 org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && break
+		sleep 0.1
+	done
+	export LINDECK_SEAT_BUS="unix:path=$bus" LINDECK_SEAT_BUS_PROGRAMS="gnome-shell kwin_wayland"
+}
+
+# LINDA's key helper, linda-keyd, when LINDA is the screen reader: it grabs the seat's keyboard for
+# LINDA and passes on what LINDA doesn't keep, through its virtual keyboard (VirtualSeat.java). It
+# asks logind and polkit about LINDA on a bus of its own, where LinDeck's logind answers for both.
+lindeck_keyd() {
+	[ "${LINDECK_SCREEN_READER:-linda}" = linda ] || return
+	local keyd
+	# LinDeck's build of LINDA, or LINDA's Nix package on NixOS (nixos-linda.sh).
+	keyd=$(ls /opt/linda/lib/*/linda/linda-keyd /opt/linda/lib/linda/linda-keyd \
+		/nix/var/nix/profiles/linda/lib/linda/linda-keyd 2>/dev/null | head -1)
+	[ -n "$keyd" ] && [ -x "$keyd" ] || return
+	local bus="$XDG_RUNTIME_DIR/lindeck-keyd-bus"
+	lindeck_private_bus "$bus" || return
+	mkdir -p /run/linda-keyd 2>/dev/null
+	(
+		export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$bus"
+		python3 /run/lindeck/distro/lindeck-logind.py --polkit --no-files &
+		for _ in $(seq 50); do
+			dbus-send --system --dest=org.freedesktop.PolicyKit1 --print-reply /org/freedesktop/PolicyKit1/Authority \
+				org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && break
+			sleep 0.1
+		done
+		exec "$keyd"
+	) &
+}
+
+# Starts command in the background once the compositor's Wayland socket is there.
+after_wayland() {
+	(
+		for _ in $(seq 600); do
+			ls "$XDG_RUNTIME_DIR"/wayland-[0-9]* >/dev/null 2>&1 && break
+			sleep 0.1
+		done
+		export WAYLAND_DISPLAY
+		WAYLAND_DISPLAY=$(cd "$XDG_RUNTIME_DIR" && ls wayland-[0-9]* 2>/dev/null | grep -v '\.lock$' | head -1)
+		"$@"
+	) &
+}
 
 desktop_installed() {
 	if [ "$1" = custom ]; then
@@ -92,6 +240,17 @@ XML
 	gnome)
 		gsettings set org.gnome.metacity compositing-manager false 2>/dev/null
 		;;
+	gnome-shell)
+		if [ "${LINDECK_SEAT:-}" = 1 ]; then
+			# The keyboard layout (session.sh), as GNOME's input source.
+			gsettings set org.gnome.desktop.input-sources sources \
+				"[('xkb', '${XKB_DEFAULT_LAYOUT:-us}${XKB_DEFAULT_VARIANT:++$XKB_DEFAULT_VARIANT}')]" 2>/dev/null
+		else
+			# GNOME Shell takes systemd-logind to be there when /run/systemd/seats exists; in proot
+			# installations nothing runs it (hybrid installations have it in the sandbox).
+			[ "${LINDECK_MODE:-}" = hybrid ] || rm -rf /run/systemd/seats 2>/dev/null
+		fi
+		;;
 	kde)
 		grep -q '^\[Compositing\]' "$HOME/.config/kwinrc" 2>/dev/null ||
 			printf '[Compositing]\nEnabled=false\n' >>"$HOME/.config/kwinrc"
@@ -99,7 +258,79 @@ XML
 	esac
 }
 
+# Whether the session's programs can use the GPU: Turnip (gpu-setup.sh) on an Adreno GPU.
+lindeck_gpu() {
+	[ -e /dev/kgsl-3d0 ] && ls /usr/local/share/vulkan/icd.d/lindeck_turnip_icd*.json >/dev/null 2>&1
+}
+
+# The environment of a session on LinDeck's seat, in desktop.sh before it writes the session
+# environment: the compositor and its programs draw on the GPU through Zink (OpenGL on Vulkan) on
+# Turnip, with the display's render node (/dev/dri/renderD128, lindeck-drm.c) for GBM and their
+# buffers shared as DMA-BUFs; without Turnip, with the processor (Mesa's kms_swrast and llvmpipe).
+# LINDECK_GPU is 1 for the GPU.
+desktop_env_seat() {
+	unset DISPLAY
+	export XDG_SESSION_TYPE=wayland
+	# The display has no cursor plane: the compositors draw the pointer into the frame.
+	export MUTTER_DEBUG_DISABLE_HW_CURSORS=1 KWIN_FORCE_SW_CURSOR=1 WLR_NO_HARDWARE_CURSORS=1
+	if lindeck_gpu; then
+		LINDECK_GPU=1
+		export MESA_LOADER_DRIVER_OVERRIDE=zink TU_DEBUG=${TU_DEBUG:-sysmem}
+		unset LIBGL_ALWAYS_SOFTWARE GBM_ALWAYS_SOFTWARE MESA_VK_WSI_DEBUG LIBGL_DRI3_DISABLE
+	else
+		LINDECK_GPU=
+		unset MESA_LOADER_DRIVER_OVERRIDE MESA_VK_WSI_DEBUG
+		export LIBGL_ALWAYS_SOFTWARE=1 GBM_ALWAYS_SOFTWARE=1
+	fi
+}
+
+# The Wayland desktops on LinDeck's seat: the compositor on /dev/dri/card0, legacy mode setting
+# (desktop_env_seat has set the rest).
+desktop_start_seat() {
+	# Turnip on KGSL has no calibrated timestamps, which Zink's GL timer queries need: the
+	# compositors' frame timing queries fail with them, at each frame.
+	[ -n "${LINDECK_GPU:-}" ] &&
+		export MESA_EXTENSION_OVERRIDE="-GL_ARB_timer_query -GL_EXT_timer_query -GL_EXT_disjoint_timer_query"
+	lindeck_keyd
+	case "$1" in
+	sway)
+		export WLR_BACKENDS=drm,libinput WLR_DRM_DEVICES=/dev/dri/card0 WLR_DRM_NO_ATOMIC=1
+		if [ -n "${LINDECK_GPU:-}" ]; then export WLR_RENDERER=gles2; else export WLR_RENDERER=pixman; fi
+		# No logind: wlroots opens the devices itself.
+		export LIBSEAT_BACKEND=noop XDG_CURRENT_DESKTOP=sway
+		exec sway
+		;;
+	plasma)
+		export KWIN_DRM_NO_AMS=1 KWIN_DRM_DEVICES=/dev/dri/card0
+		# OpenGL compositing on the GPU, QPainter with the processor.
+		[ -n "${LINDECK_GPU:-}" ] || export KWIN_COMPOSE=Q
+		lindeck_logind
+		lindeck_seat_bus
+		exec startplasma-wayland
+		;;
+	gnome-shell)
+		export XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_DESKTOP=gnome GNOME_SHELL_SESSION_MODE=user
+		lindeck_logind
+		lindeck_seat_bus
+		# The settings daemons gnome-session starts with systemd: themes and fonts (XSettings for
+		# X11 programs), accessibility and keyboard settings, media keys, sound.
+		local d
+		for d in xsettings a11y-settings keyboard media-keys sound housekeeping; do
+			[ -x "/usr/libexec/gsd-$d" ] && after_wayland "/usr/libexec/gsd-$d"
+		done
+		# GNOME 48 needs --wayland; later GNOME runs only as a Wayland compositor.
+		if gnome-shell --help 2>&1 | grep -q -- '--wayland'; then
+			exec gnome-shell --wayland --display-server
+		fi
+		exec gnome-shell --display-server
+		;;
+	esac
+}
+
 desktop_start() {
+	if [ "${LINDECK_SEAT:-}" = 1 ]; then
+		case "$1" in sway | plasma | gnome-shell) desktop_start_seat "$1" ;; esac
+	fi
 	case "$1" in
 	mate) exec mate-session ;;
 	xfce) exec startxfce4 ;;
@@ -107,6 +338,45 @@ desktop_start() {
 	i3) exec i3 ;;
 	gnome) exec gnome-session --session=gnome-flashback-metacity --disable-acceleration-check ;;
 	kde) exec startplasma-x11 ;;
+	sway)
+		# wlroots' X11 backend, with software rendering: the X server gives no DRM device (DRI3), so
+		# Wayland programs draw with the processor too.
+		export WLR_BACKENDS=x11 WLR_RENDERER=pixman WLR_X11_OUTPUTS=1 XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway
+		export LIBGL_ALWAYS_SOFTWARE=1
+		unset MESA_LOADER_DRIVER_OVERRIDE
+		local conf="$XDG_RUNTIME_DIR/lindeck-sway.conf" user="$HOME/.config/sway/config"
+		{
+			if [ -f "$user" ]; then echo "include $user"; else echo "include /etc/sway/config"; fi
+			# The compositor's window fills the X screen.
+			echo "output X11-1 resolution ${LINDECK_GEOMETRY:-1920x1080} position 0 0"
+		} >"$conf"
+		exec sway -c "$conf"
+		;;
+	plasma)
+		# KWin's X11 backend, which it takes with DISPLAY set, with QPainter drawing; Wayland programs
+		# draw with the processor. startplasma-wayland starts KWin without a size: a kwin_wayland_wrapper
+		# ahead in PATH gives it the X screen's.
+		export XDG_SESSION_TYPE=wayland KWIN_COMPOSE=Q LIBGL_ALWAYS_SOFTWARE=1
+		unset MESA_LOADER_DRIVER_OVERRIDE
+		local size=${LINDECK_GEOMETRY:-1920x1080} real bin="$XDG_RUNTIME_DIR/lindeck-plasma-bin"
+		real=$(command -v kwin_wayland_wrapper)
+		mkdir -p "$bin"
+		printf '#!/bin/sh\nexec %s --width %s --height %s "$@"\n' "$real" "${size%x*}" "${size#*x}" >"$bin/kwin_wayland_wrapper"
+		chmod 755 "$bin/kwin_wayland_wrapper"
+		export PATH="$bin:$PATH"
+		exec startplasma-wayland
+		;;
+	gnome-shell)
+		export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_DESKTOP=gnome GNOME_SHELL_SESSION_MODE=user
+		lindeck_system_bus
+		# The settings daemons gnome-session starts with systemd: themes and fonts (XSettings),
+		# accessibility and keyboard settings, media keys, sound.
+		local d
+		for d in xsettings a11y-settings keyboard media-keys sound housekeeping; do
+			[ -x "/usr/libexec/gsd-$d" ] && "/usr/libexec/gsd-$d" &
+		done
+		exec gnome-shell --x11
+		;;
 	custom) exec "$HOME/.xsession" ;;
 	*) echo "Unknown desktop $1"; exit 1 ;;
 	esac

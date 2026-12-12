@@ -1,0 +1,50 @@
+name: Turnip build
+
+# Builds Turnip, Mesa's Vulkan driver for Adreno GPUs, with KGSL support (native/turnip/build.sh),
+# and publishes it with turnip.json, which Install GPU Support reads (gpu-setup.sh), in the
+# pre-release "turnip". LinDeck's update check reads only the latest release and "dev", so this
+# release doesn't affect it. Runs by hand: Actions > Turnip build > Run workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mesa:
+        description: Mesa release (empty for the one in native/turnip/build.sh)
+        type: string
+        default: ''
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        env:
+          MESA: ${{ inputs.mesa }}
+        run: |
+          set -euo pipefail
+          [ -n "$MESA" ] || MESA=$(sed -n 's/^mesa=\${MESA:-\(.*\)}$/\1/p' native/turnip/build.sh)
+          echo "MESA=$MESA" >> "$GITHUB_ENV"
+          MESA=$MESA sh native/turnip/build.sh
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd native/turnip/out
+          file=lindeck-turnip-$MESA.tar.zst
+          jq -n --arg mesa "$MESA" --arg file "$file" --arg sha256 "$(sha256sum "$file" | cut -d' ' -f1)" \
+            --arg built "$(date -u +%Y-%m-%d)" '{mesa: $mesa, file: $file, sha256: $sha256, built: $built}' > turnip.json
+          cat turnip.json
+          if ! gh release view turnip -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create turnip -R "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Turnip for LinDeck" \
+              --notes "Turnip, Mesa's Vulkan driver for Adreno GPUs, with KGSL support (aarch64), by native/turnip/build.sh. Install GPU Support in LinDeck downloads it; turnip.json names the archive."
+          fi
+          # The archive first, so turnip.json never names one that isn't there yet.
+          gh release upload turnip -R "$GITHUB_REPOSITORY" --clobber "$file"
+          gh release upload turnip -R "$GITHUB_REPOSITORY" --clobber turnip.json

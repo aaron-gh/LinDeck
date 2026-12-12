@@ -5,8 +5,9 @@
 
 let
   cfg = config.lindeck;
-  # LinDeck's scripts: keyinject.py (Xlib), launcher.py, brailled.py, terminal-pty.py, rootd.py.
-  python = pkgs.python3.withPackages (ps: with ps; [ python-xlib evdev dbus-python ]);
+  # LinDeck's scripts: keyinject.py (Xlib), launcher.py, brailled.py, terminal-pty.py, rootd.py,
+  # lindeck-logind.py (PyGObject).
+  python = pkgs.python3.withPackages (ps: with ps; [ python-xlib evdev dbus-python pygobject3 ]);
 in
 {
   imports = lib.optional (builtins.pathExists ./lindeck-local.nix) ./lindeck-local.nix;
@@ -82,6 +83,29 @@ in
         "systemd-udevd-varlink.socket"
         "systemd-udev-trigger.service"
         "systemd-udev-settle.service"
+        # LinDeck's logind (lindeck-logind.py) has the session and the seat's devices (VirtualSeat).
+        "systemd-logind.service"
+      ];
+
+      # LinDeck's logind, run by the session's user, has the name org.freedesktop.login1; it writes
+      # the session's files for sd-login, and linda-keyd makes its socket.
+      services.dbus.packages = [
+        (pkgs.writeTextDir "share/dbus-1/system.d/lindeck-logind.conf" ''
+          <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+           "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+          <busconfig>
+            <policy context="default">
+              <allow own="org.freedesktop.login1"/>
+              <allow send_destination="org.freedesktop.login1"/>
+            </policy>
+          </busconfig>
+        '')
+      ];
+      systemd.tmpfiles.rules = [
+        "d /run/systemd/sessions 0755 user user -"
+        "d /run/systemd/users 0755 user user -"
+        "d /run/systemd/seats 0755 user user -"
+        "d /run/linda-keyd 0755 user user -"
       ];
 
       # Not built: the NixOS manual (built on the phone) and SSH.
@@ -104,7 +128,6 @@ in
     (lib.mkIf (cfg.session.enable || cfg.desktop.enable) {
       environment.systemPackages = with pkgs; [
         python
-        tigervnc
         xauth
         xdpyinfo
         setxkbmap
