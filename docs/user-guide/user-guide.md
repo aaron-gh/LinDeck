@@ -126,7 +126,8 @@ Each distribution can be installed in three modes. Each installation has its own
 | x86_64 programs (box64) | yes | in the desktop | no |
 | Windows programs (Wine) | yes | in the desktop | no |
 | Game controllers | yes | in the desktop | no |
-| GPU (Turnip) | yes | in the desktop | no |
+| GPU (Turnip) | yes | in the desktop | Wayland desktops |
+| Steam | yes | yes | yes |
 
 The sandbox runs while a session runs, and for tasks such as package installs. Stopping the session stops systemd and its services.
 
