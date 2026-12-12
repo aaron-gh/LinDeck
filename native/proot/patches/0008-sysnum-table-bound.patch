@@ -1,0 +1,16 @@
+Ported from DroidDeck tools/proot/patches/0008-fchmodat2-openat2.patch (sysnum.c part only), GPL-3.0
+sysnum: reject a syscall number equal to the table length instead of reading past the table.
+
+diff --git a/src/syscall/sysnum.c b/src/syscall/sysnum.c
+index b5440a6..785593e 100644
+--- a/src/syscall/sysnum.c
++++ b/src/syscall/sysnum.c
+@@ -92,7 +92,7 @@ static Sysnum translate_sysnum(Abi abi, word_t sysnum)
+ 	index = sysnum - sysnums.offset;
+ 
+ 	/* Sanity checks.  */
+-	if (index > sysnums.length)
++	if (index >= sysnums.length)
+ 		return PR_void;
+ 
+ 	return sysnums.table[index];

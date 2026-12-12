@@ -1,0 +1,34 @@
+Ported from DroidDeck tools/proot/patches/0021-fake-root-real-fifo-errors.patch, GPL-3.0
+fake_id0: report the real error of mknod for FIFOs, sockets and regular files; only device nodes get a faked success.
+
+diff --git a/src/extension/fake_id0/fake_id0.c b/src/extension/fake_id0/fake_id0.c
+index 1b56b13..ce85d0b 100644
+--- a/src/extension/fake_id0/fake_id0.c
++++ b/src/extension/fake_id0/fake_id0.c
+@@ -1158,14 +1158,24 @@ static int handle_sysexit_end(Tracee *tracee, Config *config)
+ 		return 0;
+ #endif
+ 
++	case PR_mknod:
++	case PR_mknodat: {
++		/* Only device nodes need privileges: the error of a
++		 * FIFO, socket or regular file is a real one, eg. on a
++		 * file system without them.  */
++		mode_t mode = (mode_t) peek_reg(tracee, ORIGINAL,
++						sysnum == PR_mknod ? SYSARG_2 : SYSARG_3);
++		if (S_ISFIFO(mode) || S_ISSOCK(mode) || S_ISREG(mode) || (mode & S_IFMT) == 0)
++			return 0;
++		return handle_perm_err_exit_end(tracee, config, false);
++	}
++
+ 	case PR_setdomainname:
+ 	case PR_sethostname:
+ #ifndef USERLAND
+ 	case PR_setgroups:
+ 	case PR_setgroups32:
+ #endif
+-	case PR_mknod:
+-	case PR_mknodat:
+ 	case PR_capset:
+ #ifndef USERLAND
+ 	case PR_chmod:

@@ -1,0 +1,178 @@
+Ported from DroidDeck tools/proot/patches/0007-proc-self-thread-group.patch, GPL-3.0
+proc: track each tracee's thread group; /proc/self names it, /proc/thread-self is /proc/<tgid>/task/<tid>; descriptor paths are remembered per thread group.
+
+diff --git a/src/execve/exit.c b/src/execve/exit.c
+index 4130220..160f54b 100644
+--- a/src/execve/exit.c
++++ b/src/execve/exit.c
+@@ -492,7 +492,7 @@ void translate_execve_exit(Tracee *tracee)
+ 
+ 	/* Its descriptors opened with O_CLOEXEC were closed without
+ 	 * close(2), see remember_fd_path().  */
+-	forget_fd_path(tracee->pid, -1);
++	forget_fd_path(tracee->tgid, -1);
+ 	unshare_netlink_fds_after_execve(tracee);
+ 
+ 	/* Execve happened; commit the new "/proc/self/exe".  */
+diff --git a/src/extension/fake_id0/fake_id0.c b/src/extension/fake_id0/fake_id0.c
+index e138414..1b56b13 100644
+--- a/src/extension/fake_id0/fake_id0.c
++++ b/src/extension/fake_id0/fake_id0.c
+@@ -876,7 +876,10 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
+ 		 * fd target (e.g. a pty owned by root) isn't accessible to
+ 		 * the real non-root uid.  Using dup(N) sidesteps that check
+ 		 * because the fd is already open. */
+-		snprintf(prefix, sizeof(prefix), "/proc/%d/fd/", tracee->pid);
++		/* "/proc/self" leads to the thread group's directory.  */
++		snprintf(prefix, sizeof(prefix), "/proc/%d/fd/", tracee->tgid);
++		if (strncmp(path, prefix, strlen(prefix)) != 0)
++			snprintf(prefix, sizeof(prefix), "/proc/%d/fd/", tracee->pid);
+ 		if (strncmp(path, prefix, strlen(prefix)) != 0)
+ 			return 0;
+ 
+diff --git a/src/extension/link2symlink/link2symlink.c b/src/extension/link2symlink/link2symlink.c
+index 256dfee..6b4598f 100644
+--- a/src/extension/link2symlink/link2symlink.c
++++ b/src/extension/link2symlink/link2symlink.c
+@@ -2456,7 +2456,7 @@ static int handle_sysexit_end(Extension *extension)
+ 
+ 		result = peek_reg(tracee, CURRENT, SYSARG_RESULT);
+ 		if ((int) result >= 0)
+-			remember_fd(tracee->pid, (int) result, config->pending_link);
++			remember_fd(tracee->tgid, (int) result, config->pending_link);
+ 
+ 		config->pending_link[0] = '\0';
+ 
+diff --git a/src/path/path.c b/src/path/path.c
+index e71a35e..8ffbb29 100644
+--- a/src/path/path.c
++++ b/src/path/path.c
+@@ -590,7 +590,7 @@ int get_fd_guest_path(Tracee *tracee, int fd, char guest_path[PATH_MAX])
+ 	if (guest_path[0] != '/')
+ 		return -ENOTDIR;
+ 
+-	if (recall_fd_path(tracee, tracee->pid, fd, guest_path))
++	if (recall_fd_path(tracee, tracee->tgid, fd, guest_path))
+ 		return 0;
+ 
+ 	/* Remove the leading "root" part of the base (required!). */
+diff --git a/src/path/proc.c b/src/path/proc.c
+index f8b79f8..949f453 100644
+--- a/src/path/proc.c
++++ b/src/path/proc.c
+@@ -57,11 +57,17 @@ Action readlink_proc(const Tracee *tracee, char result[PATH_MAX],
+ 	/* Remember: comparison = compare_paths("/proc", base)  */
+ 	switch (comparison) {
+ 	case PATHS_ARE_EQUAL:
+-		/* Substitute "/proc/self" with "/proc/<PID>".  */
+-		if (strcmp(component, "self") != 0)
++		/* Substitute "/proc/self" with "/proc/<TGID>", and
++		 * "/proc/thread-self" with "/proc/<TGID>/task/<TID>",
++		 * as the kernel does.  */
++		if (strcmp(component, "self") == 0)
++			status = snprintf(result, PATH_MAX, "/proc/%d", tracee->tgid);
++		else if (strcmp(component, "thread-self") == 0)
++			status = snprintf(result, PATH_MAX, "/proc/%d/task/%d",
++					tracee->tgid, tracee->pid);
++		else
+ 			return DEFAULT;
+ 
+-		status = snprintf(result, PATH_MAX, "/proc/%d", tracee->pid);
+ 		if (status < 0 || status >= PATH_MAX)
+ 			return -EPERM;
+ 
+@@ -89,7 +95,7 @@ Action readlink_proc(const Tracee *tracee, char result[PATH_MAX],
+ 	if (strncmp(base + strlen("/proc/"), "self", 4) == 0
+ 	    && (base[strlen("/proc/self")] == '/' || base[strlen("/proc/self")] == '\0')) {
+ 		status = snprintf(normalized_base, sizeof(normalized_base),
+-				  "/proc/%d%s", tracee->pid,
++				  "/proc/%d%s", tracee->tgid,
+ 				  base + strlen("/proc/self"));
+ 		if (status < 0 || (size_t) status >= sizeof(normalized_base))
+ 			return -EPERM;
+diff --git a/src/syscall/enter.c b/src/syscall/enter.c
+index c46b6bc..4ffaec7 100644
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -2641,7 +2641,7 @@ int translate_syscall_enter(Tracee *tracee)
+ 	case PR_open_tree_attr:
+ 	case PR_openat:
+ 	case PR_openat2:
+-		forget_closed_fd_paths(tracee->pid);
++		forget_closed_fd_paths(tracee->tgid);
+ 		break;
+ 
+ 	default:
+@@ -3938,7 +3938,7 @@ int translate_syscall_enter(Tracee *tracee)
+ 		if (tracee->auxv_fd >= 0 && closed_fd == tracee->auxv_fd)
+ 			tracee->auxv_fd = -1;
+ 
+-		forget_fd_path(tracee->pid, closed_fd);
++		forget_fd_path(tracee->tgid, closed_fd);
+ 
+ 		/* Drop the fd from the netlink tracking set, otherwise
+ 		 * its number could be reused for an unrelated file and
+diff --git a/src/syscall/exit.c b/src/syscall/exit.c
+index 3d16457..2691cc6 100644
+--- a/src/syscall/exit.c
++++ b/src/syscall/exit.c
+@@ -507,7 +507,7 @@ void translate_syscall_exit(Tracee *tracee)
+ 				status = -EBADF;
+ 				break;
+ 			}
+-			proc_fd.pid = tracee->pid;
++			proc_fd.pid = tracee->tgid;
+ 			proc_fd.fd  = (int) dirfd;
+ 			status = readlink_proc_pid_fd(tracee->pid, dirfd, referer);
+ 			if (status < 0)
+@@ -647,7 +647,7 @@ void translate_syscall_exit(Tracee *tracee)
+ 		/* See translate_open_path().  */
+ 		if (tracee->opened_guest_path != NULL) {
+ 			if ((int) syscall_result >= 0)
+-				remember_fd_path(tracee, tracee->pid, (int) syscall_result,
++				remember_fd_path(tracee, tracee->tgid, (int) syscall_result,
+ 						 tracee->opened_guest_path);
+ 			TALLOC_FREE(tracee->opened_guest_path);
+ 		}
+diff --git a/src/tracee/tracee.c b/src/tracee/tracee.c
+index fbf5cbe..2965f30 100644
+--- a/src/tracee/tracee.c
++++ b/src/tracee/tracee.c
+@@ -244,6 +244,7 @@ static Tracee *new_tracee(pid_t pid)
+ 	talloc_set_destructor(tracee, remove_tracee);
+ 
+ 	tracee->pid = pid;
++	tracee->tgid = pid;
+ 	tracee->vpid = next_vpid++;
+ 
+ 	LIST_INSERT_HEAD(&tracees, tracee, link);
+@@ -368,6 +369,7 @@ Tracee *get_tracee(const Tracee *current_tracee, pid_t pid, bool create)
+ void set_tracee_pid(Tracee *tracee, pid_t pid)
+ {
+ 	tracee->pid = pid;
++	tracee->tgid = pid;
+ 	LIST_REMOVE(tracee, bucket_link);
+ 	LIST_INSERT_HEAD(bucket_of(pid), tracee, bucket_link);
+ }
+@@ -883,6 +885,7 @@ static int attach_child(Tracee *parent, word_t clone_flags, pid_t pid)
+ 	 * specificity (ie. when a thread calls execve(2), its pid
+ 	 * gets replaced by the pid of its thread group leader).  */
+ 	child->clone = ((clone_flags & CLONE_THREAD) != 0);
++	child->tgid = (child->clone ? parent->tgid : child->pid);
+ 
+ 	/* Depending on how the new process is created, it may be
+ 	 * automatically traced by the parent's tracer.  */
+diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
+index 1a26e1d..1d6d3a6 100644
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -95,6 +95,9 @@ typedef struct tracee {
+ 	/* Process identifier. */
+ 	pid_t pid;
+ 
++	/* Thread group identifier, the pid of its leader.  */
++	pid_t tgid;
++
+ 	/* Unique tracee identifier. */
+ 	uint64_t vpid;
+ 

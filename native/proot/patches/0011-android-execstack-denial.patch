@@ -1,0 +1,97 @@
+Ported from DroidDeck tools/proot/patches/0017-android-execstack-denial.patch, GPL-3.0
+syscall: answer success to ld.so's mprotect(PROT_READ|PROT_WRITE|PROT_EXEC|PROT_GROWSDOWN) that SELinux denies apps. Requires 0010.
+
+diff --git a/src/syscall/exit.c b/src/syscall/exit.c
+index 2691cc6..f02500d 100644
+--- a/src/syscall/exit.c
++++ b/src/syscall/exit.c
+@@ -29,6 +29,7 @@
+ #include <string.h>      /* strlen(3), */
+ #include <unistd.h>      /* readlink(2), */
+ #include <sys/stat.h>    /* lstat(2), S_ISDIR, */
++#include <sys/mman.h>    /* PROT_*, */
+ 
+ #include "cli/note.h"
+ #include "syscall/syscall.h"
+@@ -894,6 +895,20 @@ void translate_syscall_exit(Tracee *tracee)
+ 		goto end;
+ 	}
+ 
++#ifdef __ANDROID__
++	case PR_mprotect:
++		/* Android's SELinux policy denies apps executable stacks:
++		 * ld.so's mprotect(2) for an object whose PT_GNU_STACK
++		 * asks for one fails with EACCES and the program exits.
++		 * Report success; the stack stays non-executable.  Only
++		 * this protection is traced, see seccomp.c.  */
++		if (   (int) syscall_result == -EACCES
++		    && (int) peek_reg(tracee, ORIGINAL, SYSARG_3)
++			== (PROT_READ | PROT_WRITE | PROT_EXEC | PROT_GROWSDOWN))
++			poke_reg(tracee, SYSARG_RESULT, 0);
++		goto end;
++#endif
++
+ 	case PR_ioctl:
+ 		if (peek_reg(tracee, ORIGINAL, SYSARG_2) == _IOW(0x94, 9, int) /* FICLONE */ &&
+ 				(int) peek_reg(tracee, CURRENT, SYSARG_RESULT) == -EACCES) {
+diff --git a/src/syscall/seccomp.c b/src/syscall/seccomp.c
+index 8b8dea7..274a1cf 100644
+--- a/src/syscall/seccomp.c
++++ b/src/syscall/seccomp.c
+@@ -42,6 +42,7 @@
+ #include <termios.h>       /* TCSETS, TCGETS2, ... */
+ #include <sys/ioctl.h>     /* _IOW, */
+ #include <linux/sockios.h> /* SIOCGIFINDEX, */
++#include <sys/mman.h>      /* PROT_*, */
+ 
+ #include "syscall/seccomp.h"
+ #include "tracee/tracee.h"
+@@ -183,6 +184,13 @@ static const uint32_t traced_ioctl_requests[] = {
+ 	_IOW(0x94, 9, int), /* FICLONE */
+ };
+ #define NB_TRACED_IOCTL_REQUESTS (sizeof(traced_ioctl_requests) / sizeof(uint32_t))
++
++/* The mprotect(2) protection ld.so asks to make the main stack
++ * executable with, see translate_syscall_exit().  */
++static const uint32_t traced_mprotect_prots[] = {
++	PROT_READ | PROT_WRITE | PROT_EXEC | PROT_GROWSDOWN,
++};
++#define NB_TRACED_MPROTECT_PROTS (sizeof(traced_mprotect_prots) / sizeof(uint32_t))
+ #endif
+ 
+ /**
+@@ -194,6 +202,7 @@ static bool is_traced_by_argument(Sysnum sysnum)
+ 	switch (sysnum) {
+ #ifdef __ANDROID__
+ 	case PR_ioctl:
++	case PR_mprotect:
+ 		return true;
+ #endif
+ 	default:
+@@ -210,6 +219,8 @@ static size_t trace_length(Sysnum sysnum)
+ #ifdef __ANDROID__
+ 	case PR_ioctl:
+ 		return LENGTH_TRACE_IF_ARG(NB_TRACED_IOCTL_REQUESTS);
++	case PR_mprotect:
++		return LENGTH_TRACE_IF_ARG(NB_TRACED_MPROTECT_PROTS);
+ #endif
+ 	default:
+ 		return LENGTH_TRACE_SYSCALL;
+@@ -230,6 +241,9 @@ static int add_trace(struct sock_fprog *program, Sysnum sysnum, word_t syscall,
+ 	case PR_ioctl:
+ 		return add_trace_syscall_if_arg(program, syscall, 1, traced_ioctl_requests,
+ 						NB_TRACED_IOCTL_REQUESTS, flag);
++	case PR_mprotect:
++		return add_trace_syscall_if_arg(program, syscall, 2, traced_mprotect_prots,
++						NB_TRACED_MPROTECT_PROTS, flag);
+ #endif
+ 	default:
+ 		return add_trace_syscall(program, syscall, flag);
+@@ -508,6 +522,7 @@ static FilteredSysnum proot_sysnums[] = {
+ 	{ PR_lstat64,		0 },
+ #ifdef __ANDROID__
+ 	{ PR_memfd_create,	0 },
++	{ PR_mprotect,		FILTER_SYSEXIT },
+ #endif
+ 	{ PR_mkdir,		0 },
+ 	{ PR_mkdirat,		0 },

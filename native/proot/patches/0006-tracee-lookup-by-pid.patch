@@ -1,0 +1,147 @@
+Ported from DroidDeck tools/proot/patches/0001-tracee-lookup-by-pid.patch, GPL-3.0
+tracee: hash tracees by pid so each stop finds its tracee without walking every thread; sweep terminated tracees only after a termination.
+
+diff --git a/src/cli/cli.c b/src/cli/cli.c
+index ffd069a..df88a75 100644
+--- a/src/cli/cli.c
++++ b/src/cli/cli.c
+@@ -462,7 +462,7 @@ int main(int argc, char *const argv[])
+ 	tracee = get_tracee(NULL, 0, true);
+ 	if (tracee == NULL)
+ 		goto error;
+-	tracee->pid = getpid();
++	set_tracee_pid(tracee, getpid());
+ 
+ 	/* Set verboseness from env variable, may be overriden by option */
+ 	{
+diff --git a/src/tracee/event.c b/src/tracee/event.c
+index bdd23a9..90feb63 100644
+--- a/src/tracee/event.c
++++ b/src/tracee/event.c
+@@ -149,7 +149,7 @@ int launch_process(Tracee *tracee, char *const argv[])
+ 
+ 	default: /* parent */
+ 		/* We know the pid of the first tracee now.  */
+-		tracee->pid = pid;
++		set_tracee_pid(tracee, pid);
+ 		return 0;
+ 	}
+ 
+diff --git a/src/tracee/tracee.c b/src/tracee/tracee.c
+index 22d09b4..fbf5cbe 100644
+--- a/src/tracee/tracee.c
++++ b/src/tracee/tracee.c
+@@ -52,6 +52,20 @@
+ 
+ static Tracees tracees;
+ 
++/* The tracees again, hashed by pid, so that the tracee of each stop
++ * is found without walking the list of all threads.  */
++#define TRACEE_BUCKETS 1024
++static Tracees buckets[TRACEE_BUCKETS];
++
++/* Whether a tracee was terminated since the last call to
++ * free_terminated_tracees().  */
++static bool terminations_pending = false;
++
++static Tracees *bucket_of(pid_t pid)
++{
++	return &buckets[(unsigned int) pid % TRACEE_BUCKETS];
++}
++
+ 
+ /**
+  * Remove @zombie from its parent's list of zombies.  Note: this is a
+@@ -93,6 +107,7 @@ static int remove_tracee(Tracee *tracee)
+ 	int event;
+ 
+ 	LIST_REMOVE(tracee, link);
++	LIST_REMOVE(tracee, bucket_link);
+ 
+ 	/* Clean objects that are linked to this tracee's life
+ 	 * span.  */
+@@ -232,6 +247,7 @@ static Tracee *new_tracee(pid_t pid)
+ 	tracee->vpid = next_vpid++;
+ 
+ 	LIST_INSERT_HEAD(&tracees, tracee, link);
++	LIST_INSERT_HEAD(bucket_of(pid), tracee, bucket_link);
+ 
+ 	tracee->life_context = talloc_new(tracee);
+ 
+@@ -333,7 +349,7 @@ Tracee *get_tracee(const Tracee *current_tracee, pid_t pid, bool create)
+ 	if (current_tracee != NULL && current_tracee->pid == pid)
+ 		return (Tracee *)current_tracee;
+ 
+-	LIST_FOREACH(tracee, &tracees, link) {
++	LIST_FOREACH(tracee, bucket_of(pid), bucket_link) {
+ 		if (tracee->pid == pid) {
+ 			/* Flush then allocate a new memory collector.  */
+ 			TALLOC_FREE(tracee->ctx);
+@@ -346,6 +362,16 @@ Tracee *get_tracee(const Tracee *current_tracee, pid_t pid, bool create)
+ 	return (create ? new_tracee(pid) : NULL);
+ }
+ 
++/**
++ * Change the pid of @tracee, which get_tracee() looks up.
++ */
++void set_tracee_pid(Tracee *tracee, pid_t pid)
++{
++	tracee->pid = pid;
++	LIST_REMOVE(tracee, bucket_link);
++	LIST_INSERT_HEAD(bucket_of(pid), tracee, bucket_link);
++}
++
+ /**
+  * Return the first of all the tracees, LIST_NEXT(tracee, link) is the
+  * one after @tracee, or NULL if there's none.
+@@ -361,6 +387,7 @@ Tracee *get_first_tracee(void)
+ void terminate_tracee(Tracee *tracee)
+ {
+ 	tracee->terminated = true;
++	terminations_pending = true;
+ 
+ 	/* Case where the terminated tracee is marked
+ 	   to kill all tracees on exit.
+@@ -378,6 +405,10 @@ void free_terminated_tracees()
+ {
+ 	Tracee *next;
+ 
++	if (!terminations_pending)
++		return;
++	terminations_pending = false;
++
+ 	/* Items can't be deleted when using LIST_FOREACH.  */
+ 	next = tracees.lh_first;
+ 	while (next != NULL) {
+@@ -440,7 +471,7 @@ Tracee *get_execve_tracee(Tracee *leader)
+ 			relative->parent = thread;
+ 	}
+ 
+-	thread->pid    = leader->pid;
++	set_tracee_pid(thread, leader->pid);
+ 	thread->vpid   = leader->vpid;
+ 	thread->parent = leader->parent;
+ 	thread->clone  = leader->clone;
+diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
+index 5fb26fb..1a26e1d 100644
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -88,6 +88,10 @@ typedef struct tracee {
+ 	/* Link for the list of all tracees.  */
+ 	LIST_ENTRY(tracee) link;
+ 
++	/* Link for the list of tracees whose pid has the same hash,
++	 * see get_tracee().  */
++	LIST_ENTRY(tracee) bucket_link;
++
+ 	/* Process identifier. */
+ 	pid_t pid;
+ 
+@@ -445,6 +449,7 @@ typedef struct tracee {
+ #define TRACEE(a) talloc_get_type_abort(talloc_parent(talloc_parent(a)), Tracee)
+ 
+ extern Tracee *get_tracee(const Tracee *tracee, pid_t pid, bool create);
++extern void set_tracee_pid(Tracee *tracee, pid_t pid);
+ extern Tracee *get_first_tracee(void);
+ extern Tracee *get_stopped_ptracee(const Tracee *ptracer, pid_t pid,
+ 				bool only_with_pevent, word_t wait_options);

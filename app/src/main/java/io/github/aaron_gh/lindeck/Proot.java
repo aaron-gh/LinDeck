@@ -94,6 +94,17 @@ final class Proot {
         // Android's /dev/bus/usb can't be read; BRLTTY finds a lent USB braille display here.
         paths.usbDevices.mkdirs();
         bind(cmd, paths.usbDevices.getAbsolutePath(), "/dev/bus/usb");
+        // libpci ends the whole program when it can't list /sys/bus/pci/devices, which Android
+        // doesn't let apps list (Chromium's GPU information, Steam's web helper): an empty folder.
+        if (new File("/sys/bus/pci").listFiles() == null) {
+            File pci = new File(paths.run, "pci");
+            new File(pci, "devices").mkdirs();
+            bind(cmd, pci.getAbsolutePath(), "/sys/bus/pci");
+        } else if (new File("/sys/bus/pci/devices").listFiles() == null) {
+            File pci = new File(paths.run, "pci");
+            new File(pci, "devices").mkdirs();
+            bind(cmd, new File(pci, "devices").getAbsolutePath(), "/sys/bus/pci/devices");
+        }
         for (String name : FakeProc.NAMES) {
             File fake = new File(paths.fakeProc, name.replace('/', '_'));
             if (fake.isFile()) bind(cmd, fake.getAbsolutePath(), "/proc/" + name);

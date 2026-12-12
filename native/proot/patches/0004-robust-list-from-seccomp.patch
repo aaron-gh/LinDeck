@@ -1,0 +1,58 @@
+diff -ru a/src/execve/exit.c b/src/execve/exit.c
+--- a/src/execve/exit.c	2026-12-12 10:25:41
++++ b/src/execve/exit.c	2026-12-12 10:25:41
+@@ -502,6 +502,9 @@
+ 		talloc_set_name_const(tracee->exe, "$exe");
+ 	}
+ 
++	/* The kernel drops the robust list at execve.  */
++	tracee->robust_list = 0;
++
+ 	/* New processes have no heap.  */
+ 	if (talloc_reference_count(tracee->heap) >= 1) {
+ 		talloc_unlink(tracee, tracee->heap);
+diff -ru a/src/tracee/seccomp.c b/src/tracee/seccomp.c
+--- a/src/tracee/seccomp.c	2026-12-12 10:25:41
++++ b/src/tracee/seccomp.c	2026-12-12 10:25:41
+@@ -688,6 +688,27 @@
+ 		break;
+ 
+ 	case PR_set_robust_list:
++		/* Android's policy for apps refuses it: glibc then runs without robust mutexes, but
++		 * programs that check the list (Steam's: "pthreads futex robust_list is corrupt") ask
++		 * get_robust_list for the head they offered.  */
++		tracee->robust_list = peek_reg(tracee, CURRENT, SYSARG_1);
++		set_result_after_seccomp(tracee, -ENOSYS);
++		break;
++
++	case PR_get_robust_list: {
++		pid_t pid = (pid_t) peek_reg(tracee, CURRENT, SYSARG_1);
++		if (tracee->robust_list == 0 || (pid != 0 && pid != tracee->pid)) {
++			set_result_after_seccomp(tracee, -ENOSYS);
++			break;
++		}
++		errno = 0;
++		poke_word(tracee, peek_reg(tracee, CURRENT, SYSARG_2), tracee->robust_list);
++		if (errno == 0)
++			poke_word(tracee, peek_reg(tracee, CURRENT, SYSARG_3), 3 * sizeof_word(tracee));
++		set_result_after_seccomp(tracee, errno != 0 ? -EFAULT : 0);
++		break;
++	}
++
+ 	default:
+ 		/* Set errno to -ENOSYS */
+ 		set_result_after_seccomp(tracee, -ENOSYS);
+diff -ru a/src/tracee/tracee.h b/src/tracee/tracee.h
+--- a/src/tracee/tracee.h	2026-12-12 10:25:41
++++ b/src/tracee/tracee.h	2026-12-12 10:25:41
+@@ -369,6 +369,10 @@
+ 	 * has to be ignored as it's same syscall entry */
+ 	bool seccomp_already_handled_enter;
+ 
++	/* The robust futex list head this thread offered to set_robust_list(2), which Android's
++	 * policy for apps refuses: given back by get_robust_list(2).  */
++	word_t robust_list;
++
+ 	/* Whether the tracee itself requested the "no new privileges" flag
+ 	 * via prctl(PR_SET_NO_NEW_PRIVS).  PRoot always sets the real kernel
+ 	 * flag in the child before execve (it is a precondition for installing

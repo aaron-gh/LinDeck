@@ -1,0 +1,76 @@
+Ported from DroidDeck tools/proot/patches/0027-guest-seccomp-sigsys.patch, GPL-3.0
+seccomp: deliver a SIGSYS with non-zero SECCOMP_RET_DATA (the guest's own filter, e.g. Chromium's or Firefox's sandbox) to the guest instead of emulating the syscall.
+
+diff --git a/src/tracee/event.c b/src/tracee/event.c
+index 90feb63..12ccacc 100644
+--- a/src/tracee/event.c
++++ b/src/tracee/event.c
+@@ -878,7 +878,7 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
+ 					tracee->restore_sysarg1_after_sigsys = false;
+ 					signal = 0;
+ 				} else {
+-					signal = handle_seccomp_event(tracee);
++					signal = handle_seccomp_event(tracee, &siginfo);
+ 				}
+ 			} else {
+ 				VERBOSE(tracee, 1, "non-seccomp SIGSYS");
+diff --git a/src/tracee/seccomp.c b/src/tracee/seccomp.c
+index bde6f95..4e004ef 100644
+--- a/src/tracee/seccomp.c
++++ b/src/tracee/seccomp.c
+@@ -82,8 +82,9 @@ static void set_original_regs_after_seccomp(Tracee *tracee)
+  *
+  * Return 0 to swallow signal or SIGSYS to deliver it to process.
+  */
+-int handle_seccomp_event(Tracee* tracee)
++int handle_seccomp_event(Tracee* tracee, const siginfo_t *siginfo)
+ {
++	bool regs_restored = false;
+ 	int ret;
+ 
+ 	/* Reset status so next SIGTRAP | 0x80 is
+@@ -110,11 +111,27 @@ int handle_seccomp_event(Tracee* tracee)
+ 	 * style restart below read the real argument.  The sysnum guard keeps
+ 	 * a stale ORIGINAL (from an unrelated prior syscall) from leaking in.  */
+ 	if (tracee->restore_sysarg1_after_sigsys
+-	    && get_sysnum(tracee, ORIGINAL) == get_sysnum(tracee, CURRENT))
++	    && get_sysnum(tracee, ORIGINAL) == get_sysnum(tracee, CURRENT)) {
+ 		poke_reg(tracee, SYSARG_1, peek_reg(tracee, ORIGINAL, SYSARG_1));
++		regs_restored = true;
++	}
+ #endif
+ 	tracee->restore_sysarg1_after_sigsys = false;
+ 
++	/* Android's app policy traps with SECCOMP_RET_DATA 0.  A filter
++	 * the guest installed itself (Chromium's and Firefox's sandboxes)
++	 * tags its traps with non-zero data, and its own SIGSYS handler
++	 * answers them, often through a broker process.  The kernel ran
++	 * the guest's filter before any ptrace stop, so the arguments are
++	 * still the guest's.  Deliver the signal as is.  */
++	if (siginfo->si_errno != 0) {
++		VERBOSE(tracee, 4, "SIGSYS from the guest's own seccomp filter (data %d)",
++			siginfo->si_errno);
++		if (regs_restored)
++			(void) push_specific_regs(tracee, false);
++		return SIGSYS;
++	}
++
+ 	/* Save regs so they can be restored at end of replaced call.  */
+ 	save_current_regs(tracee, ORIGINAL_SECCOMP_REWRITE);
+ 
+diff --git a/src/tracee/seccomp.h b/src/tracee/seccomp.h
+index 61d9c1c..2d81e72 100644
+--- a/src/tracee/seccomp.h
++++ b/src/tracee/seccomp.h
+@@ -1,3 +1,4 @@
++#include <signal.h>
+ #include "tracee/tracee.h"
+ #include "sys/vfs.h"
+ 
+@@ -18,5 +19,5 @@ struct compat_statfs {
+ 
+ void restart_syscall_after_seccomp(Tracee* tracee);
+ void set_result_after_seccomp(Tracee *tracee, word_t result);
+-int handle_seccomp_event(Tracee* tracee);
++int handle_seccomp_event(Tracee* tracee, const siginfo_t *siginfo);
+ void fix_and_restart_enosys_syscall(Tracee* tracee);

@@ -1,0 +1,43 @@
+Ported from DroidDeck tools/proot/patches/0011-kompat-utsname-only.patch (auxv part only), GPL-3.0
+kompat: leave AT_SYSINFO_EHDR (the vDSO) in place when the auxv needs no other adjustment.
+
+diff --git a/src/extension/kompat/kompat.c b/src/extension/kompat/kompat.c
+index ab64cff..a3e7f0e 100644
+--- a/src/extension/kompat/kompat.c
++++ b/src/extension/kompat/kompat.c
+@@ -578,6 +578,26 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
+ 	}
+ }
+ 
++/**
++ * Tell whether adjust_elf_auxv() has anything to do for @config.
++ * Otherwise it would only remove the vDSO, which costs every
++ * clock_gettime(2) and gettimeofday(2) a real syscall.  The vDSO tells
++ * the real release, which glibc used to compare with its minimum
++ * kernel version (3.2, or 3.7 on arm64) and with the ABI notes of
++ * libraries; a real release that is not older than the virtual one,
++ * or not older than 4.4, passes those checks anyway.
++ */
++static bool needs_auxv_adjustment(const Config *config)
++{
++	if (   config->actual_release == 0
++	    || config->hwcap != (word_t) -1
++	    || needs_kompat(config, KERNEL_VERSION(2,6,29)))
++		return true;
++
++	return (   config->actual_release < config->virtual_release
++		&& config->actual_release < KERNEL_VERSION(4,4,0));
++}
++
+ /**
+  * Adjust some ELF auxiliary vectors to improve the compatibility.
+  * This function assumes the "argv, envp, auxv" stuff is pointed to by
+@@ -1091,7 +1111,7 @@ int kompat_callback(Extension *extension, ExtensionEvent event,
+ 
+ 		/* Note: this can be done only before PRoot pushes the
+ 		 * load script into tracee's stack.  */
+-		if ((int) result >= 0 && sysnum == PR_execve)
++		if ((int) result >= 0 && sysnum == PR_execve && needs_auxv_adjustment(config))
+ 			adjust_elf_auxv(tracee, config);
+ 		return 0;
+ 	}
