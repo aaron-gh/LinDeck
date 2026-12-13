@@ -1,6 +1,7 @@
 package io.github.aaron_gh.lindeck;
 
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
@@ -9,6 +10,8 @@ import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -19,7 +22,7 @@ import java.util.List;
 
 /**
  * One distribution: install it, or set its session type, desktop and screen reader, run its desktop
- * setup, remove one of its desktops, or remove it.
+ * setup, remove one of its desktops, export it, or remove it.
  */
 public class DistributionActivity extends AppCompatActivity implements SessionService.StateListener, Jobs.Listener {
     static final String EXTRA_ID = "distribution";
@@ -31,7 +34,10 @@ public class DistributionActivity extends AppCompatActivity implements SessionSe
     private Button setup;
     private Button sessionSetup;
     private Button removeDesktop;
+    private Button export;
     private Button remove;
+    private final ActivityResultLauncher<String> createExport = registerForActivityResult(
+            new ActivityResultContracts.CreateDocument(InstallationArchive.MIME), this::onExportTarget);
     /** What the page was built for: installed, desktop set up, folder present. */
     private String built = "";
 
@@ -95,6 +101,9 @@ public class DistributionActivity extends AppCompatActivity implements SessionSe
         if (removeDesktop != null) {
             Jobs.button(removeDesktop, SessionService.removeDesktopJobKey(distribution), getString(R.string.remove_desktop), true);
         }
+        if (export != null) {
+            Jobs.button(export, SessionService.exportJobKey(distribution), getString(R.string.export_installation, label), idle);
+        }
         if (remove != null) {
             Jobs.button(remove, "remove-distribution", getString(R.string.remove_this_distribution, label), idle);
         }
@@ -102,7 +111,7 @@ public class DistributionActivity extends AppCompatActivity implements SessionSe
 
     private void build() {
         root.removeAllViews();
-        install = setup = sessionSetup = removeDesktop = remove = null;
+        install = setup = sessionSetup = removeDesktop = export = remove = null;
         boolean installed = paths.rootfsInstalled();
         int status = !installed ? (present() ? R.string.distribution_status_partial : R.string.distribution_status_none)
                 : paths.desktopInstalled() ? R.string.distribution_status_ready : R.string.distribution_status_no_desktop;
@@ -140,10 +149,27 @@ public class DistributionActivity extends AppCompatActivity implements SessionSe
                 root.addView(setup);
             }
         }
+        if (installed) {
+            export = Ui.button(this, getString(R.string.export_installation, distribution.label), () ->
+                    createExport.launch(InstallationArchive.fileName(distribution, System.currentTimeMillis())));
+            root.addView(export);
+        }
         if (present()) {
             remove = Ui.button(this, getString(R.string.remove_this_distribution, distribution.label), this::confirmRemove);
             root.addView(remove);
         }
+    }
+
+    /** The archive's file, chosen in Android's file picker. */
+    private void onExportTarget(Uri uri) {
+        if (uri == null) return;
+        int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        try {
+            getContentResolver().takePersistableUriPermission(uri, flags);
+        } catch (SecurityException ignored) {
+            // Providers without persisted permissions: the intent's grant lasts while the service runs.
+        }
+        SessionService.request(this, intent(SessionService.ACTION_EXPORT).setData(uri).addFlags(flags));
     }
 
     private Intent intent(String action) {

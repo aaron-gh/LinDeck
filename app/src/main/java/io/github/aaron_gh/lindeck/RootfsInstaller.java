@@ -476,10 +476,7 @@ final class RootfsInstaller {
         write(new File(etc, "hostname"), "lindeck\n");
         // Readable by every user (in a gVisor sandbox, files LinDeck writes belong to root).
         for (String name : new String[]{"resolv.conf", "hosts", "hostname"}) chmod(new File(etc, name), 0644);
-        // Android's supplementary groups (inet and the app's own) have no names in Debian.
-        StringBuilder groups = new StringBuilder();
-        for (String gid : androidGroups()) groups.append("aid_").append(gid).append(":x:").append(gid).append(":root,user\n");
-        appendIfMissing(new File(etc, "group"), groups.toString());
+        addAndroidGroups(etc);
         new File(paths.rootfs, "tmp").mkdirs();
         chmod(new File(paths.rootfs, "tmp"), 01777);
     }
@@ -519,6 +516,16 @@ final class RootfsInstaller {
         symlink("/run/current-system/sw/bin/bash", bash);
         new File(paths.rootfs, "tmp").mkdirs();
         chmod(new File(paths.rootfs, "tmp"), 01777);
+    }
+
+    /**
+     * Android's supplementary groups (inet and the app's own) have no names in Debian: aid_GID
+     * groups, with root and user as members, for those /etc/group lacks.
+     */
+    static void addAndroidGroups(File etc) throws IOException {
+        StringBuilder groups = new StringBuilder();
+        for (String gid : androidGroups()) groups.append("aid_").append(gid).append(":x:").append(gid).append(":root,user\n");
+        appendIfMissing(new File(etc, "group"), groups.toString());
     }
 
     private static List<String> androidGroups() {

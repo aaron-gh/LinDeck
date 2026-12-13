@@ -30,6 +30,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 - Game controllers connected to the phone are Xbox 360 controllers in Linux, for SDL games and Wine.
 - On phones with an Adreno GPU, **Install GPU Support** installs Turnip, Mesa's Vulkan driver, for Vulkan programs and DXVK in Wine.
 - **Install Steam** installs Valve's Steam client for ARM in Steam Deck mode, readable with LINDA and Orca, with Windows games through Valve's ARM64 Proton and x86 Linux games through FEX.
+- An installation exports to one file, with its apps, home folder and settings, and imports on another phone.
 - LinDeck updates itself from GitHub releases, with a choice of stable releases or development builds.
 
 ## Requirements

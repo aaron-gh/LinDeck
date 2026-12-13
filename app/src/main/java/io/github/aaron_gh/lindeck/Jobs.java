@@ -28,8 +28,8 @@ final class Jobs {
         final String key;
         /** "Installing Braille Display Support": the button's text while the job runs. */
         final String title;
-        /** The message when the job succeeds; empty for none. */
-        final String doneText;
+        /** The message when the job succeeds; empty for none. The job's work may change it. */
+        volatile String doneText;
         volatile boolean queued = true;
         volatile String step = "";
         /** Step stepIndex of steps; steps is 0 when the job has no counted steps. */

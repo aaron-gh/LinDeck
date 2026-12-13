@@ -178,6 +178,14 @@ final class InputConfig {
         }
     }
 
+    /** Reads the file again after an import replaced it (main thread). */
+    void reload() {
+        profiles.clear();
+        if (!load()) defaults();
+        else addNewStock();
+        for (Listener l : listeners) l.onInputConfigChanged();
+    }
+
     /** Restores the built-in profiles. */
     void defaults() {
         profiles.clear();

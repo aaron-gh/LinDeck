@@ -169,6 +169,34 @@ Removing a distribution deletes its folder: the system, the desktop, the apps, L
 
 The main screen shows the progress. To install the distribution again, choose **Install** in the same screen or in the **Distributions** tab.
 
+### Export and import an installation {#setup-export}
+
+An export is one file that holds an installation: the system, the desktop, the apps, LINDA, the home folder with your files, and the installation's session type, desktop and screen reader. Importing the file on another phone, or on the same one, restores the installation in the same mode (proot, hybrid or gVisor).
+
+To export an installation:
+
+1. Stop the session.
+2. In the **Distributions** tab, choose the installation.
+3. Choose **Export** followed by the installation's name, then choose a folder for the file, `lindeck-ID-DATE.tar.zst`.
+
+The main screen shows the progress. The file is about a quarter of the installation's size. Copy it to the other phone over USB, on an SD card, with Quick Share or through cloud storage.
+
+The file is not encrypted. It holds everything in the home folder, including saved passwords, browser profiles and SSH keys.
+
+To import an installation:
+
+1. Install LinDeck on the other phone. The welcome guide doesn't need to install a distribution first.
+2. Stop the session.
+3. In the **Distributions** tab, choose **Import Installation**, then choose the file.
+4. LinDeck shows the installation, the date of the export and its size. To also use the other phone's LinDeck settings, check **Import LinDeck settings**: input profiles, key remapping, keyboard layout, display size, Desktop View touch mode, clipboard sync, Terminal output reading, and the default session type, desktop and screen reader.
+5. Choose **Import**.
+
+When the installation is already installed, the import replaces it, with its apps and home folder. The installed files are deleted only once the whole file is extracted, so a damaged or incomplete file leaves the installation as it was. The import needs free storage for the whole installation, in addition to the installation it replaces; when there isn't enough, remove the installation first.
+
+Not in an export: the files in `/tmp`, and the settings that belong to the phone: keyboard capture, game controllers, the audio input device and update settings. Turn on LinDeck Keyboard and allow LinDeck to run in the background on each phone.
+
+NixOS: NixOS has LinDeck's user and group IDs in its configuration, and they differ between phones. After importing NixOS on another phone, choose **Set Up LinDeck's Session** in its screen to rebuild the system with this phone's IDs.
+
 ### Turn on LinDeck Keyboard {#setup-keyboard-service}
 
 LinDeck Keyboard is an accessibility service. It receives the keys of hardware keyboards before Android does, so keys such as Alt+Tab and the Windows key reach Linux instead of Android.

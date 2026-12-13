@@ -46,6 +46,12 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
     private final java.util.Map<Installation, Button> installButtons = new java.util.LinkedHashMap<>();
     /** What the distribution lists were built for: the installed and present distributions. */
     private String distributionsBuilt = "";
+    private Button importButton;
+    /** The import started here; with LinDeck's settings, the screen is built again when it succeeds. */
+    private Jobs.Job importJob;
+    private boolean importWithSettings;
+    private final androidx.activity.result.ActivityResultLauncher<String[]> pickImport = registerForActivityResult(
+            new androidx.activity.result.contract.ActivityResultContracts.OpenDocument(), this::onImportPicked);
     private Button checkUpdates;
     private MaterialSwitch capture;
     private MaterialSwitch captureOtherApps;
@@ -259,6 +265,8 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         installButtons.clear();
         list.addView(Ui.text(this, getString(R.string.distributions_hint)));
         list.addView(Ui.text(this, getString(R.string.distributions_modes)));
+        importButton = Ui.button(this, getString(R.string.import_installation), () -> pickImport.launch(new String[]{"*/*"}));
+        list.addView(importButton);
         if (!installed.isEmpty()) list.addView(Ui.heading(this, getString(R.string.distributions_installed)));
         for (Installation d : installed) {
             String label = installed.size() > 1 && d == chosen ? getString(R.string.distribution_in_use, d.label) : d.label;
@@ -281,6 +289,80 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
             if (new java.io.File(getFilesDir(), d.dir).exists()) {
                 list.addView(Ui.button(this, getString(R.string.distribution_partly_installed, d.label), () -> openDistribution(d)));
             }
+        }
+    }
+
+    /** An export chosen in Android's file picker: its manifest is read, then the import confirmed. */
+    private void onImportPicked(Uri uri) {
+        if (uri == null) return;
+        try {
+            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) {
+            // Providers without persisted permissions: the intent's grant lasts while the service runs.
+        }
+        new Thread(() -> {
+            InstallationArchive.Manifest m = null;
+            String error = null;
+            try {
+                m = InstallationArchive.readManifest(this, uri);
+            } catch (InstallationArchive.NewerFormatException e) {
+                error = getString(R.string.import_newer);
+            } catch (InstallationArchive.NotAnArchiveException e) {
+                error = getString(R.string.import_not_archive);
+            } catch (java.io.IOException | RuntimeException e) {
+                error = getString(R.string.import_read_failed, e.getMessage());
+            }
+            InstallationArchive.Manifest manifest = m;
+            String message = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (manifest == null) {
+                    releaseImportUri(uri);
+                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.import_installation)
+                            .setMessage(message)
+                            .setPositiveButton(R.string.close, null)
+                            .show();
+                } else {
+                    confirmImport(uri, manifest);
+                }
+            });
+        }, "import manifest").start();
+    }
+
+    private void confirmImport(Uri uri, InstallationArchive.Manifest m) {
+        Installation d = m.installation;
+        String created = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                .format(new java.util.Date(m.created()));
+        String text = getString(R.string.import_confirm, d.label, created, m.appVersion(),
+                android.text.format.Formatter.formatShortFileSize(this, m.bytes));
+        if (new java.io.File(getFilesDir(), d.dir).exists()) text += "\n\n" + getString(R.string.import_confirm_replace, d.label);
+        android.widget.LinearLayout box = Ui.column(this);
+        box.addView(Ui.text(this, text));
+        android.widget.CheckBox appSettings = new android.widget.CheckBox(this);
+        appSettings.setText(R.string.import_app_settings);
+        if (m.hasAppSettings()) box.addView(appSettings);
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.import_installation)
+                .setView(Ui.scroll(this, box))
+                .setPositiveButton(R.string.import_button, (dialog, w) -> {
+                    importWithSettings = appSettings.isChecked();
+                    importJob = SessionService.request(this, new Intent(this, SessionService.class)
+                            .setAction(SessionService.ACTION_IMPORT)
+                            .setData(uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            .putExtra(SessionService.EXTRA_DISTRIBUTION, d.id)
+                            .putExtra(SessionService.EXTRA_APP_SETTINGS, importWithSettings));
+                })
+                .setNegativeButton(R.string.cancel, (dialog, w) -> releaseImportUri(uri))
+                .setOnCancelListener(dialog -> releaseImportUri(uri))
+                .show();
+    }
+
+    private void releaseImportUri(Uri uri) {
+        try {
+            getContentResolver().releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) {
         }
     }
 
@@ -382,6 +464,14 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
 
     @Override
     public void onJobsChanged() {
+        if (importJob != null && importJob.finished()) {
+            boolean rebuild = importWithSettings && !importJob.failed;
+            importJob = null;
+            if (rebuild) {
+                recreate();
+                return;
+            }
+        }
         refreshChoices();
     }
 
@@ -418,6 +508,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         for (java.util.Map.Entry<Installation, Button> e : installButtons.entrySet()) {
             Jobs.button(e.getValue(), SessionService.installJobKey(e.getKey()), e.getKey().installLabel(this), idle);
         }
+        if (importButton != null) Jobs.button(importButton, SessionService.IMPORT_JOB, getString(R.string.import_installation), idle);
         boolean prebuilt = paths.distribution.distribution.prebuiltLinda();
         installLinda.setVisibility(prebuilt ? View.VISIBLE : View.GONE);
         Jobs.button(installLinda, "install-linda", getString(R.string.install_linda), idle && paths.desktopInstalled());

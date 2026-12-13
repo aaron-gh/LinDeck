@@ -34,6 +34,17 @@ gVisor: everything runs in a gVisor sandbox with systemd, Docker, Flatpak and Sn
     <string name="distribution_status_session">Used for sessions.</string>
     <string name="distribution_maintenance">Maintenance</string>
     <string name="remove_this_distribution">Remove %1$s</string>
+    <string name="export_installation">Export %1$s</string>
+    <string name="import_installation">Import Installation</string>
+    <string name="import_button">Import</string>
+    <string name="import_confirm">%1$s, exported %2$s by LinDeck %3$s. Size after import: %4$s.</string>
+    <string name="import_confirm_replace">The import replaces the installed %1$s: its system, apps and home folder. Its files can\'t be recovered.</string>
+    <string name="import_app_settings">Import LinDeck settings: input profiles, key remapping, keyboard layout, display size, Desktop View touch mode, clipboard sync, Terminal output reading, and the default session type, desktop and screen reader</string>
+    <string name="import_not_archive">The file is not a LinDeck installation export, or it is damaged.</string>
+    <string name="import_newer">The file is from a newer version of LinDeck. Update LinDeck, then import it.</string>
+    <string name="import_read_failed">The file can\'t be read: %1$s</string>
+    <string name="import_no_space">Not enough storage: the import needs %1$s; %2$s is free.</string>
+    <string name="import_no_space_replace">Not enough storage: the import needs %1$s; %2$s is free. The installed %3$s is deleted only after the import; remove it first to free its storage.</string>
     <string name="status_no_distribution">No distribution installed.</string>
     <string name="status_not_installed">%1$s not installed.</string>
     <string name="status_desktop_not_installed">%1$s: desktop not installed.</string>

@@ -47,6 +47,12 @@ final class Settings {
         return map != null && map.indexOfKey(code) >= 0;
     }
 
+    /** Reads the remaps again after an import changed them. */
+    static void reloadRemaps(Context c) {
+        remapCache = null;
+        remaps(c);
+    }
+
     static void setRemaps(Context c, SparseIntArray map) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < map.size(); i++) {

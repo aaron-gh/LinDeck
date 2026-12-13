@@ -44,6 +44,17 @@ public class SessionService extends Service {
     /** Deletes the folder of EXTRA_DISTRIBUTION (Installation.id); only while no session runs. */
     static final String ACTION_REMOVE_DISTRIBUTION = "remove_distribution";
     static final String EXTRA_DISTRIBUTION = "distribution";
+    /**
+     * Writes EXTRA_DISTRIBUTION and its settings to the intent's data URI (InstallationArchive);
+     * ACTION_IMPORT installs the archive at the data URI, with LinDeck's settings when
+     * EXTRA_APP_SETTINGS is true (EXTRA_DISTRIBUTION: the archive's, for the job's title). Only while
+     * no session runs. The URIs' persisted permissions are
+     * released when the task ends.
+     */
+    static final String ACTION_EXPORT = "export";
+    static final String ACTION_IMPORT = "import";
+    static final String EXTRA_APP_SETTINGS = "app_settings";
+    static final String IMPORT_JOB = "import";
     static final String ACTION_COMMAND = "command";
     static final String EXTRA_COMMAND = "command";
     /** Debug: press and release one evdev key code through the key bridge. */
@@ -189,6 +200,10 @@ public class SessionService extends Service {
                 return Jobs.add("remove-distribution", c.getString(R.string.job_remove_distribution, name),
                         c.getString(R.string.job_remove_distribution_done, name));
             }
+            case ACTION_EXPORT:
+                return Jobs.add(exportJobKey(d), c.getString(R.string.job_export, label), c.getString(R.string.job_export_done, label));
+            case ACTION_IMPORT:
+                return Jobs.add(IMPORT_JOB, c.getString(R.string.job_import, label), c.getString(R.string.job_import_done, label));
             case ACTION_COMMAND:
                 return Jobs.add("command", c.getString(R.string.job_command), c.getString(R.string.job_command_done));
             case ACTION_START:
@@ -217,6 +232,10 @@ public class SessionService extends Service {
 
     static String setupJobKey(Installation d) {
         return "setup:" + d.id;
+    }
+
+    static String exportJobKey(Installation d) {
+        return "export:" + d.id;
     }
 
     static String removeDesktopJobKey(Installation d) {
@@ -321,6 +340,34 @@ public class SessionService extends Service {
                     int status = removeDistribution(Installation.of(id));
                     LinuxFilesProvider.notifyRootsChanged(this);
                     return status;
+                });
+                else Jobs.finish(j, false, null);
+                break;
+            }
+            case ACTION_EXPORT: {
+                android.net.Uri uri = intent.getData();
+                Installation d = distribution(this, intent);
+                if (uri != null) task(j, () -> {
+                    try {
+                        stopSandbox(d);
+                        InstallationArchive.export(this, d, uri, Jobs.current());
+                        return 0;
+                    } finally {
+                        releaseUri(uri);
+                    }
+                });
+                else Jobs.finish(j, false, null);
+                break;
+            }
+            case ACTION_IMPORT: {
+                android.net.Uri uri = intent.getData();
+                boolean appSettings = intent.getBooleanExtra(EXTRA_APP_SETTINGS, false);
+                if (uri != null) task(j, () -> {
+                    try {
+                        return importInstallation(uri, appSettings);
+                    } finally {
+                        releaseUri(uri);
+                    }
                 });
                 else Jobs.finish(j, false, null);
                 break;
@@ -662,6 +709,50 @@ public class SessionService extends Service {
         }
         Log.line(d.label + " removed");
         return 0;
+    }
+
+    /**
+     * Imports an archive of InstallationArchive. Its installation's sandbox stops first; the job's
+     * message names the installation.
+     */
+    private int importInstallation(android.net.Uri uri, boolean appSettings) throws Exception {
+        Jobs.Job job = Jobs.current();
+        InstallationArchive.deleteLeftovers(this);
+        InstallationArchive.Manifest m = InstallationArchive.readManifest(this, uri);
+        stopSandbox(m.installation);
+        InstallationArchive.Result r;
+        try {
+            r = InstallationArchive.importArchive(this, uri, appSettings, job);
+        } catch (InstallationArchive.ShownException e) {
+            Log.line("Failed: " + e.getMessage());
+            Jobs.finish(job, false, e.getMessage());
+            return 1;
+        } finally {
+            LinuxFilesProvider.notifyRootsChanged(this);
+        }
+        if (job != null) {
+            job.doneText = getString(r.nixosRebuild ? R.string.job_import_done_nixos : R.string.job_import_done,
+                    r.installation.label);
+        }
+        return 0;
+    }
+
+    /** Stops an installation's gVisor sandbox, whose files an export or import reads or replaces. */
+    private void stopSandbox(Installation d) {
+        GVisor g = GVisor.of(new Paths(this, d));
+        if (g != null) g.stop();
+    }
+
+    private void releaseUri(android.net.Uri uri) {
+        try {
+            getContentResolver().releasePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (SecurityException ignored) {
+            try {
+                getContentResolver().releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException ignored2) {
+            }
+        }
     }
 
     /** Desktop setup, or the base setup where LinDeck has no desktop setup (Gentoo). */
