@@ -17,7 +17,7 @@ REPO=${LINDA_REPO:-https://github.com/getlinda/linda}
 WXPYTHON_VERSION=4.3.2
 WXPYTHON_WHEEL=wxpython-$WXPYTHON_VERSION-cp313-cp313-linux_aarch64.whl
 WXPYTHON_WHEEL_URL=https://github.com/aaron-gh/LinDeck/releases/download/wxpython-$WXPYTHON_VERSION-1/$WXPYTHON_WHEEL
-WXPYTHON_WHEEL_SHA256=0e15eceb1086421536086598b1003357b432eb004a2625af64141b25c95ebc25
+WXPYTHON_WHEEL_SHA256=5bb208e1d1d794ca9027a63b92cfba7b7039161ff1366622a933203afc774fb1
 # A wheel built with tools/wxpython-wheel/build.sh, instead of the download: LINDECK_WXPYTHON_WHEEL=PATH.
 
 step "Installing the build packages"
