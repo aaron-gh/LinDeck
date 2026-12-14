@@ -20,13 +20,15 @@ debian | ubuntu)
 		librsvg2-2 libxkbcommon0 python3-wxgtk4.0 python3-gi python3-xlib
 	pkg_remove build-essential meson ninja-build pkg-config libpipewire-0.3-dev \
 		libgtk-3-dev librsvg2-dev libicu-dev liblouis-dev libespeak-ng-dev libgirepository-2.0-dev \
-		libcairo2-dev libdbus-1-dev libffi-dev libxkbcommon-dev libclang-dev python3-dev unicode-cldr-core
+		libcairo2-dev libdbus-1-dev libffi-dev libxkbcommon-dev libclang-dev python3-dev unicode-cldr-core \
+		libwayland-dev wayland-protocols
 	;;
 fedora)
 	pkg_keep pipewire-libs liblouis espeak-ng libicu gtk3 librsvg2 libxkbcommon python3.13
 	pkg_remove meson ninja-build pipewire-devel gtk3-devel librsvg2-devel libicu-devel liblouis-devel \
 		espeak-ng-devel gobject-introspection-devel cairo-devel cairo-gobject-devel dbus-devel libffi-devel \
-		libxkbcommon-devel at-spi2-core-devel cldr-emoji-annotation clang-devel python3.13-devel
+		libxkbcommon-devel at-spi2-core-devel cldr-emoji-annotation clang-devel python3.13-devel \
+		wayland-devel wayland-protocols-devel
 	;;
 arch)
 	# Arch Linux packages hold their headers: the libraries stay, the build tools go.

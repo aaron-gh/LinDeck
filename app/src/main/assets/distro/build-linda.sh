@@ -1,11 +1,11 @@
 #!/bin/bash
 # Builds LINDA (NVDA for Linux) from source for aarch64 into /opt/linda. Runs as root inside proot.
 # LINDA upstream supports x86_64 through Nix only; this build uses the distribution's packages instead.
-# LINDA runs on Python 3.13 only (NVDA pins it), with wxPython and PyGObject. Debian 13 has all three
-# as packages. Ubuntu, Fedora and Arch Linux have a later Python: there LINDA gets Python 3.13
-# (Fedora's python3.13 package, otherwise python-build-standalone through uv), PyGObject is built for
-# it, and wxPython comes from LinDeck's wheel (tools/wxpython-wheel), since PyPI has no wxPython for
-# aarch64 Linux.
+# LINDA runs on Python 3.13 (NVDA pins it), with wxPython 4.3.2 or later and PyGObject. Debian 13 has
+# Python 3.13 and PyGObject as packages. Ubuntu, Fedora and Arch Linux have a later Python: there LINDA
+# gets Python 3.13 (Fedora's python3.13 package, otherwise python-build-standalone through uv) and
+# PyGObject is built for it. wxPython comes from LinDeck's wheel (tools/wxpython-wheel) everywhere:
+# PyPI has no wxPython for aarch64 Linux, and Debian's is 4.2.3.
 set -euo pipefail
 . /run/lindeck/distro/distro.sh
 # NixOS: LINDA's own Nix package.
@@ -14,7 +14,7 @@ steps 6
 SRC=/opt/linda-src
 VENV=/opt/linda-venv
 REPO=${LINDA_REPO:-https://github.com/getlinda/linda}
-WXPYTHON_VERSION=4.2.5
+WXPYTHON_VERSION=4.3.2
 WXPYTHON_WHEEL=wxpython-$WXPYTHON_VERSION-cp313-cp313-linux_aarch64.whl
 WXPYTHON_WHEEL_URL=https://github.com/aaron-gh/LinDeck/releases/download/wxpython-$WXPYTHON_VERSION-1/$WXPYTHON_WHEEL
 WXPYTHON_WHEEL_SHA256=0e15eceb1086421536086598b1003357b432eb004a2625af64141b25c95ebc25
@@ -26,24 +26,25 @@ debian | ubuntu)
 	pkg_install build-essential git meson ninja-build pkg-config gettext \
 		libpipewire-0.3-dev libgtk-3-dev librsvg2-dev libicu-dev liblouis-dev liblouis-data \
 		libespeak-ng-dev libgirepository-2.0-dev libcairo2-dev libdbus-1-dev libffi-dev \
-		libxkbcommon-dev unicode-cldr-core libclang-dev
+		libxkbcommon-dev unicode-cldr-core libclang-dev libwayland-dev wayland-protocols \
+		python3-venv python3-louis
 	# The libraries LinDeck's wxPython wheel links against.
-	[ "$DISTRO" = ubuntu ] && pkg_install python3-venv python3-louis libwebkit2gtk-4.1-0 libgstreamer1.0-0 \
-		libgstreamer-plugins-base1.0-0 libnotify4 libsecret-1-0 libcurl4t64 libsm6 libxtst6 libegl1 libgl1
+	pkg_install libwebkit2gtk-4.1-0 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libnotify4 libsecret-1-0 \
+		libcurl4t64 libsm6 libxtst6 libegl1 libgl1
 	;;
 fedora)
 	pkg_install gcc gcc-c++ make git-core meson ninja-build pkgconf-pkg-config gettext \
 		pipewire-devel gtk3-devel librsvg2-devel libicu-devel liblouis-devel liblouis \
 		espeak-ng-devel gobject-introspection-devel cairo-devel cairo-gobject-devel dbus-devel \
 		libffi-devel libxkbcommon-devel at-spi2-core-devel cldr-emoji-annotation clang-devel \
-		python3.13 python3.13-devel python3-louis \
+		wayland-devel wayland-protocols-devel python3.13 python3.13-devel python3-louis \
 		webkit2gtk4.1 gstreamer1 gstreamer1-plugins-base libnotify libsecret libcurl libSM libXtst \
 		libglvnd-egl libglvnd-glx
 	;;
 arch)
 	pkg_install base-devel git meson ninja pkgconf gettext \
 		libpipewire gtk3 librsvg icu liblouis espeak-ng gobject-introspection cairo dbus libffi \
-		libxkbcommon at-spi2-core unicode-cldr clang \
+		libxkbcommon at-spi2-core unicode-cldr clang wayland wayland-protocols \
 		webkit2gtk-4.1 gstreamer gst-plugins-base-libs libnotify libsecret curl libsm libxtst libglvnd
 	;;
 esac
@@ -78,7 +79,7 @@ fi
 step "Setting up Python for LINDA"
 case "$DISTRO" in
 debian)
-	# wxPython and PyGObject come from Debian (python3-wxgtk4.0, python3-gi).
+	# PyGObject comes from Debian (python3-gi).
 	PYTHON=python3
 	SYSTEM_SITE=--system-site-packages
 	;;
@@ -102,18 +103,17 @@ if [ -x "$VENV/bin/python3" ] && ! "$VENV/bin/python3" -c 'import sys; sys.exit(
 fi
 "$PYTHON" -m venv $SYSTEM_SITE "$VENV"
 "$VENV/bin/pip" install --upgrade pip
-if [ "$DISTRO" != debian ]; then
-	"$VENV/bin/pip" install PyGObject pycairo
-	if ! "$VENV/bin/python3" -c "import wx, sys; sys.exit(wx.__version__ != '$WXPYTHON_VERSION')" 2>/dev/null; then
-		echo "== Install wxPython $WXPYTHON_VERSION"
-		if [ -n "${LINDECK_WXPYTHON_WHEEL:-}" ]; then
-			"$VENV/bin/pip" install "$LINDECK_WXPYTHON_WHEEL"
-		else
-			curl -fL --retry 3 -o "/tmp/$WXPYTHON_WHEEL" "$WXPYTHON_WHEEL_URL"
-			echo "$WXPYTHON_WHEEL_SHA256  /tmp/$WXPYTHON_WHEEL" | sha256sum -c -
-			"$VENV/bin/pip" install "/tmp/$WXPYTHON_WHEEL"
-			rm -f "/tmp/$WXPYTHON_WHEEL"
-		fi
+[ "$DISTRO" != debian ] && "$VENV/bin/pip" install PyGObject pycairo
+# Debian: in the environment, ahead of python3-wxgtk4.0 in the system's site-packages.
+if ! "$VENV/bin/python3" -c "import wx, sys; sys.exit(wx.__version__ != '$WXPYTHON_VERSION')" 2>/dev/null; then
+	echo "== Install wxPython $WXPYTHON_VERSION"
+	if [ -n "${LINDECK_WXPYTHON_WHEEL:-}" ]; then
+		"$VENV/bin/pip" install "$LINDECK_WXPYTHON_WHEEL"
+	else
+		curl -fL --retry 3 -o "/tmp/$WXPYTHON_WHEEL" "$WXPYTHON_WHEEL_URL"
+		echo "$WXPYTHON_WHEEL_SHA256  /tmp/$WXPYTHON_WHEEL" | sha256sum -c -
+		"$VENV/bin/pip" install "/tmp/$WXPYTHON_WHEEL"
+		rm -f "/tmp/$WXPYTHON_WHEEL"
 	fi
 fi
 "$VENV/bin/python3" - "$SRC/pyproject.toml" >/tmp/linda-requirements.txt <<'PY'
@@ -144,6 +144,8 @@ for d in /usr/lib/aarch64-linux-gnu/espeak-ng-data /usr/share/espeak-ng-data /us
 done
 [ -n "$ESPEAK_LIB" ] && [ -n "$ESPEAK_DATA" ] || { echo "eSpeak NG not found"; exit 1; }
 cd "$SRC"
+# LINDA's build runs Cargo offline, with the crates engine/Cargo.lock names in Cargo's cache.
+cargo fetch --locked --manifest-path engine/Cargo.toml
 rm -rf build-lindeck
 PATH="$VENV/bin:$PATH" meson setup build-lindeck --prefix=/opt/linda \
 	-Ddoc_languages=en \
