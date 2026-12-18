@@ -12,9 +12,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Reads LinDeck's GitHub releases: the latest stable release and, with development builds on, the
- * rolling "dev" pre-release. The release with the higher build number is returned if it is newer
- * than the running build.
+ * Reads this app's GitHub releases, which CI updates in place: its stable release (STABLE_TAG:
+ * lindeck-stable or go-stable; LinDeck and LinDeck Go share the repository) and, with development
+ * builds on, its development build (DEV_TAG: dev or go-dev). The release with the higher build
+ * number is returned if it is newer than the running build.
  *
  * <p>CI writes the release notes as a line "build: N". A development build's notes continue with
  * one "- <7-character hash> <subject>" line per commit, newest first; a stable release's with its
@@ -22,8 +23,8 @@ import org.json.JSONObject;
  */
 final class UpdateChecker {
     static final String RELEASES_URL = "https://api.github.com/repos/aaron-gh/LinDeck/releases/";
-    static final String STABLE_URL = RELEASES_URL + "latest";
-    static final String DEV_URL = RELEASES_URL + "tags/dev";
+    static final String STABLE_URL = RELEASES_URL + "tags/" + BuildConfig.STABLE_TAG;
+    static final String DEV_URL = RELEASES_URL + "tags/" + BuildConfig.DEV_TAG;
     static final String APK_NAME = BuildConfig.APK_NAME;
     private static final int TIMEOUT_MS = 30_000;
     private static final int SHORT_HASH = 7;

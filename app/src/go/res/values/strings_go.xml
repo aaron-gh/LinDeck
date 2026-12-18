@@ -4,7 +4,7 @@
     <string name="app_name">LinDeck Go</string>
     <string name="accessibility_service_label">LinDeck Go Keyboard</string>
     <string name="service_off">LinDeck Go Keyboard is off. Turn it on in Accessibility Settings to send keys to Linux.</string>
-    <string name="go_install_text">Installs Arch Linux ARM with the MATE desktop, the LINDA and Orca screen readers, Firefox, Thunderbird, LibreOffice, VLC, Audacity and media codecs, set up for LinDeck Go. One download, no other steps.</string>
+    <string name="go_install_text">Installs Arch Linux ARM with the MATE desktop, the LINDA and Orca screen readers, Firefox, Thunderbird, LibreOffice, VLC, Audacity and media codecs, set up for LinDeck Go. One download of 1.3 GB, about 6 GB of storage, no other steps.</string>
     <string name="go_install">Download and Install</string>
     <string name="go_start">Start Desktop</string>
     <string name="go_stop">Stop Desktop</string>

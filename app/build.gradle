@@ -4,7 +4,9 @@ plugins {
 
 // LinDeck's version. A stable release is built with -Plindeck.release=true and tagged
 // v<version>; other builds are <version>-dev. Raise it after each stable release.
-def lindeckVersion = "0.3.0"
+def lindeckVersion = "0.3.1"
+// LinDeck Go's version (the go flavor). A tag go-v<version> releases it, as v<version> releases LinDeck's.
+def goVersion = "0.1.0"
 def isRelease = providers.gradleProperty("lindeck.release").getOrElse("false") == "true"
 
 def gitOutput = { List<String> args ->
@@ -70,14 +72,21 @@ android {
     // and starts its desktop. Same code and scripts; each is an app of its own with its own files.
     flavorDimensions += "app"
     productFlavors {
+        // Each app's releases (UpdateChecker), which CI updates in place: STABLE_TAG for stable
+        // releases, DEV_TAG for development builds.
         full {
             dimension = "app"
             buildConfigField "String", "APK_NAME", '"lindeck.apk"'
+            buildConfigField "String", "STABLE_TAG", '"lindeck-stable"'
+            buildConfigField "String", "DEV_TAG", '"dev"'
         }
         go {
             dimension = "app"
             applicationIdSuffix = ".go"
+            versionName = goVersion + (isRelease ? "" : "-dev")
             buildConfigField "String", "APK_NAME", '"lindeck-go.apk"'
+            buildConfigField "String", "STABLE_TAG", '"go-stable"'
+            buildConfigField "String", "DEV_TAG", '"go-dev"'
         }
     }
     buildFeatures {

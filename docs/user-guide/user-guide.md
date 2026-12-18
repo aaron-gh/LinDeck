@@ -86,7 +86,7 @@ The Arch Linux ARM image is Arch Linux ARM in proot mode, ready to use: the MATE
 
 1. In the **Distributions** tab, choose **Install the Arch Linux ARM Image**. The welcome guide's install page has the same button.
 
-LinDeck downloads the image and extracts it as it downloads. The files are put in place only once the whole image matches its SHA-256 checksum. The image is offered while Arch Linux ARM (proot) isn't installed; to install it in place of an Arch Linux ARM installation, remove that installation first. See [](#setup-remove-distribution).
+The image is a 1.3 GB download in two parts and takes about 6 GB of storage. LinDeck extracts it as it downloads; a dropped connection continues where it stopped. The files are put in place only once every part matches its SHA-256 checksum. The image is offered while Arch Linux ARM (proot) isn't installed; to install it in place of an Arch Linux ARM installation, remove that installation first. See [](#setup-remove-distribution).
 
 LinDeck Go is a separate app that installs only this image and starts its desktop. See [](#lindeck-go).
 
@@ -281,8 +281,8 @@ SandFly and LinDeck Keyboard both receive the keys of hardware keyboards. While 
 
 LinDeck Go is a separate app for a desktop that works without setup. It has one screen and uses LinDeck's defaults: the Arch Linux ARM image with MATE and LINDA, and keyboard capture on. LinDeck Go and LinDeck are separate apps with separate files; both can be installed.
 
-1. On the phone, download `lindeck-go.apk` from the latest release on the [LinDeck releases page](https://github.com/aaron-gh/LinDeck/releases/latest), open it and choose **Install**.
-2. Open LinDeck Go and choose **Download and Install**.
+1. On the phone, download `lindeck-go.apk` from the [LinDeck Go release](https://github.com/aaron-gh/LinDeck/releases/tag/go-stable), open it and choose **Install**.
+2. Open LinDeck Go and choose **Download and Install**. The image is a 1.3 GB download and takes about 6 GB of storage.
 3. If the screen shows that LinDeck Go Keyboard is off, choose **Accessibility Settings** and turn on **LinDeck Go Keyboard**.
 4. Choose **Start Desktop**. LINDA reads the desktop, and the keys of the hardware keyboard go to Linux. Meta+Grave, or holding Back, switches the keyboard between Linux and Android.
 

@@ -3,7 +3,8 @@ name: Build
 on:
   push:
     branches: [master]
-    tags: ['v*']
+    # v<version>: LinDeck's stable release; go-v<version>: LinDeck Go's.
+    tags: ['v*', 'go-v*']
   pull_request:
   workflow_dispatch:
 
@@ -57,12 +58,15 @@ jobs:
             exit 1
           fi
 
-      # A tag v<version> builds the stable release of that version.
+      # A tag v<version> builds LinDeck's stable release of that version, go-v<version> LinDeck Go's.
       - name: Check the release version
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/go-v')
         run: |
-          version=$(sed -n 's/^def lindeckVersion = "\(.*\)"/\1/p' app/build.gradle)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+          case "$GITHUB_REF_NAME" in
+          go-v*) prefix=go-v; version=$(sed -n 's/^def goVersion = "\(.*\)"/\1/p' app/build.gradle) ;;
+          *) prefix=v; version=$(sed -n 's/^def lindeckVersion = "\(.*\)"/\1/p' app/build.gradle) ;;
+          esac
+          if [ "$prefix$version" != "$GITHUB_REF_NAME" ]; then
             echo "The tag is $GITHUB_REF_NAME, but app/build.gradle has $version." >&2
             exit 1
           fi
@@ -100,10 +104,13 @@ jobs:
             app/build/outputs/apk/go/release/app-go-release.apk
           if-no-files-found: error
 
-  # A push to master replaces the rolling "dev" pre-release; a tag v<version> creates the stable
-  # release, which becomes the latest release. The first line of the notes is "build: <number>".
-  # A development build then lists its commits as "- <short hash> <subject>", newest first. A
-  # stable release has the notes in release-notes/<version>.md, with "* " list items.
+  # Each app has two releases, updated in place (UpdateChecker): its stable release (lindeck-stable,
+  # go-stable) and its development build (dev, go-dev). A push to master replaces both development
+  # builds; a tag v<version> replaces LinDeck's stable release, go-v<version> LinDeck Go's. The first
+  # line of the notes is "build: <number>". A development build then lists its commits as
+  # "- <short hash> <subject>", newest first. A stable release has the notes in
+  # release-notes/<version>.md (LinDeck) or release-notes/go/<version>.md (LinDeck Go), with "* " list
+  # items. lindeck-stable is GitHub's latest release, which LinDeck 0.3.0 and earlier read.
   publish:
     needs: build
     if: github.event_name == 'push'
@@ -131,16 +138,34 @@ jobs:
           count=$(git rev-list --count HEAD)
           short=$(git rev-parse HEAD | cut -c1-7)
 
+          # publish TAG APK TITLE NOTES PRERELEASE LATEST: creates the release, or moves its tag to
+          # this commit and replaces its file, title and notes (no new-release notification).
+          publish() {
+            if gh release view "$1" > /dev/null 2>&1; then
+              git tag -f "$1" "$GITHUB_SHA"
+              git push -f origin "refs/tags/$1"
+              gh release upload "$1" "$2" --clobber
+              gh release edit "$1" --title "$3" --notes-file "$4" --draft=false --prerelease="$5" --latest="$6"
+            else
+              gh release create "$1" "$2" --target "$GITHUB_SHA" --title "$3" --notes-file "$4" \
+                --prerelease="$5" --latest="$6"
+            fi
+          }
+
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            tag=$GITHUB_REF_NAME
-            notes="release-notes/${tag#v}.md"
+            case "$GITHUB_REF_NAME" in
+            go-v*) version=${GITHUB_REF_NAME#go-v}; notes="release-notes/go/$version.md" ;;
+            *) version=${GITHUB_REF_NAME#v}; notes="release-notes/$version.md" ;;
+            esac
             if [ ! -f "$notes" ]; then
               echo "$notes is missing." >&2
               exit 1
             fi
             { echo "build: $count"; echo; cat "$notes"; } > release-notes.md
-            gh release create "$tag" lindeck.apk lindeck-go.apk --verify-tag --latest \
-              --title "LinDeck ${tag#v}" --notes-file release-notes.md
+            case "$GITHUB_REF_NAME" in
+            go-v*) publish go-stable lindeck-go.apk "LinDeck Go $version" release-notes.md false false ;;
+            *) publish lindeck-stable lindeck.apk "LinDeck $version" release-notes.md false true ;;
+            esac
             exit 0
           fi
 
@@ -151,14 +176,7 @@ jobs:
               echo "- ${line:0:7} ${line:41}"
             done
           } > release-notes.md
-          title="Development build $count ($short)"
-          if gh release view dev > /dev/null 2>&1; then
-            # Updating in place avoids a new-release notification for each build.
-            git tag -f dev "$GITHUB_SHA"
-            git push -f origin refs/tags/dev
-            gh release upload dev lindeck.apk lindeck-go.apk --clobber
-            gh release edit dev --title "$title" --notes-file release-notes.md --prerelease --latest=false
-          else
-            gh release create dev lindeck.apk lindeck-go.apk --prerelease --latest=false --target "$GITHUB_SHA" \
-              --title "$title" --notes-file release-notes.md
-          fi
+          publish dev lindeck.apk "Development build $count ($short)" release-notes.md true false
+          publish go-dev lindeck-go.apk "LinDeck Go development build $count ($short)" release-notes.md true false
+          # LinDeck Go's builds were in dev before go-dev existed.
+          gh release delete-asset dev lindeck-go.apk -y 2>/dev/null || true

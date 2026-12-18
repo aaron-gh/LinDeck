@@ -4,7 +4,7 @@ LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora, Arch Linux ARM, 
 
 The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature. The same guide is in the app: choose **User Guide** in the **App** tab.
 
-**LinDeck Go** is a separate app with one screen: it installs LinDeck's Arch Linux ARM image, with MATE, LINDA, Orca and Firefox set up, and starts its desktop. Download `lindeck-go.apk` from the same releases. LinDeck installs the same image with **Install the Arch Linux ARM Image**.
+**LinDeck Go** is a separate app with one screen: it installs LinDeck's Arch Linux ARM image, with MATE, LINDA, Orca and Firefox set up, and starts its desktop. Download `lindeck-go.apk` from the [LinDeck Go release](https://github.com/aaron-gh/LinDeck/releases/tag/go-stable). LinDeck installs the same image with **Install the Arch Linux ARM Image**.
 
 ## Features
 
@@ -39,7 +39,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 
 - Android 12 or later on a phone with a 64-bit ARM processor.
 - A hardware keyboard: Bluetooth, USB, or the built-in keyboard of a keyboard phone.
-- About 2.5 GB of storage for each installation with a desktop, and 2.6 GB more while LINDA is built on the phone.
+- About 2.5 GB of storage for each installation with a desktop, and 2.6 GB more while LINDA is built on the phone. The Arch Linux ARM image (LinDeck Go) is a 1.3 GB download and takes about 6 GB.
 - An internet connection for the first setup.
 
 ## Get started
