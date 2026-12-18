@@ -63,5 +63,5 @@ jobs:
           gh release upload image-arch -R "$GITHUB_REPOSITORY" --clobber image.json
           # Earlier archives' parts.
           gh release view image-arch -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
-            grep '^lindeck-arch-image-.*\.tar\.zst' | grep -vxF -f parts.txt |
+            { grep '^lindeck-arch-image-.*\.tar\.zst' | grep -vxF -f parts.txt || true; } |
             while read -r old; do gh release delete-asset image-arch "$old" -R "$GITHUB_REPOSITORY" -y; done
