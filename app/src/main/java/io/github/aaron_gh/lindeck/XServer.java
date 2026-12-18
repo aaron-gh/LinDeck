@@ -62,6 +62,8 @@ final class XServer {
         // The package its start broadcast goes to: LinDeck's or LinDeck Go's (native/lorie/fetch.sh).
         env.put("LORIE_PACKAGE", BuildConfig.APPLICATION_ID);
         env.put("TMPDIR", tmp.getAbsolutePath());
+        File xkb = xkbRoot(paths);
+        if (xkb != null) env.put("XKB_CONFIG_ROOT", xkb.getAbsolutePath());
         pb.redirectErrorStream(true);
         process = pb.start();
         Proot.pumpAsync(process, "X server: ");
@@ -72,6 +74,25 @@ final class XServer {
             Thread.sleep(50);
         }
         Log.line("X server started");
+    }
+
+    /**
+     * xkeyboard-config's folder in the installation. The X server runs outside it: since
+     * xkeyboard-config 2.45, /usr/share/X11/xkb is a symlink to the absolute path
+     * /usr/share/xkeyboard-config-2, which it would look for in Android's root.
+     */
+    static File xkbRoot(Paths paths) {
+        for (String path : new String[]{"usr/share/xkeyboard-config-2", "usr/share/X11/xkb"}) {
+            File f = new File(paths.rootfs, path);
+            try {
+                String target = android.system.Os.readlink(f.getPath());
+                f = target.startsWith("/") ? new File(paths.rootfs, target.substring(1)) : new File(f.getParentFile(), target);
+            } catch (android.system.ErrnoException notALink) {
+                // A folder, or nothing.
+            }
+            if (f.isDirectory()) return f;
+        }
+        return null;
     }
 
     /**
