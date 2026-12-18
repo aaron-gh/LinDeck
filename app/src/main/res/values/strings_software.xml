@@ -39,5 +39,8 @@
     <string name="software_aur_failed">AUR search failed: %1$s</string>
     <string name="software_row_aur">%1$s (AUR)</string>
     <string name="software_install_aur">Install from the AUR</string>
+    <string name="software_remove_app">Remove %1$s, package %2$s?</string>
+    <string name="software_remove_app_no_package">%1$s is not from a package. Remove an AppImage by deleting its folder in ~/Applications.</string>
+    <string name="software_finding_package">Finding the package of %1$s.</string>
     <string name="software_aur_install_note">From the AUR, not vetted by the Arch Linux team. Installed at your own risk.</string>
 </resources>

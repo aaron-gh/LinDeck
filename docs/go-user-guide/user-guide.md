@@ -94,8 +94,8 @@ Open them from the main menu (the Windows key), or with Windows+R and the progra
 **Software** installs and removes Arch Linux ARM's packages.
 
 - To find an app, type a word in the search field and choose **Search**.
-- To install or remove an app, choose it in the list.
-- **Installed Applications** lists the apps with a menu entry. Choose one to open it on the running desktop.
+- To install or remove an app, choose it in the list. The **Install** and **Remove** actions of your screen reader, and double tap and hold, do the same.
+- **Installed Applications** lists the apps with a menu entry. Choose one to open it on the running desktop. To remove one, use the **Remove** action of your screen reader, or double tap and hold: LinDeck Go finds the app's package and asks before removing it.
 - **Update All Packages** updates the system and every app.
 
 In a terminal, `sudo pacman -S` followed by the package name installs it. `sudo` doesn't ask for a password.

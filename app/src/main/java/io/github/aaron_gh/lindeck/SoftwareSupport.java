@@ -102,6 +102,12 @@ final class SoftwareSupport {
         return parsePackages(query(c, args), false);
     }
 
+    /** The package an application's .desktop file belongs to, or null (an AppImage's, or the user's own). */
+    static String owner(Context c, String desktopFile) throws IOException, InterruptedException {
+        List<String> lines = query(c, "owner", desktopFile);
+        return lines.isEmpty() || lines.get(0).isEmpty() ? null : lines.get(0);
+    }
+
     static List<App> apps(Context c) throws IOException, InterruptedException {
         List<App> out = new ArrayList<>();
         for (String line : query(c, "apps")) {

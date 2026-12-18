@@ -199,6 +199,23 @@ def descriptions(packages):
 	return out
 
 
+def owner(path):
+	"""The package a file belongs to, such as an application's .desktop file; nothing for other files."""
+	if APT:
+		r = run("dpkg-query", "-S", path)
+		name = r.stdout.split(":", 1)[0].strip() if r.returncode == 0 else ""
+	elif DISTRO == "fedora":
+		r = run("rpm", "-qf", "--qf", "%{NAME}\n", path)
+		name = r.stdout.strip() if r.returncode == 0 else ""
+	elif DISTRO == "arch":
+		r = run("pacman", "-Qoq", path)
+		name = r.stdout.strip() if r.returncode == 0 else ""
+	else:
+		name = ""
+	if name and "\n" not in name and " " not in name:
+		print(name)
+
+
 def status(packages):
 	descs = descriptions(packages)
 	have = installed([p for p in packages if p in descs])
@@ -437,6 +454,8 @@ def main(argv):
 		status(args)
 	elif op == "apps":
 		apps()
+	elif op == "owner":
+		owner(args[0])
 	elif op in ("install", "remove", "upgrade"):
 		return pkg(op, *args)
 	elif op in ("install-file", "install-deb"):

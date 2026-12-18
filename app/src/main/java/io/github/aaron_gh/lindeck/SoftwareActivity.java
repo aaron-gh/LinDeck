@@ -310,6 +310,68 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         b.show();
     }
 
+    /** Removes the package an application comes from, after confirmation. */
+    private void removeApp(SoftwareSupport.App app) {
+        status.setText(getString(R.string.software_finding_package, app.name));
+        loader.execute(() -> {
+            String pkg;
+            try {
+                pkg = SoftwareSupport.owner(this, app.desktopFile);
+            } catch (IOException | InterruptedException e) {
+                runOnUiThread(() -> status.setText(getString(R.string.software_load_failed, e.getMessage())));
+                return;
+            }
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (pkg == null) {
+                    status.setText(getString(R.string.software_remove_app_no_package, app.name));
+                    return;
+                }
+                status.setText("");
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(app.name)
+                        .setMessage(getString(R.string.software_remove_app, app.name, pkg))
+                        .setPositiveButton(R.string.software_remove, (d, w) -> run("remove", pkg))
+                        .setNegativeButton(R.string.software_cancel, null)
+                        .show();
+            });
+        });
+    }
+
+    /**
+     * An accessibility action of the row (in the screen reader's actions menu) that runs r; also its
+     * long press (double tap and hold). Replaces the row's earlier action, as rows are reused.
+     */
+    private static void rowAction(View v, CharSequence label, Runnable r) {
+        int id = R.id.software_row_action;
+        v.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(id, label));
+            }
+
+            @Override
+            public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
+                if (action == id) {
+                    r.run();
+                    return true;
+                }
+                return super.performAccessibilityAction(host, action, args);
+            }
+        });
+        v.setOnLongClickListener(x -> {
+            r.run();
+            return true;
+        });
+    }
+
+    private static void clearRowAction(View v) {
+        v.setAccessibilityDelegate(null);
+        v.setOnLongClickListener(null);
+        v.setLongClickable(false);
+    }
+
     private void onApp(SoftwareSupport.App app) {
         if (SessionService.state() != SessionService.State.RUNNING) {
             status.setText(R.string.software_launch_failed);
@@ -464,6 +526,7 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
             TextView detail = v.findViewById(R.id.detail);
             v.setOnClickListener(null);
             v.setClickable(false);
+            clearRowAction(v);
             if (row instanceof SoftwareSupport.Package) {
                 SoftwareSupport.Package p = (SoftwareSupport.Package) row;
                 Jobs.Job job = packageJob(p);
@@ -473,11 +536,16 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
                         : p.installed ? getString(R.string.software_row_installed, name) : name);
                 detail.setText(p.description);
                 v.setOnClickListener(x -> onPackage(p));
+                if (job == null) {
+                    rowAction(v, getString(p.installed ? R.string.software_remove
+                            : p.aur ? R.string.software_install_aur : R.string.software_install), () -> onPackage(p));
+                }
             } else if (row instanceof SoftwareSupport.App) {
                 SoftwareSupport.App a = (SoftwareSupport.App) row;
                 title.setText(a.name);
                 detail.setText(a.comment);
                 v.setOnClickListener(x -> onApp(a));
+                rowAction(v, getString(R.string.software_remove), () -> removeApp(a));
             } else {
                 title.setText(((Empty) row).text);
                 detail.setText("");

@@ -4,4 +4,6 @@
     <item name="log_action_start_selection" type="id" />
     <item name="log_action_end_selection" type="id" />
     <item name="log_action_copy" type="id" />
+    <!-- Software screen: a row's Install or Remove action (SoftwareActivity). -->
+    <item name="software_row_action" type="id" />
 </resources>

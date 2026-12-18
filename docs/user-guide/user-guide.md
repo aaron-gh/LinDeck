@@ -582,8 +582,8 @@ Selected text in Linux (the primary selection, pasted with the middle mouse butt
 Each distribution has thousands of apps. To install and remove them, choose **Software** in the **Linux** tab. It uses the package manager of the chosen distribution: apt on Debian and Ubuntu, dnf on Fedora, pacman on Arch Linux ARM. On Gentoo, install software with emerge in **Terminal**. On NixOS, add it to `environment.systemPackages` in `/etc/nixos/configuration.nix` and run `nixos-rebuild switch` in **Terminal**.
 
 - To find an app, type a word in the search field and choose **Search**. With no search, the list shows suggested apps such as Firefox, Thunderbird and LibreOffice.
-- To install or remove an app, choose it in the list.
-- **Installed Applications** lists the apps with a menu entry. Choose one to open it in the running session.
+- To install or remove an app, choose it in the list. The **Install** and **Remove** actions of your screen reader, and double tap and hold, do the same.
+- **Installed Applications** lists the apps with a menu entry. Choose one to open it in the running session. To remove one, use the **Remove** action of your screen reader, or double tap and hold: LinDeck finds the app's package and asks before removing it.
 - **Install .deb File** (Debian and Ubuntu), **Install .rpm File** (Fedora) or **Install .pkg.tar.zst File** (Arch Linux ARM) installs a package file from the phone's storage.
 - **Install AppImage** installs an AppImage for 64-bit ARM or x86_64. An x86_64 AppImage installs x86_64 support first if it isn't installed.
 - **Install x86_64 Support** installs box64, and on Debian and Ubuntu adds amd64 packages to apt. The button is hidden once box64 is installed, on Arch Linux ARM, and in gVisor installations.
