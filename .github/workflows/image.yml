@@ -52,16 +52,16 @@ jobs:
           set -euo pipefail
           cd out
           cat image.json
-          file=$(jq -r .file image.json)
           if ! gh release view image-arch -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create image-arch -R "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" \
               --title "LinDeck Arch Linux ARM image" \
-              --notes "Arch Linux ARM with LinDeck's desktop (MATE), LINDA, Orca, Fenrir and Firefox (aarch64), built by tools/image/build.sh. Install the Arch Linux ARM Image in LinDeck downloads it; image.json names the current archive."
+              --notes "Arch Linux ARM with LinDeck's desktop (MATE), LINDA, Orca, Fenrir and Firefox (aarch64), built by tools/image/build.sh. Install the Arch Linux ARM Image in LinDeck downloads it; image.json lists the current archive's parts."
           fi
-          # The archive first, so image.json never names one that isn't there yet.
-          gh release upload image-arch -R "$GITHUB_REPOSITORY" --clobber "$file"
+          # The archive's parts first, so image.json never names one that isn't there yet.
+          jq -r '.parts[].file' image.json > parts.txt
+          xargs gh release upload image-arch -R "$GITHUB_REPOSITORY" --clobber < parts.txt
           gh release upload image-arch -R "$GITHUB_REPOSITORY" --clobber image.json
-          # Earlier archives.
+          # Earlier archives' parts.
           gh release view image-arch -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
-            grep '^lindeck-arch-image-.*\.tar\.zst$' | grep -vx "$file" |
+            grep '^lindeck-arch-image-.*\.tar\.zst' | grep -vxF -f parts.txt |
             while read -r old; do gh release delete-asset image-arch "$old" -R "$GITHUB_REPOSITORY" -y; done

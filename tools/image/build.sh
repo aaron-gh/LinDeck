@@ -8,8 +8,8 @@
 # LinDeck itself installs (RootfsInstaller), with LinDeck's scripts at /run/lindeck/distro as on the
 # phone. Needs curl, gpg, bsdtar, zstd and python3.
 #
-# Usage: build.sh OUTPUT_DIR. Writes lindeck-arch-image-<DATE>.tar.zst and image.json (file, size,
-# SHA-256, build date, LINDA's commit). WORK: the build folder (default /var/tmp/lindeck-image).
+# Usage: build.sh OUTPUT_DIR. Writes lindeck-arch-image-<DATE>.tar.zst in parts of 1 GiB (.001, .002
+# and so on) and image.json (each part's file, size and SHA-256, the build date, LINDA's commit). WORK: the build folder (default /var/tmp/lindeck-image).
 set -euo pipefail
 OUT=$(realpath -m "${1:?output directory}")
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -113,21 +113,22 @@ JSON
 
 echo "== Write the archive"
 # A 128 MiB window (--long=27): the most zstd decoders accept without a setting of their own.
-python3 "$HERE/pack.py" "$ROOT" | zstd -T0 -19 --long=27 -q -o "$OUT/$NAME"
-# GitHub release assets are at most 2 GiB.
-if [ "$(stat -c %s "$OUT/$NAME")" -ge $((2 << 30)) ]; then
-	echo "$NAME is larger than 2 GiB, the limit of a GitHub release asset"
-	exit 1
-fi
+# In parts of 1 GiB (GitHub release assets are at most 2 GiB): NAME.001, NAME.002 and so on, which
+# ArchImage downloads one after the other as one stream.
+python3 "$HERE/pack.py" "$ROOT" | zstd -T0 -19 --long=27 -q | split -b 1G -d -a 3 --numeric-suffixes=1 - "$OUT/$NAME."
 python3 - "$OUT" "$NAME" "$DATE" "$LINDA_COMMIT" <<'PY'
-import hashlib, json, os, sys
+import glob, hashlib, json, os, sys
 out, name, date, commit = sys.argv[1:]
-path = os.path.join(out, name)
-h = hashlib.sha256()
-with open(path, "rb") as f:
-    for block in iter(lambda: f.read(1 << 20), b""):
-        h.update(block)
-info = {"file": name, "size": os.path.getsize(path), "sha256": h.hexdigest(), "built": date, "linda": commit}
+parts = []
+for path in sorted(glob.glob(os.path.join(out, name + ".[0-9][0-9][0-9]"))):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    parts.append({"file": os.path.basename(path), "size": os.path.getsize(path), "sha256": h.hexdigest()})
+if not parts:
+    sys.exit("No archive parts")
+info = {"parts": parts, "size": sum(p["size"] for p in parts), "built": date, "linda": commit}
 with open(os.path.join(out, "image.json"), "w") as f:
     json.dump(info, f, indent=1)
 print(json.dumps(info))
