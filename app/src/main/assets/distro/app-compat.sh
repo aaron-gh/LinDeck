@@ -26,6 +26,10 @@ export MOZ_DISABLE_GMP_SANDBOX=1
 export MOZ_DISABLE_RDD_SANDBOX=1
 export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
 export MOZ_DISABLE_UTILITY_SANDBOX=1
+# Firefox 155 and later: the main process can't reopen a memfd read-only through /proc/self/fd and
+# uses shm_open, whose files content processes reject as unsealed ("Shared memory PlatformHandle is
+# not safe to map"). Without seals, content processes check only the size.
+export MOZ_SHM_NO_SEALS=1
 # Chromium on Arch Linux.
 export CHROMIUM_USER_FLAGS="--no-sandbox --force-renderer-accessibility"
 # Electron: not documented upstream; launcher.py adds --no-sandbox for apps with chrome-sandbox.

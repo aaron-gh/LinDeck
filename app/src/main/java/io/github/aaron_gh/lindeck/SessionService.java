@@ -142,6 +142,16 @@ public class SessionService extends Service {
         softwareListeners.remove(l);
     }
 
+    /** Whether [f] is a readable file containing [text]. */
+    private static boolean fileContains(java.io.File f, String text) {
+        try {
+            return new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8)
+                    .contains(text);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
     static State state() {
         return state;
     }
@@ -866,8 +876,8 @@ public class SessionService extends Service {
         try {
             if (job != null) Jobs.step(job, getString(R.string.job_step_prepare));
             prepare();
-            // Installs from before app-compat.sh or its bwrap replacement existed: add them once.
-            if (!new java.io.File(paths.rootfs, "etc/profile.d/lindeck-apps.sh").isFile()
+            // Installs from before app-compat.sh, its bwrap replacement or MOZ_SHM_NO_SEALS existed: add them once.
+            if (!fileContains(new java.io.File(paths.rootfs, "etc/profile.d/lindeck-apps.sh"), "MOZ_SHM_NO_SEALS")
                     || (paths.distribution.mode != SandboxMode.GVISOR
                             && !new java.io.File(paths.rootfs, "usr/local/bin/bwrap").isFile())) {
                 proot.run(true, null, "/bin/bash", "/run/lindeck/distro/app-compat.sh");
