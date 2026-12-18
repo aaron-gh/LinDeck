@@ -372,7 +372,7 @@ LINDA keeps working. **Build LINDA** downloads the build files again when you ne
 
 While a session runs and keyboard capture is on, every key of a hardware keyboard goes to Linux, except the phone keys: Back, Home, Call, App Switch, power and volume. A binding or a remap can use the phone keys of a keyboard phone such as the Zinwa Q25. See [](#keyboard-phone-keys). While capture is off, keys go to Android.
 
-To switch keyboard capture, press the keyboard capture shortcut, or hold Back. The default shortcut is Meta+Grave: the Windows key with the key left of 1. LinDeck plays a rising tone and your Android screen reader says "Keyboard: Linux" when capture turns on, and plays a falling tone and says "Keyboard: Android" when it turns off. The **Keyboard Capture** switch in the **Session** tab does the same.
+To switch keyboard capture, press the keyboard capture shortcut, or hold Back. The default shortcut is Meta+Grave: the Windows key with the key left of 1. LinDeck plays a rising tone and your Android screen reader says "Keyboard: Linux" when capture turns on, and plays a falling tone and says "Keyboard: Android" when it turns off. The **Keyboard Capture** switch in the **Session** tab does the same. While no session is running, the shortcut and Back go to Android.
 
 To change the shortcut, open the **Welcome Guide** in the **App** tab, go to the **Keyboard Capture Shortcut** page, choose **Record Shortcut** and press the new shortcut. **Restore Default Shortcut** sets Meta+Grave again. The capture shortcut is also a global binding under **Keyboard and Gesture Profiles**. LinDeck 0.1.0 used Meta+Escape. Keyboard settings made with it keep Meta+Escape and also get Meta+Grave.
 

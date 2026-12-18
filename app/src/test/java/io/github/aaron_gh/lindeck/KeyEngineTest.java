@@ -20,6 +20,7 @@ public class KeyEngineTest {
     private final List<String> out = new ArrayList<>();
     private final Map<Integer, Character> alt = new HashMap<>();
     private boolean capture = true;
+    private boolean session = true;
     private long now;
     private final List<Object[]> tasks = new ArrayList<>();
     private InputConfig config;
@@ -38,7 +39,8 @@ public class KeyEngineTest {
         }
         @Override public char altChar(Object e) { Character c = alt.get((Integer) e); return c == null ? 0 : c; }
         @Override public boolean replayAndroid(int code) { out.add("r:" + code); return true; }
-        @Override public boolean captureActive() { return capture; }
+        @Override public boolean captureActive() { return capture && session; }
+        @Override public boolean sessionConnected() { return session; }
         @Override public void cue(boolean on) { }
     };
 
@@ -333,6 +335,28 @@ public class KeyEngineTest {
         assertTrue(down(KeyCodes.HOMEPAGE));
         assertEquals("a:GESTURE_PAD", log());
         up(KeyCodes.HOMEPAGE);
+    }
+
+    @Test public void withoutSessionKeysGoToAndroid() {
+        // Meta+Escape, LinDeck 0.1.0's capture shortcut, is Back in Android.
+        config.global.put(new Binding(ESC, Binding.Kind.PRESS, new int[]{KeyCodes.LEFTMETA}, Action.of(Action.Type.CAPTURE)));
+        session = false;
+        assertFalse(down(KeyCodes.LEFTMETA));
+        assertFalse(down(ESC));
+        assertFalse(up(ESC));
+        assertFalse(down(GRAVE));
+        assertFalse(up(GRAVE));
+        assertFalse(up(KeyCodes.LEFTMETA));
+        assertFalse(down(KeyCodes.BACK));
+        advance(400);
+        assertFalse(up(KeyCodes.BACK));
+        assertEquals("", log());
+        assertTrue(capture);
+        session = true;
+        capture = false;
+        down(KeyCodes.LEFTMETA); down(ESC);
+        assertEquals("a:CAPTURE", log());
+        assertTrue(capture);
     }
 
     @Test public void callKeyHoldAndTap() {

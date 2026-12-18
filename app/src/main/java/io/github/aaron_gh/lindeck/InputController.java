@@ -194,6 +194,11 @@ final class InputController implements KeyEngine.Sink {
     }
 
     @Override
+    public boolean sessionConnected() {
+        return KeyBridge.connected();
+    }
+
+    @Override
     public void cue(boolean on) {
         if (tones != null) tones.startTone(on ? ToneGenerator.TONE_PROP_BEEP2 : ToneGenerator.TONE_PROP_NACK, 120);
     }

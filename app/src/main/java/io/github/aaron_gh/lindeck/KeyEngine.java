@@ -18,7 +18,8 @@ import java.util.Set;
  * the double press binding runs. Another key pressed meanwhile settles the waiting key as a tap
  * first, so typing keeps its order. Keys without bindings go to the session at once. The global
  * bindings apply in both modes. While capture is off, only global bindings that switch capture
- * apply; other keys, Back and Home included, go to Android.
+ * apply; other keys, Back and Home included, go to Android. Without a session, every key goes to
+ * Android.
  *
  * A key other than a modifier that a binding names as held with another key (such as Home in
  * Home+J) waits as well: another key pressed meanwhile with a binding for the combination uses it
@@ -44,6 +45,9 @@ final class KeyEngine {
         boolean replayAndroid(int code);
 
         boolean captureActive();
+
+        /** Whether a session receives keys. Without one, no binding applies, the capture switch included. */
+        boolean sessionConnected();
 
         /** A short sound for state changes (latches, Alt lock). */
         void cue(boolean on);
@@ -142,6 +146,7 @@ final class KeyEngine {
         }
         held.add(code);
         boolean capture = sink.captureActive();
+        if (!capture && !sink.sessionConnected()) return false;
         Profile profile = keyboardProfile();
 
         Binding press = find(config.global, code, Binding.Kind.PRESS, !capture);
