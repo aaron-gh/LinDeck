@@ -85,6 +85,15 @@ as_user() {
 as_user python3 /run/lindeck/distro/software.py aur-setup
 as_user xdg-user-dirs-update
 
+echo "== Windows shortcuts"
+# dconf's system database: defaults users can change (files/windows-keys.dconf).
+install -d "$ROOT/etc/dconf/profile" "$ROOT/etc/dconf/db/local.d" "$ROOT/etc/lindeck"
+printf 'user-db:user\nsystem-db:local\n' >"$ROOT/etc/dconf/profile/user"
+install -m 644 "$HERE/files/windows-keys.dconf" "$ROOT/etc/dconf/db/local.d/50-lindeck-windows-keys"
+in_root dconf update
+# The Windows key alone opens the main menu (keyinject.py).
+: >"$ROOT/etc/lindeck/super-opens-menu"
+
 echo "== Build LINDA"
 in_root bash /run/lindeck/distro/build-linda.sh
 LINDA_COMMIT=$(git -C "$ROOT/opt/linda-src" rev-parse HEAD)

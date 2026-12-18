@@ -24,6 +24,12 @@ TIMING_FLAG = "/run/lindeck/key-timing"
 TIMING_LOG = "/run/lindeck/key-timing.log"
 HEADER = struct.Struct("<BBH")
 SHIFT = 50  # Left Shift: evdev 42 + 8
+#: While this file exists, Super pressed and released without another key opens the main menu, as
+#: the Windows key does: the menu's shortcut (Alt+F1, Marco's panel-main-menu) follows the release.
+#: Super with other keys stays Super for their shortcuts. LinDeck's Arch Linux ARM image has it.
+SUPER_MENU_FLAG = "/etc/lindeck/super-opens-menu"
+SUPER = (133, 134)  # Left and Right Super: evdev 125 and 126 + 8
+MENU_KEYS = (64, 67)  # Left Alt (evdev 56 + 8), F1 (evdev 59 + 8)
 NOSYMBOL = 0
 
 
@@ -46,14 +52,24 @@ class Injector:
 		self.pressed: set[int] = set()
 		self.spare: int | None = None
 		self.spare_sym = NOSYMBOL
+		self.super_menu = os.path.exists(SUPER_MENU_FLAG)
+		#: The Super key pressed with no other key down, until another key is pressed.
+		self.super_alone: int | None = None
 
 	def key(self, down: bool, keycode: int) -> None:
 		if down:
+			self.super_alone = keycode if keycode in SUPER and not self.pressed else None
 			self.pressed.add(keycode)
 			xtest.fake_input(self.dpy, X.KeyPress, keycode)
 		elif keycode in self.pressed:
 			self.pressed.discard(keycode)
 			xtest.fake_input(self.dpy, X.KeyRelease, keycode)
+			if self.super_menu and keycode == self.super_alone:
+				self.super_alone = None
+				for code in MENU_KEYS:
+					xtest.fake_input(self.dpy, X.KeyPress, code)
+				for code in reversed(MENU_KEYS):
+					xtest.fake_input(self.dpy, X.KeyRelease, code)
 
 	def find_spare(self) -> int | None:
 		first = self.dpy.display.info.min_keycode
@@ -65,6 +81,7 @@ class Injector:
 		return None
 
 	def text(self, text: str) -> None:
+		self.super_alone = None
 		modifiers = self.dpy.get_modifier_mapping()
 		mod_codes = {code for row in modifiers for code in row if code}
 		lifted = [k for k in self.pressed if k in mod_codes]

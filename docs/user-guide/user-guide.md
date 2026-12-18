@@ -88,6 +88,8 @@ The Arch Linux ARM image is Arch Linux ARM in proot mode, ready to use: the MATE
 
 The image is a 1.3 GB download in two parts and takes about 6 GB of storage. LinDeck extracts it as it downloads; a dropped connection continues where it stopped. The files are put in place only once every part matches its SHA-256 checksum. The image is offered while Arch Linux ARM (proot) isn't installed; to install it in place of an Arch Linux ARM installation, remove that installation first. See [](#setup-remove-distribution).
 
+The image's desktop has the keyboard shortcuts of Windows; see [](#lindeck-go-shortcuts).
+
 LinDeck Go is a separate app that installs only this image and starts its desktop. See [](#lindeck-go).
 
 ### Choose a distribution {#setup-distribution}
@@ -287,6 +289,27 @@ LinDeck Go is a separate app for a desktop that works without setup. It has one 
 4. Choose **Start Desktop**. LINDA reads the desktop, and the keys of the hardware keyboard go to Linux. Meta+Grave, or holding Back, switches the keyboard between Linux and Android.
 
 The screen also has **Desktop View**, which shows the desktop while it runs, **Software**, which installs Arch Linux ARM's apps, and **Battery Optimization Exemption** while Android limits LinDeck Go in the background. See [](#setup-battery) and [](#setup-child-processes).
+
+### Windows shortcuts in the Arch Linux ARM image {#lindeck-go-shortcuts}
+
+The image's MATE desktop has the shortcuts of Windows:
+
+| Keys | Action |
+|---|---|
+| Windows | Open the main menu |
+| Windows+R | Run Application |
+| Windows+D | Show the desktop |
+| Windows+E | The home folder |
+| Windows+I | Control Center |
+| Windows+S | Search for Files |
+| Windows+Up | Maximize the window |
+| Windows+Down | Minimize the window |
+| Windows+Left, Windows+Right | The window on the left or right half of the screen |
+| Ctrl+Shift+Escape | System Monitor |
+| Ctrl+Alt+T | Terminal |
+| Alt+Tab, Alt+F4 | Switch windows, close the window |
+
+The Windows key opens the menu when it is released without another key. To change a shortcut, open **Keyboard Shortcuts** in **Control Center**.
 
 ## Sessions {#sessions}
 

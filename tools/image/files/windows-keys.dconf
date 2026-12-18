@@ -1,0 +1,28 @@
+# Windows shortcuts on LinDeck's Arch Linux ARM image: dconf's system database (local), installed to
+# /etc/dconf/db/local.d/ by build.sh. Users' own settings replace these. The Windows key alone opens
+# the main menu through keyinject.py (/etc/lindeck/super-opens-menu), which sends Alt+F1 when Super
+# is released without another key.
+
+[org/mate/marco/global-keybindings]
+# Super+R: Run Application. Super+D: show the desktop.
+panel-run-dialog='<Mod4>r'
+show-desktop='<Mod4>d'
+# Ctrl+Alt+T: Terminal. Ctrl+Shift+Escape: System Monitor (command-1).
+run-command-terminal='<Control><Alt>t'
+run-command-1='<Control><Shift>Escape'
+
+[org/mate/marco/keybinding-commands]
+command-1='mate-system-monitor'
+
+[org/mate/marco/window-keybindings]
+# Super+Up: maximize. Super+Down: minimize. Super+Left and Super+Right: the left or right half.
+maximize='<Mod4>Up'
+minimize='<Mod4>Down'
+tile-to-side-w='<Mod4>Left'
+tile-to-side-e='<Mod4>Right'
+
+[org/mate/settings-daemon/plugins/media-keys]
+# Super+E: the home folder. Super+I: Control Center. Super+S: Search for Files.
+home='<Mod4>e'
+control-center='<Mod4>i'
+search='<Mod4>s'
