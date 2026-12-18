@@ -10,7 +10,7 @@ LinDeck Go is the simple version of LinDeck, which installs other distributions,
 
 - Android 12 or later on a phone with a 64-bit ARM processor.
 - A hardware keyboard: Bluetooth, USB, or the built-in keyboard of a keyboard phone.
-- About 6 GB of free storage, and a connection for a 1.3 GB download.
+- About 6 GB of free storage, and a connection for a 1.2 GB download.
 
 ### Install LinDeck Go {#getting-started-install}
 

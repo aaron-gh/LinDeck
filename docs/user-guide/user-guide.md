@@ -86,7 +86,7 @@ The Arch Linux ARM image is Arch Linux ARM in proot mode, ready to use: the MATE
 
 1. In the **Distributions** tab, choose **Install the Arch Linux ARM Image**. The welcome guide's install page has the same button.
 
-The image is a 1.3 GB download in two parts and takes about 6 GB of storage. LinDeck extracts it as it downloads; a dropped connection continues where it stopped. The files are put in place only once every part matches its SHA-256 checksum. The image is offered while Arch Linux ARM (proot) isn't installed; to install it in place of an Arch Linux ARM installation, remove that installation first. See [](#setup-remove-distribution).
+The image is a 1.2 GB download in two parts and takes about 6 GB of storage. LinDeck extracts it as it downloads; a dropped connection continues where it stopped. The files are put in place only once every part matches its SHA-256 checksum. The image is offered while Arch Linux ARM (proot) isn't installed; to install it in place of an Arch Linux ARM installation, remove that installation first. See [](#setup-remove-distribution).
 
 The image's desktop has the keyboard shortcuts of Windows; see [](#lindeck-go-shortcuts).
 

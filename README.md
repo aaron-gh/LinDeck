@@ -39,7 +39,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 
 - Android 12 or later on a phone with a 64-bit ARM processor.
 - A hardware keyboard: Bluetooth, USB, or the built-in keyboard of a keyboard phone.
-- About 2.5 GB of storage for each installation with a desktop, and 2.6 GB more while LINDA is built on the phone. The Arch Linux ARM image (LinDeck Go) is a 1.3 GB download and takes about 6 GB.
+- About 2.5 GB of storage for each installation with a desktop, and 2.6 GB more while LINDA is built on the phone. The Arch Linux ARM image (LinDeck Go) is a 1.2 GB download and takes about 6 GB.
 - An internet connection for the first setup.
 
 ## Get started
