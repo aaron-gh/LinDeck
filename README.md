@@ -4,7 +4,7 @@ LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora, Arch Linux ARM, 
 
 The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature. The same guide is in the app: choose **User Guide** in the **App** tab.
 
-**LinDeck Go** is a separate app with one screen: it installs LinDeck's Arch Linux ARM image, with MATE, LINDA, Orca and Firefox set up, and starts its desktop. Download `lindeck-go.apk` from the [LinDeck Go release](https://github.com/aaron-gh/LinDeck/releases/tag/go-stable). LinDeck installs the same image with **Install the Arch Linux ARM Image**.
+**LinDeck Go** is a separate app with one screen: it installs LinDeck's Arch Linux ARM image, with LINDA, Orca and Firefox set up, and starts its desktop, LinDeck Classic: a window manager and shell that work as Windows XP and 7 do (Start menu, taskbar, Alt+Tab, Windows' keys), with Explorer (Compressed Folders too), Notepad, Calculator, Command Prompt, Picture Viewer, Task Manager and Control Panel as in Windows XP, and no MATE (`app/src/main/assets/distro/lindeckwm`, tests in `tools/lindeck-wm-test`). Download `lindeck-go.apk` from the [LinDeck Go release](https://github.com/aaron-gh/LinDeck/releases/tag/go-stable). LinDeck installs the same image with **Install the Arch Linux ARM Image**.
 
 ## Features
 

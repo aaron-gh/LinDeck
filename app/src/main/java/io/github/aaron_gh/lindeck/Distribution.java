@@ -79,6 +79,8 @@ enum Distribution {
      */
     boolean hasDesktop(String desktop) {
         if ("gnome-shell".equals(desktop)) return this == DEBIAN;
+        // lindeck-wm: Python with python-xlib and GTK 3, from these distributions' packages.
+        if ("lindeck".equals(desktop)) return this == DEBIAN || this == UBUNTU || this == FEDORA || this == ARCH;
         return !"kde".equals(desktop) || this == DEBIAN || this == UBUNTU;
     }
 

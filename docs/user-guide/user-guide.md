@@ -283,26 +283,11 @@ SandFly and LinDeck Keyboard both receive the keys of hardware keyboards. While 
 
 LinDeck Go is a separate app for a desktop that works without setup. It has one screen: it installs the Arch Linux ARM image with MATE and LINDA, and starts its desktop with keyboard capture on. LinDeck Go and LinDeck are separate apps with separate files; both can be installed. Download `lindeck-go.apk` from the [LinDeck Go release](https://github.com/aaron-gh/LinDeck/releases/tag/go-stable). LinDeck Go has its own user guide, in the app and in [docs/go-user-guide](https://github.com/aaron-gh/LinDeck/blob/master/docs/go-user-guide/user-guide.md).
 
-### Windows shortcuts in the Arch Linux ARM image {#lindeck-go-shortcuts}
+### LinDeck Classic {#lindeck-go-shortcuts}
 
-The image's MATE desktop has the shortcuts of Windows:
+The Arch Linux ARM image's desktop is LinDeck Classic (`lindeck-wm`): a window manager and shell that work as Windows XP and Windows 7 do, with title bars, a Start menu, a taskbar with the notification area's icons, a lock screen (Windows+L) and Ctrl+Alt+Delete's security dialog, the desktop's icons, Alt+Tab's window list, Explorer (a file manager as Windows XP's) and Task Manager, and Windows' keys. LINDA reads them as NVDA reads Windows. LinDeck Go's user guide lists the keys: [LinDeck Go User Guide](https://github.com/aaron-gh/LinDeck/blob/master/docs/go-user-guide/user-guide.md#desktop).
 
-| Keys | Action |
-|---|---|
-| Windows | Open the main menu |
-| Windows+R | Run Application |
-| Windows+D | Show the desktop |
-| Windows+E | The home folder |
-| Windows+I | Control Center |
-| Windows+S | Search for Files |
-| Windows+Up | Maximize the window |
-| Windows+Down | Minimize the window |
-| Windows+Left, Windows+Right | The window on the left or right half of the screen |
-| Ctrl+Shift+Escape | System Monitor |
-| Ctrl+Alt+T | Terminal |
-| Alt+Tab, Alt+F4 | Switch windows, close the window |
-
-The Windows key opens the menu when it is released without another key. To change a shortcut, open **Keyboard Shortcuts** in **Control Center**.
+Installations from the image choose LinDeck Classic unless another desktop is chosen for them in **Distribution**. Installations from earlier images get it at the next session start (`image-settings.sh`), with the home folder unchanged. Debian, Ubuntu and Fedora installations can choose **LinDeck Classic** as their desktop; LinDeck installs its packages (`desktops.sh install lindeck`). The image has no MATE: LinDeck Classic's own Explorer (with Compressed Folders), Notepad, Calculator, Command Prompt, Picture Viewer, Task Manager and Control Panel replace MATE's programs, and installations from earlier images have MATE's packages removed at the next session start (`image-settings.sh`), the home folder unchanged.
 
 ## Sessions {#sessions}
 

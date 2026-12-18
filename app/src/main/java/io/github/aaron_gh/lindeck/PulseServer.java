@@ -147,10 +147,19 @@ final class PulseServer {
         if (names == null) return;
         byte[] buf = new byte[1 << 16];
         for (String name : names) {
+            if (name.equals("__pycache__")) continue;
             File target = new File(out, name);
-            try (InputStream in = assets.open(dir + "/" + name); OutputStream os = new FileOutputStream(target)) {
+            InputStream in;
+            try {
+                in = assets.open(dir + "/" + name);
+            } catch (java.io.FileNotFoundException e) {
+                // A folder (lindeckwm, the Python package of lindeck-wm).
+                copyAssetDir(assets, dir + "/" + name, target);
+                continue;
+            }
+            try (InputStream i = in; OutputStream os = new FileOutputStream(target)) {
                 int n;
-                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                while ((n = i.read(buf)) > 0) os.write(buf, 0, n);
             }
             target.setExecutable(true, true);
         }

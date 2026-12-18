@@ -8,7 +8,8 @@
 # under the X server.
 #   desktops.sh install ID   installs the packages (as root)
 #   . desktops.sh; desktop_prepare ID; desktop_start ID   (desktop.sh, as user)
-# IDs: mate xfce lxqt i3 gnome (GNOME Flashback with Metacity) kde (Plasma, X11 session; Debian and
+# IDs: lindeck (LinDeck Classic: lindeck-wm, a window manager and shell that work as Windows XP and 7
+# do, with Explorer and Task Manager; lindeck-wm-setup.sh), mate xfce lxqt i3 gnome (GNOME Flashback with Metacity) kde (Plasma, X11 session; Debian and
 # Ubuntu only), sway (Wayland), plasma (Plasma, Wayland session), and custom: the user's own
 # ~/.xsession (an executable file), and gnome-shell (GNOME Shell; without the seat Debian 13's
 # GNOME 48 only: later GNOME has no X11 mode).
@@ -18,6 +19,21 @@
 
 desktop_packages() {
 	case "$DISTRO:$1" in
+	# LinDeck Classic: Python, python-xlib, GTK 3 with VTE (Command Prompt), cairo (title bars),
+	# 7-Zip and libarchive (Compressed Folders), GVFS (the Recycle Bin), PulseAudio's tools (Volume).
+	# Its own programs replace MATE's: no MATE package.
+	debian:lindeck | ubuntu:lindeck)
+		echo python3-xlib python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-vte-2.91 adwaita-icon-theme librsvg2-common \
+			7zip libarchive-tools zstd lz4 gvfs pulseaudio-utils xdg-user-dirs xdg-utils
+		;;
+	fedora:lindeck)
+		echo python3-xlib python3-gobject python3-cairo gtk3 vte291 adwaita-icon-theme librsvg2 7zip bsdtar zstd lz4 \
+			gvfs pulseaudio-utils xdg-user-dirs xdg-utils
+		;;
+	arch:lindeck)
+		echo python-xlib python-gobject python-cairo gtk3 vte3 adwaita-icon-theme librsvg 7zip libarchive zstd lz4 \
+			gvfs libpulse xdg-user-dirs xdg-utils
+		;;
 	debian:mate | ubuntu:mate) echo mate-desktop-environment-core mate-terminal pluma mate-utils ;;
 	fedora:mate | arch:mate)
 		echo mate-session-manager mate-panel marco caja mate-control-center mate-settings-daemon mate-desktop \
@@ -60,6 +76,7 @@ desktop_packages() {
 # The program whose presence means the desktop is installed.
 desktop_binary() {
 	case "$1" in
+	lindeck) echo lindeck-wm ;;
 	mate) echo mate-session ;;
 	xfce) echo startxfce4 ;;
 	lxqt) echo startlxqt ;;
@@ -72,7 +89,7 @@ desktop_binary() {
 	esac
 }
 
-DESKTOP_IDS="mate xfce lxqt i3 gnome kde sway plasma gnome-shell"
+DESKTOP_IDS="lindeck mate xfce lxqt i3 gnome kde sway plasma gnome-shell"
 
 # A D-Bus system bus of the session's user, in proot installations (no systemd), for desktops that
 # need one (GNOME Shell, KWin). Any user may own and call any name; no services are started on
@@ -215,8 +232,23 @@ desktop_resolve() {
 # Settings for software rendering and for screen readers, written before the desktop starts.
 desktop_prepare() {
 	case "$1" in
+	lindeck)
+		# lindeck-wm draws the desktop: Caja, started for a folder, would cover it with its own.
+		local mark="$HOME/.config/lindeck-wm/caja-desktop-icons"
+		if [ ! -e "$mark" ]; then
+			mkdir -p "${mark%/*}"
+			gsettings get org.mate.background show-desktop-icons >"$mark" 2>/dev/null
+		fi
+		gsettings set org.mate.background show-desktop-icons false 2>/dev/null
+		;;
 	mate)
 		gsettings set org.mate.Marco.general compositing-manager false 2>/dev/null
+		# Caja's desktop icons as they were before LinDeck Classic turned them off.
+		local mark="$HOME/.config/lindeck-wm/caja-desktop-icons"
+		if [ -s "$mark" ]; then
+			gsettings set org.mate.background show-desktop-icons "$(cat "$mark")" 2>/dev/null
+			rm -f "$mark"
+		fi
 		;;
 	xfce)
 		local dir="$HOME/.config/xfce4/xfconf/xfce-perchannel-xml"
@@ -337,6 +369,15 @@ desktop_start() {
 		case "$1" in sway | plasma | gnome-shell) desktop_start_seat "$1" ;; esac
 	fi
 	case "$1" in
+	lindeck)
+		# Programs take MATE's settings (XDG_CURRENT_DESKTOP lists MATE after LinDeck); folders open
+		# in Explorer (/etc/xdg/lindeck-mimeapps.list).
+		export XDG_CURRENT_DESKTOP=LinDeck:MATE XDG_SESSION_DESKTOP=lindeck DESKTOP_SESSION=lindeck
+		update_activation_env XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP DESKTOP_SESSION
+		# The window manager starts the rest (XDG autostart: MATE's settings daemon, polkit agent).
+		# Exit status 3 is Restart in its Shut Down: LinDeck starts the session again.
+		exec lindeck-wm
+		;;
 	mate) exec mate-session ;;
 	xfce) exec startxfce4 ;;
 	lxqt) exec startlxqt ;;
@@ -401,5 +442,6 @@ if [ "${1:-}" = install ]; then
 	[ -n "$pkgs" ] || { echo "Desktop $2 is not available on $DISTRO"; exit 1; }
 	echo "== Install desktop $2"
 	pkg_install $pkgs
+	[ "$2" = lindeck ] && bash /run/lindeck/distro/lindeck-wm-setup.sh
 	command -v "$(desktop_binary "$2")" >/dev/null || { echo "$(desktop_binary "$2") is not installed"; exit 1; }
 fi

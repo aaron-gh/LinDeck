@@ -41,6 +41,13 @@ public class SessionService extends Service {
     static final String ACTION_STOP = "stop";
     /** Stops the session, waits for every process to end, and starts it again from a clean /tmp. */
     static final String ACTION_RESTART = "restart";
+    /**
+     * The exit status of session.sh with which the session starts again (lindeck-wm's Restart), which
+     * also writes /tmp/lindeck-restart: proot does not always pass the status on.
+     */
+    static final int RESTART_STATUS = 3;
+    /** image-settings.sh's version: installations from images with an earlier one run it again. */
+    static final int IMAGE_SETTINGS_VERSION = 3;
     static final String ACTION_REMOVE_DESKTOP = "remove_desktop";
     static final String EXTRA_DESKTOP = "desktop";
     static final String ACTION_CLEAN_LINDA_BUILD = "clean_linda_build";
@@ -931,6 +938,7 @@ public class SessionService extends Service {
     }
 
     private void startSession(Jobs.Job job) {
+        boolean restart = false;
         if (job != null) Jobs.begin(job);
         if (!paths.desktopInstalled()) {
             Log.line("Install the desktop first.");
@@ -953,9 +961,10 @@ public class SessionService extends Service {
             if (new java.io.File(paths.rootfs, "var/lib/lindeck/image-firstboot").exists()) {
                 proot.run(true, null, "/bin/bash", "/run/lindeck/distro/image-firstboot.sh");
             }
-            // An installation from an image built before its current settings (Windows shortcuts).
+            // An installation from an image built before its current settings (image-settings.sh:
+            // LinDeck Classic and its programs, MATE removed): they are applied; the home folder stays.
             if (new java.io.File(paths.rootfs, "etc/lindeck-image.json").isFile()
-                    && !new java.io.File(paths.rootfs, "etc/dconf/db/local.d/50-lindeck-windows-keys").isFile()) {
+                    && imageSettingsVersion() < IMAGE_SETTINGS_VERSION) {
                 proot.run(true, null, "/bin/bash", "/run/lindeck/distro/image-settings.sh");
             }
             // LINDA builds from before the wrapper: put it in place, and keep it current.
@@ -1024,18 +1033,34 @@ public class SessionService extends Service {
             Proot.pump(p, "");
             int status = p.waitFor();
             Log.line("Session exited with status " + status);
+            File restartFile = new File(paths.rootfs, "tmp/lindeck-restart");
+            restart = (status == RESTART_STATUS || restartFile.exists()) && !restartPending;
+            restartFile.delete();
         } catch (Exception e) {
             Log.line("Session failed: " + e.getMessage());
         }
         workingJob = null;
         Jobs.finish(job, false, getString(R.string.job_session_failed));
         cleanUp();
+        // Restart in the desktop's Shut Down (lindeck-wm): the session again.
+        if (restart) send(this, ACTION_START);
     }
 
     /**
      * What a reboot clears: /tmp (also /dev/shm) with the session's runtime directory, X and ICE
      * sockets and locks, D-Bus and speech-dispatcher sockets; and LinDeck's own sockets in /run/lindeck.
      */
+    /** The version image-settings.sh wrote to /etc/lindeck/image-settings; 0 before it wrote one. */
+    private int imageSettingsVersion() {
+        try {
+            String s = new String(java.nio.file.Files.readAllBytes(
+                    new File(paths.rootfs, "etc/lindeck/image-settings").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            return Integer.parseInt(s.trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     private void installDesktopIfMissing(Jobs.Job job, String desktop) throws Exception {
         // Arch Linux ARM and Gentoo: the user installs desktops; desktop.sh starts an installed one.
         if (!paths.distribution.distribution.managed()) return;

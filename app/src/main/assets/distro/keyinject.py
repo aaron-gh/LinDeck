@@ -52,7 +52,8 @@ class Injector:
 		self.pressed: set[int] = set()
 		self.spare: int | None = None
 		self.spare_sym = NOSYMBOL
-		self.super_menu = os.path.exists(SUPER_MENU_FLAG)
+		# lindeck-wm takes the Windows key itself (desktop.sh: LINDECK_DESKTOP_ID).
+		self.super_menu = os.path.exists(SUPER_MENU_FLAG) and os.environ.get("LINDECK_DESKTOP_ID") != "lindeck"
 		#: The Super key pressed with no other key down, until another key is pressed.
 		self.super_alone: int | None = None
 

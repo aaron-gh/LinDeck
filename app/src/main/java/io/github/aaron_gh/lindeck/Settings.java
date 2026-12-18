@@ -125,10 +125,12 @@ final class Settings {
     /** Desktop IDs in desktops.sh, with the program that shows each is installed. */
     /** The user's ~/.xsession (desktops.sh: custom). */
     static final String CUSTOM_DESKTOP = "custom";
-    static final String[] DESKTOPS = {"mate", "xfce", "lxqt", "i3", "gnome", "kde", "sway", "plasma", "gnome-shell"};
-    static final String[] DESKTOP_BINARIES = {"mate-session", "startxfce4", "startlxqt", "i3", "gnome-session",
-            "startplasma-x11", "sway", "startplasma-wayland",
+    static final String[] DESKTOPS = {"lindeck", "mate", "xfce", "lxqt", "i3", "gnome", "kde", "sway", "plasma",
             "gnome-shell"};
+    static final String[] DESKTOP_BINARIES = {"lindeck-wm", "mate-session", "startxfce4", "startlxqt", "i3",
+            "gnome-session", "startplasma-x11", "sway", "startplasma-wayland", "gnome-shell"};
+    /** LinDeck's window manager and shell (lindeck-wm), which works as Windows XP and 7 do. */
+    static final String CLASSIC_DESKTOP = "lindeck";
 
     /** The distribution sessions, setup, Software, Terminal and Root command use. */
     static Installation distribution(Context c) {
@@ -176,8 +178,20 @@ final class Settings {
     }
 
     static String desktop(Context c, Installation d) {
+        // Installations from LinDeck's image: lindeck-wm, unless a desktop was chosen for this one
+        // installation. LinDeck Go has no choice of desktop.
+        if (imageWithClassicDesktop(c, d)
+                && ("go".equals(BuildConfig.FLAVOR) || !prefs(c).contains("desktop." + d.id))) {
+            return CLASSIC_DESKTOP;
+        }
         String desktop = perDistribution(c, "desktop", d, "mate");
         return d.hasDesktop(desktop) ? desktop : "mate";
+    }
+
+    /** An installation from LinDeck's image with lindeck-wm (image-settings.sh). */
+    static boolean imageWithClassicDesktop(Context c, Installation d) {
+        Paths p = new Paths(c, d);
+        return new java.io.File(p.rootfs, "etc/lindeck-image.json").isFile() && p.programInstalled("lindeck-wm");
     }
 
     static String screenReader(Context c) {

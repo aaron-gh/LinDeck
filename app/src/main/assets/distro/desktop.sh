@@ -65,6 +65,10 @@ gsettings set org.gnome.desktop.interface enable-animations false 2>/dev/null
 # MATE's own screen reader autostart would start Orca a second time.
 gsettings set org.gnome.desktop.a11y.applications screen-reader-enabled false 2>/dev/null
 
+. /run/lindeck/distro/desktops.sh
+DESKTOP=$(desktop_resolve "${LINDECK_DESKTOP:-mate}")
+# For the key injector: lindeck-wm handles the Windows key alone itself.
+export LINDECK_DESKTOP_ID=$DESKTOP
 # Keys: on LinDeck's seat they come from its keyboard device, not the X server.
 [ "${LINDECK_SEAT:-}" = 1 ] || /run/lindeck/distro/keyinject.py &
 # Clipboard sync with LinDeck's X server (with Xvnc, LinDeck uses its VNC socket); on LinDeck's seat,
@@ -73,12 +77,10 @@ gsettings set org.gnome.desktop.a11y.applications screen-reader-enabled false 2>
 # Speech for Windows programs that use NVDA's controller library (windows-setup.sh).
 [ -x /usr/local/bin/lindeck-nvda-speech ] && /usr/local/bin/lindeck-nvda-speech &
 
-. /run/lindeck/distro/desktops.sh
 # The sandbox's systemd-logind is masked: LinDeck's has the session (sandbox-setup.sh).
 case "${LINDECK_MODE:-}" in hybrid | gvisor) lindeck_logind ;; esac
 # A Wayland desktop on LinDeck's seat: on the GPU or the processor.
 [ "${LINDECK_SEAT:-}" = 1 ] && desktop_env_seat
-DESKTOP=$(desktop_resolve "${LINDECK_DESKTOP:-mate}")
 desktop_installed "$DESKTOP" || echo "No desktop is installed, and ~/.xsession is not an executable file."
 desktop_prepare "$DESKTOP"
 (desktop_start "$DESKTOP") &

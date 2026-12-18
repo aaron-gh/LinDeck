@@ -1,12 +1,32 @@
 #!/bin/bash
 # Settings of LinDeck's Arch Linux ARM image (tools/image): its build runs this, and LinDeck runs it at
-# session start in installations from an image without them. Runs as root. Safe to run again.
-# Windows shortcuts: defaults in dconf's system database (windows-keys.dconf), which users' own
-# settings replace, and the Windows key alone opening the main menu (keyinject.py).
+# session start in installations from an image with an earlier version of it (SessionService:
+# IMAGE_SETTINGS_VERSION, /etc/lindeck/image-settings). Runs as root. Safe to run again; changes
+# nothing in the user's home folder.
+# 1: Windows shortcuts for MATE (dconf), and the Windows key alone opening MATE's menu (keyinject.py).
+# 2: LinDeck Classic (lindeck-wm-setup.sh): the image's desktop from then on (Settings.desktop).
+# 3: No MATE: LinDeck Classic's own programs replace MATE's, whose packages are removed, with what was
+#    installed for them alone. Nothing is downloaded: what LinDeck Classic needs was already installed.
 set -euo pipefail
-install -d /etc/dconf/profile /etc/dconf/db/local.d /etc/lindeck
-printf 'user-db:user\nsystem-db:local\n' >/etc/dconf/profile/user
-install -m 644 /run/lindeck/distro/windows-keys.dconf /etc/dconf/db/local.d/50-lindeck-windows-keys
-dconf update
-: >/etc/lindeck/super-opens-menu
-echo "Windows shortcuts set up"
+VERSION=3
+install -d /etc/lindeck
+# Version 1's settings, for MATE.
+rm -f /etc/dconf/db/local.d/50-lindeck-windows-keys /etc/lindeck/super-opens-menu
+command -v dconf >/dev/null && dconf update 2>/dev/null || true
+bash /run/lindeck/distro/lindeck-wm-setup.sh
+if command -v pacman >/dev/null; then
+	# What LinDeck Classic uses stays, also where only MATE's packages had brought it in.
+	keep=""
+	for p in vte3 python-cairo python-gobject python-xlib gtk3 gvfs libpulse adwaita-icon-theme librsvg 7zip \
+		libarchive zstd xdg-user-dirs xdg-utils dconf pavucontrol; do
+		pacman -Q "$p" >/dev/null 2>&1 && keep="$keep $p"
+	done
+	[ -n "$keep" ] && pacman -D --asexplicit $keep >/dev/null
+	mate=$(pacman -Qq | grep -E '^(mate-.*|marco|caja|caja-.*|python-caja|pluma|pluma-.*|atril|engrampa|eom|mozo|libmate.*)$' || true)
+	if [ -n "$mate" ]; then
+		echo "Removing MATE: $(echo $mate)"
+		# -u: a package another one still needs (something installed later) stays.
+		pacman -Rnsu --noconfirm $mate || echo "Some MATE packages are still needed and stay"
+	fi
+fi
+echo "$VERSION" >/etc/lindeck/image-settings

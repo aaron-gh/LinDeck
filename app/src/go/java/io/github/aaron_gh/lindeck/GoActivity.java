@@ -17,7 +17,7 @@ import androidx.appcompat.app.AppCompatActivity;
  * LinDeck Go's screen. Without the image: Download and Install (ArchImage). With it: Start or Stop
  * Desktop, Desktop View and Software. Below, what is missing for keys and for running with the
  * screen off: the accessibility service and the battery optimization exemption. Sessions use
- * LinDeck's defaults: the MATE desktop, LINDA, keyboard capture on.
+ * LinDeck's defaults: LinDeck Classic (lindeck-wm, Settings.desktop), LINDA, keyboard capture on.
  *
  * The views are made again only when what the screen shows changes, not for each progress update,
  * so that the screen reader's focus stays where it is.

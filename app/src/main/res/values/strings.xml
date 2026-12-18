@@ -85,6 +85,7 @@ gVisor: everything runs in a gVisor sandbox with systemd, Docker, Flatpak and Sn
     <string name="session_type">Session type</string>
     <string name="desktop">Desktop</string>
     <string-array name="desktop_names">
+        <item>LinDeck Classic (Windows XP and 7 layout and keys)</item>
         <item>MATE</item>
         <item>Xfce</item>
         <item>LXQt</item>

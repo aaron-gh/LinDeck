@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds the LinDeck Arch Linux ARM image: Arch Linux ARM with LinDeck's desktop (setup.sh: MATE,
-# Orca, Fenrir, Firefox, the LinDeck helpers), LINDA (build-linda.sh), the applications, codecs and
+# Builds the LinDeck Arch Linux ARM image: Arch Linux ARM with LinDeck Classic (setup.sh with
+# LINDECK_SETUP_DESKTOP=lindeck; Orca, Fenrir, Firefox, the LinDeck helpers), LINDA (build-linda.sh), the applications, codecs and
 # fonts of packages.txt and yay for the AUR, as an installation export (InstallationArchive) that
 # LinDeck Go and Install the Arch Linux ARM Image download and import. Nothing is left to set up.
 #
@@ -71,8 +71,8 @@ in_root() {
 		PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin "$@"
 }
 
-echo "== Install LinDeck's desktop"
-in_root bash /run/lindeck/distro/setup.sh
+echo "== Install LinDeck Classic"
+in_root env LINDECK_SETUP_DESKTOP=lindeck bash /run/lindeck/distro/setup.sh
 echo "== Install the applications, codecs and fonts"
 sed 's/#.*//' "$HERE/packages.txt" | tr -s ' \n' '\n\n' | grep . >"$ROOT/tmp/image-packages"
 in_root bash -c 'pacman -S --needed --noconfirm $(cat /tmp/image-packages)'
@@ -85,7 +85,7 @@ as_user() {
 as_user python3 /run/lindeck/distro/software.py aur-setup
 as_user xdg-user-dirs-update
 
-echo "== Windows shortcuts"
+echo "== Image settings: Windows shortcuts, LinDeck Classic (lindeck-wm)"
 in_root bash /run/lindeck/distro/image-settings.sh
 
 echo "== Build LINDA"

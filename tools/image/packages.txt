@@ -1,9 +1,8 @@
-# Packages the image adds to LinDeck's desktop (setup.sh), so that it is ready to use: applications,
-# media codecs, fonts and tools. Arch Linux ARM (aarch64) package names; build.sh installs them.
-
-# MATE's applications: PDF viewer, archive manager, image viewer, calculator, sound settings, system
-# monitor, menu editor. Not mate-screensaver: it locks the screen.
-atril engrampa eom mate-calc mate-media mate-system-monitor mozo pluma-plugins caja-open-terminal caja-sendto
+# Packages the image adds to LinDeck Classic (setup.sh with LINDECK_SETUP_DESKTOP=lindeck), so that it
+# is ready to use: applications, media codecs, fonts and tools. Arch Linux ARM (aarch64) package names;
+# build.sh installs them. No MATE package: LinDeck Classic has its own Explorer (with Compressed Folders),
+# Notepad, Calculator, Command Prompt, Picture Viewer, Task Manager and Control Panel; Firefox opens PDF
+# documents.
 
 # Office, mail, media and downloads.
 libreoffice-fresh hunspell-en_us hyphen-en
@@ -16,8 +15,9 @@ pavucontrol
 gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav ffmpeg libdvdcss
 lame flac opus-tools sox
 
-# Archives.
-7zip unzip zip unrar
+# Archives, for Compressed Folders: 7-Zip (7z, RAR, CAB, ISO and more), libarchive's bsdtar, and the
+# compressors' own programs.
+7zip unzip zip unrar libarchive zstd lz4 lzip xz bzip2 gzip
 
 # Fonts for web pages and documents.
 noto-fonts noto-fonts-emoji ttf-liberation

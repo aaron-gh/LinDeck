@@ -5,8 +5,10 @@ set -euo pipefail
 . /run/lindeck/distro/distro.sh
 # NixOS: LinDeck's NixOS module with the desktop.
 [ "$DISTRO" = nixos ] && exec bash /run/lindeck/distro/nixos-setup.sh desktop
-# desktop_packages, for MATE.
+# desktop_packages: MATE, or LinDeck Classic for LinDeck's image (tools/image/build.sh:
+# LINDECK_SETUP_DESKTOP=lindeck).
 . /run/lindeck/distro/desktops.sh
+SETUP_DESKTOP=${LINDECK_SETUP_DESKTOP:-mate}
 # lindeck_user, lindeck_display_sound, lindeck_helpers.
 . /run/lindeck/distro/session-base.sh
 # The app reads this number before the script runs (SessionService.scriptSteps).
@@ -68,7 +70,7 @@ debian | ubuntu)
 		locales sudo procps psmisc less nano ca-certificates curl git util-linux \
 		dbus dbus-x11 xauth x11-xkb-utils x11-utils xfonts-base fonts-dejavu-core \
 		tigervnc-standalone-server \
-		$(desktop_packages mate) \
+		$(desktop_packages "$SETUP_DESKTOP") \
 		at-spi2-core libatk-adaptor libatk-bridge2.0-0 \
 		pulseaudio-utils libpulse0 alsa-utils libasound2-plugins \
 		espeak-ng speech-dispatcher speech-dispatcher-espeak-ng orca fenrir \
@@ -81,7 +83,7 @@ fedora)
 		shadow-utils passwd tar xz gzip findutils which hostname diffutils \
 		dbus-daemon dbus-x11 xorg-x11-xauth setxkbmap xkbcomp xdpyinfo xorg-x11-fonts-misc dejavu-sans-fonts \
 		tigervnc-x11-server \
-		$(desktop_packages mate) \
+		$(desktop_packages "$SETUP_DESKTOP") \
 		at-spi2-core at-spi2-atk \
 		pulseaudio-utils pulseaudio-libs alsa-utils alsa-plugins-pulseaudio \
 		espeak-ng speech-dispatcher speech-dispatcher-espeak-ng orca \
@@ -93,7 +95,7 @@ arch)
 		sudo procps-ng psmisc less nano ca-certificates curl git util-linux \
 		dbus xorg-xauth xorg-setxkbmap xorg-xkbcomp xorg-xdpyinfo xorg-fonts-misc ttf-dejavu \
 		tigervnc \
-		$(desktop_packages mate) \
+		$(desktop_packages "$SETUP_DESKTOP") \
 		at-spi2-core \
 		libpulse alsa-utils alsa-plugins \
 		espeak-ng speech-dispatcher orca brltty python-brltty \
