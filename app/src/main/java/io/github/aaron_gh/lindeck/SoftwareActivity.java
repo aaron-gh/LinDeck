@@ -80,6 +80,7 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
             return false;
         });
         findViewById(R.id.update_all).setOnClickListener(v -> run("upgrade"));
+        setUpAur();
         Installation distribution = paths.distribution;
         ((android.widget.Button) findViewById(R.id.install_deb)).setText(
                 getString(R.string.software_install_file, distribution.packageExtension));
@@ -127,6 +128,36 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         super.onDestroy();
     }
 
+    /** Arch Linux ARM: the AUR switch; turning it on asks for confirmation after a warning. */
+    private void setUpAur() {
+        com.google.android.material.materialswitch.MaterialSwitch aur = findViewById(R.id.aur);
+        if (paths.distribution.distribution != Distribution.ARCH) return;
+        aur.setVisibility(View.VISIBLE);
+        aur.setChecked(Settings.aurSearch(this));
+        aur.setOnCheckedChangeListener((b, on) -> {
+            if (on == Settings.aurSearch(this)) return;
+            if (!on) {
+                Settings.setAurSearch(this, false);
+                if (!lastQuery.isEmpty()) reload();
+                return;
+            }
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.software_aur_warning_title)
+                    .setMessage(R.string.software_aur_warning)
+                    .setPositiveButton(R.string.software_aur, (d, w) -> {
+                        Settings.setAurSearch(this, true);
+                        if (!lastQuery.isEmpty()) reload();
+                    })
+                    .setNegativeButton(R.string.software_cancel, null)
+                    .setOnDismissListener(d -> aur.setChecked(Settings.aurSearch(this)))
+                    .show();
+        });
+    }
+
+    private boolean aurOn() {
+        return paths.distribution.distribution == Distribution.ARCH && Settings.aurSearch(this);
+    }
+
     private void search() {
         lastQuery = query.getText() == null ? "" : query.getText().toString().trim();
         reload();
@@ -137,17 +168,34 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         if (!paths.rootfsInstalled()) return;
         int gen = ++generation;
         String q = lastQuery;
+        boolean aur = aurOn() && !q.isEmpty();
         status.setText(q.isEmpty() ? getString(R.string.software_loading) : getString(R.string.software_searching, q));
         setLoading(true);
         loader.execute(() -> {
             try {
                 List<SoftwareSupport.Package> packages = q.isEmpty()
                         ? SoftwareSupport.status(this, paths.distribution.suggested) : SoftwareSupport.search(this, q);
+                List<SoftwareSupport.Package> aurPackages = new ArrayList<>();
+                String aurError = null;
+                if (aur) {
+                    try {
+                        // The repositories' packages of the same name come first.
+                        java.util.Set<String> repo = new java.util.HashSet<>();
+                        for (SoftwareSupport.Package p : packages) repo.add(p.name);
+                        for (SoftwareSupport.Package p : SoftwareSupport.aurSearch(this, q)) {
+                            if (!repo.contains(p.name)) aurPackages.add(p);
+                        }
+                    } catch (IOException e) {
+                        aurError = e.getMessage();
+                    }
+                }
                 List<SoftwareSupport.App> apps = SoftwareSupport.apps(this);
+                String aurFailed = aurError;
                 runOnUiThread(() -> {
                     if (gen != generation || isFinishing()) return;
                     setLoading(false);
-                    show(q, packages, apps);
+                    show(q, packages, aur ? aurPackages : null, apps);
+                    if (aurFailed != null) status.setText(getString(R.string.software_aur_failed, aurFailed));
                 });
             } catch (IOException | InterruptedException e) {
                 runOnUiThread(() -> {
@@ -223,21 +271,29 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         return new File(paths.rootfs, Proot.BOX64.substring(1)).isFile();
     }
 
-    private void show(String q, List<SoftwareSupport.Package> packages, List<SoftwareSupport.App> apps) {
+    /** [aurPackages]: the AUR's results, or null when the AUR isn't searched. */
+    private void show(String q, List<SoftwareSupport.Package> packages, List<SoftwareSupport.Package> aurPackages,
+                      List<SoftwareSupport.App> apps) {
         rows.clear();
         rows.add(getString(q.isEmpty() ? R.string.software_suggested : R.string.software_results));
         if (packages.isEmpty()) rows.add(new Empty(getString(R.string.software_no_results)));
         rows.addAll(packages);
+        if (aurPackages != null) {
+            rows.add(getString(R.string.software_aur_results));
+            if (aurPackages.isEmpty()) rows.add(new Empty(getString(R.string.software_no_results)));
+            rows.addAll(aurPackages);
+        }
         rows.add(getString(R.string.software_apps));
         if (apps.isEmpty()) rows.add(new Empty(getString(R.string.software_no_apps)));
         rows.addAll(apps);
         adapter.notifyDataSetChanged();
-        status.setText(getString(R.string.software_ready, packages.size(), apps.size()));
+        status.setText(getString(R.string.software_ready,
+                packages.size() + (aurPackages != null ? aurPackages.size() : 0), apps.size()));
     }
 
     /** The running install or remove job of a package, or null. */
     private static Jobs.Job packageJob(SoftwareSupport.Package p) {
-        Jobs.Job j = Jobs.active(SessionService.softwareKey("install", p.name));
+        Jobs.Job j = Jobs.active(SessionService.softwareKey(p.aur ? "aur-install" : "install", p.name));
         return j != null ? j : Jobs.active(SessionService.softwareKey("remove", p.name));
     }
 
@@ -245,9 +301,11 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
         if (packageJob(p) != null) return;
         MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this)
                 .setTitle(p.name)
-                .setMessage(p.description)
+                .setMessage(p.aur && !p.installed ? p.description + "\n\n" + getString(R.string.software_aur_install_note)
+                        : p.description)
                 .setNegativeButton(R.string.software_cancel, null);
         if (p.installed) b.setPositiveButton(R.string.software_remove, (d, w) -> run("remove", p.name));
+        else if (p.aur) b.setPositiveButton(R.string.software_install_aur, (d, w) -> run("aur-install", p.name));
         else b.setPositiveButton(R.string.software_install, (d, w) -> run("install", p.name));
         b.show();
     }
@@ -409,9 +467,10 @@ public class SoftwareActivity extends AppCompatActivity implements SessionServic
             if (row instanceof SoftwareSupport.Package) {
                 SoftwareSupport.Package p = (SoftwareSupport.Package) row;
                 Jobs.Job job = packageJob(p);
-                title.setText(job != null ? getString(job.key.startsWith("software:install:")
-                        ? R.string.software_row_installing : R.string.software_row_removing, p.name)
-                        : p.installed ? getString(R.string.software_row_installed, p.name) : p.name);
+                String name = p.aur ? getString(R.string.software_row_aur, p.name) : p.name;
+                title.setText(job != null ? getString(job.key.startsWith("software:remove:")
+                        ? R.string.software_row_removing : R.string.software_row_installing, name)
+                        : p.installed ? getString(R.string.software_row_installed, name) : name);
                 detail.setText(p.description);
                 v.setOnClickListener(x -> onPackage(p));
             } else if (row instanceof SoftwareSupport.App) {

@@ -71,19 +71,20 @@ jobs:
       - name: Build and test
         env:
           LINDECK_KEY_PASSWORD: ${{ secrets.LINDECK_KEY_PASSWORD }}
-        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease $GRADLE_RELEASE_FLAG --console=plain
+        run: ./gradlew :app:testFullDebugUnitTest :app:assembleFullRelease :app:assembleGoRelease $GRADLE_RELEASE_FLAG --console=plain
 
       - name: Check the signing key
         if: github.event_name == 'push'
         run: |
-          apk=app/build/outputs/apk/release/app-release.apk
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
-          certs=$("$apksigner" verify --print-certs "$apk" 2>&1)
-          if ! grep -q "certificate SHA-256 digest: $LINDECK_CERT_SHA256" <<< "$certs"; then
-            echo "$certs" >&2
-            echo "$apk is not signed with LinDeck's key." >&2
-            exit 1
-          fi
+          for apk in app/build/outputs/apk/full/release/app-full-release.apk app/build/outputs/apk/go/release/app-go-release.apk; do
+            certs=$("$apksigner" verify --print-certs "$apk" 2>&1)
+            if ! grep -q "certificate SHA-256 digest: $LINDECK_CERT_SHA256" <<< "$certs"; then
+              echo "$certs" >&2
+              echo "$apk is not signed with LinDeck's key." >&2
+              exit 1
+            fi
+          done
 
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -94,7 +95,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: |
+            app/build/outputs/apk/full/release/app-full-release.apk
+            app/build/outputs/apk/go/release/app-go-release.apk
           if-no-files-found: error
 
   # A push to master replaces the rolling "dev" pre-release; a tag v<version> creates the stable
@@ -122,7 +125,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cp apk/app-release.apk lindeck.apk
+          # LinDeck and LinDeck Go (Updater: BuildConfig.APK_NAME).
+          cp "$(find apk -name app-full-release.apk)" lindeck.apk
+          cp "$(find apk -name app-go-release.apk)" lindeck-go.apk
           count=$(git rev-list --count HEAD)
           short=$(git rev-parse HEAD | cut -c1-7)
 
@@ -134,7 +139,7 @@ jobs:
               exit 1
             fi
             { echo "build: $count"; echo; cat "$notes"; } > release-notes.md
-            gh release create "$tag" lindeck.apk --verify-tag --latest \
+            gh release create "$tag" lindeck.apk lindeck-go.apk --verify-tag --latest \
               --title "LinDeck ${tag#v}" --notes-file release-notes.md
             exit 0
           fi
@@ -151,9 +156,9 @@ jobs:
             # Updating in place avoids a new-release notification for each build.
             git tag -f dev "$GITHUB_SHA"
             git push -f origin refs/tags/dev
-            gh release upload dev lindeck.apk --clobber
+            gh release upload dev lindeck.apk lindeck-go.apk --clobber
             gh release edit dev --title "$title" --notes-file release-notes.md --prerelease --latest=false
           else
-            gh release create dev lindeck.apk --prerelease --latest=false --target "$GITHUB_SHA" \
+            gh release create dev lindeck.apk lindeck-go.apk --prerelease --latest=false --target "$GITHUB_SHA" \
               --title "$title" --notes-file release-notes.md
           fi

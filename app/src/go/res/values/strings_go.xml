@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LinDeck Go: its name, and the texts of its screen (GoActivity). -->
+<resources>
+    <string name="app_name">LinDeck Go</string>
+    <string name="accessibility_service_label">LinDeck Go Keyboard</string>
+    <string name="service_off">LinDeck Go Keyboard is off. Turn it on in Accessibility Settings to send keys to Linux.</string>
+    <string name="go_install_text">Installs Arch Linux ARM with the MATE desktop, the LINDA and Orca screen readers, Firefox, Thunderbird, LibreOffice, VLC, Audacity and media codecs, set up for LinDeck Go. One download, no other steps.</string>
+    <string name="go_install">Download and Install</string>
+    <string name="go_start">Start Desktop</string>
+    <string name="go_stop">Stop Desktop</string>
+    <string name="go_stopped">Desktop: stopped.</string>
+    <string name="go_running">Desktop: running.</string>
+    <string name="go_battery_off">Battery limits: on for LinDeck Go. Android can stop the desktop while the screen is off.</string>
+    <string name="job_install_image_done">Arch Linux ARM is installed. Press Start Desktop.</string>
+    <!-- LinDeck Go has no Log tab. -->
+    <string name="job_failed">%1$s failed.</string>
+    <string name="job_session_failed">The desktop didn\'t start.</string>
+</resources>

@@ -59,6 +59,8 @@ final class XServer {
         Map<String, String> env = pb.environment();
         env.put("CLASSPATH", c.getApplicationInfo().sourceDir);
         env.put("LORIE_LIBRARY", paths.nativeLibDir + "/libXlorie.so");
+        // The package its start broadcast goes to: LinDeck's or LinDeck Go's (native/lorie/fetch.sh).
+        env.put("LORIE_PACKAGE", BuildConfig.APPLICATION_ID);
         env.put("TMPDIR", tmp.getAbsolutePath());
         pb.redirectErrorStream(true);
         process = pb.start();

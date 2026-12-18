@@ -63,6 +63,15 @@ final class Settings {
         remapCache = map.clone();
     }
 
+    /** Arch Linux ARM's Software screen: search results from the AUR too. Off until the user accepts the warning. */
+    static boolean aurSearch(Context c) {
+        return prefs(c).getBoolean("aur_search", false);
+    }
+
+    static void setAurSearch(Context c, boolean on) {
+        prefs(c).edit().putBoolean("aur_search", on).apply();
+    }
+
     static boolean captureEnabled(Context c) {
         return prefs(c).getBoolean("capture", true);
     }

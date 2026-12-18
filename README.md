@@ -4,6 +4,8 @@ LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora, Arch Linux ARM, 
 
 The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature. The same guide is in the app: choose **User Guide** in the **App** tab.
 
+**LinDeck Go** is a separate app with one screen: it installs LinDeck's Arch Linux ARM image, with MATE, LINDA, Orca and Firefox set up, and starts its desktop. Download `lindeck-go.apk` from the same releases. LinDeck installs the same image with **Install the Arch Linux ARM Image**.
+
 ## Features
 
 - Three modes for each installation: proot (the fastest desktop and screen reader), hybrid (the desktop under proot; systemd, Docker and system services in a gVisor sandbox) and gVisor (everything in the sandbox, with systemd, Docker, Flatpak, Snap and Linux namespaces).
@@ -78,8 +80,10 @@ native/hid/build.sh          # liblindeck-hid.so: USB security keys as hidraw de
 native/wine/build.sh         # nvdaControllerClient32.dll and nvdaControllerClient64.dll for Windows support (Docker)
 native/turnip/build.sh       # Turnip with KGSL support for Install GPU Support (Docker; CI: .github/workflows/turnip.yml)
 tools/linda-build/build.sh   # LINDA for Install LINDA, in the distribution's arm64 container (CI: .github/workflows/linda.yml)
-./gradlew :app:assembleDebug     # or :app:assembleRelease
-./gradlew :app:testDebugUnitTest
+tools/image/build.sh         # the Arch Linux ARM image for LinDeck Go and Install the Arch Linux ARM Image, as root on arm64 Linux (CI: .github/workflows/image.yml)
+./gradlew :app:assembleFullDebug     # LinDeck; or :app:assembleFullRelease
+./gradlew :app:assembleGoDebug       # LinDeck Go; or :app:assembleGoRelease
+./gradlew :app:testFullDebugUnitTest
 ```
 
 Installation IDs are the distribution (`debian`, `ubuntu`, `fedora`, `arch`, `gentoo`) for proot, with `-hybrid` or `-gvisor` for the other modes; NixOS is `nixos-gvisor` only. The `command` action runs in the installation given with `--es distribution ID` while no session runs. `hostcommand` runs Android's `sh` in the app process, in the app's files folder. In debug builds, `files/run/gvisor-flags` adds `runsc` flags, such as `--debug --strace`, at the next sandbox start; the logs are in `files/gvisor/log`.

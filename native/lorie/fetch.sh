@@ -40,6 +40,18 @@ sed -i.orig 's|String libPath = res != null ? res.getFile().replace("file:", "")
 	"$dir/lorie/src/main/java/com/termux/x11/CmdEntryPoint.java"
 rm -f "$dir/lorie/src/main/java/com/termux/x11/CmdEntryPoint.java.orig"
 grep -q LORIE_LIBRARY "$dir/lorie/src/main/java/com/termux/x11/CmdEntryPoint.java"
+# LinDeck and LinDeck Go share this build, whose APPLICATION_ID is LinDeck's: the app's own package
+# (LorieApp), and the package the X server's broadcasts go to from LORIE_PACKAGE, which XServer sets.
+java="$dir/lorie/src/main/java/com/termux/x11"
+sed -i.orig 's|BuildConfig.APPLICATION_ID|getPackageName()|g' "$java/LorieApp.java"
+for f in CmdEntryPoint LoriePreferences; do
+	sed -i.orig 's|setPackage(BuildConfig.APPLICATION_ID)|setPackage(System.getenv("LORIE_PACKAGE") != null ? System.getenv("LORIE_PACKAGE") : BuildConfig.APPLICATION_ID)|' \
+		"$java/$f.java"
+done
+rm -f "$java"/*.java.orig
+! grep -q BuildConfig.APPLICATION_ID "$java/LorieApp.java"
+grep -q LORIE_PACKAGE "$java/CmdEntryPoint.java"
+grep -q LORIE_PACKAGE "$java/LoriePreferences.java"
 # On a file system that ignores case (macOS), the NDK's <xlocale.h> finds libX11's X11/Xlocale.h through
 # xkbcomp's libx11/include/X11 include folder: xkbcomp gets an xlocale.h before it that includes the
 # NDK's.

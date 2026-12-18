@@ -33,11 +33,14 @@ final class SoftwareSupport {
         final String name;
         final boolean installed;
         final String description;
+        /** From the AUR's search, not the repositories. */
+        final boolean aur;
 
-        Package(String name, boolean installed, String description) {
+        Package(String name, boolean installed, String description, boolean aur) {
             this.name = name;
             this.installed = installed;
             this.description = description;
+            this.aur = aur;
         }
     }
 
@@ -80,14 +83,23 @@ final class SoftwareSupport {
     }
 
     static List<Package> search(Context c, String query) throws IOException, InterruptedException {
-        return parsePackages(query(c, "search", query));
+        return parsePackages(query(c, "search", query), false);
+    }
+
+    /** Arch Linux ARM: the AUR's packages for query. */
+    static List<Package> aurSearch(Context c, String query) throws IOException, InterruptedException {
+        List<String> lines = query(c, "aur-search", query);
+        for (String line : lines) {
+            if (line.startsWith("!error\t")) throw new IOException(line.substring("!error\t".length()));
+        }
+        return parsePackages(lines, true);
     }
 
     static List<Package> status(Context c, String... packages) throws IOException, InterruptedException {
         String[] args = new String[packages.length + 1];
         args[0] = "status";
         System.arraycopy(packages, 0, args, 1, packages.length);
-        return parsePackages(query(c, args));
+        return parsePackages(query(c, args), false);
     }
 
     static List<App> apps(Context c) throws IOException, InterruptedException {
@@ -99,11 +111,11 @@ final class SoftwareSupport {
         return out;
     }
 
-    private static List<Package> parsePackages(List<String> lines) {
+    private static List<Package> parsePackages(List<String> lines, boolean aur) {
         List<Package> out = new ArrayList<>();
         for (String line : lines) {
             String[] f = line.split("\t", 3);
-            if (f.length == 3) out.add(new Package(f[0], "1".equals(f[1]), f[2]));
+            if (f.length == 3) out.add(new Package(f[0], "1".equals(f[1]), f[2], aur));
         }
         return out;
     }

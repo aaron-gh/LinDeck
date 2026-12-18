@@ -80,6 +80,16 @@ You can turn off the screen while LinDeck installs.
 
 If an installation stops, such as when the connection drops, choose the distribution in the **Distributions** tab, then **Run Desktop Setup Again**. It continues where it stopped. A download that stopped shows the distribution as partly installed; choose **Install** again.
 
+### Install the Arch Linux ARM Image {#setup-image}
+
+The Arch Linux ARM image is Arch Linux ARM in proot mode, ready to use: the MATE desktop with LINDA, Orca and Fenrir, Firefox, Thunderbird, LibreOffice, VLC, mpv, Audacity, Transmission and yt-dlp, MATE's PDF viewer, archive manager, image viewer and calculator, GStreamer's and FFmpeg's media codecs, fonts, and yay for the AUR (see [](#software-aur)). LINDA is built when the image is made. The image installs in one step, without the desktop setup, Install LINDA or Build LINDA.
+
+1. In the **Distributions** tab, choose **Install the Arch Linux ARM Image**. The welcome guide's install page has the same button.
+
+LinDeck downloads the image and extracts it as it downloads. The files are put in place only once the whole image matches its SHA-256 checksum. The image is offered while Arch Linux ARM (proot) isn't installed; to install it in place of an Arch Linux ARM installation, remove that installation first. See [](#setup-remove-distribution).
+
+LinDeck Go is a separate app that installs only this image and starts its desktop. See [](#lindeck-go).
+
 ### Choose a distribution {#setup-distribution}
 
 The **Distributions** tab offers:
@@ -266,6 +276,17 @@ SandFly and LinDeck Keyboard both receive the keys of hardware keyboards. While 
 - **Turn SandFly keyboard input on or off** in SandFly takes the keys back from LinDeck. Pressed again, it gives them back.
 - While the phone is locked, LinDeck takes keys from SandFly only while LinDeck is in front.
 - The LinDeck script for SandFly, `lindeck-pass-keys.lua`, is no longer needed. Delete it in SandFly settings under **Scripts**.
+
+## LinDeck Go {#lindeck-go}
+
+LinDeck Go is a separate app for a desktop that works without setup. It has one screen and uses LinDeck's defaults: the Arch Linux ARM image with MATE and LINDA, and keyboard capture on. LinDeck Go and LinDeck are separate apps with separate files; both can be installed.
+
+1. On the phone, download `lindeck-go.apk` from the latest release on the [LinDeck releases page](https://github.com/aaron-gh/LinDeck/releases/latest), open it and choose **Install**.
+2. Open LinDeck Go and choose **Download and Install**.
+3. If the screen shows that LinDeck Go Keyboard is off, choose **Accessibility Settings** and turn on **LinDeck Go Keyboard**.
+4. Choose **Start Desktop**. LINDA reads the desktop, and the keys of the hardware keyboard go to Linux. Meta+Grave, or holding Back, switches the keyboard between Linux and Android.
+
+The screen also has **Desktop View**, which shows the desktop while it runs, **Software**, which installs Arch Linux ARM's apps, and **Battery Optimization Exemption** while Android limits LinDeck Go in the background. See [](#setup-battery) and [](#setup-child-processes).
 
 ## Sessions {#sessions}
 
@@ -554,10 +575,21 @@ Each distribution has thousands of apps. To install and remove them, choose **So
 - **Install Audiogame Manager** installs Audiogame Manager, which installs and starts Windows audio games, and Windows support first if it isn't installed. See [](#audiogame-manager).
 - **Install GPU Support** installs the Vulkan driver for the phone's GPU. See [](#gpu).
 - **Update All Packages** updates the distribution and every app.
+- **Search the AUR** (Arch Linux ARM) adds the Arch User Repository's packages to search results, under **AUR Results**. See [](#software-aur).
 
 Installs and removals show at the top of the **Software** screen with a progress bar. While a package installs or is removed, the list shows it as "installing" or "removing". See [](#getting-started-tasks).
 
 You can also install apps in a terminal: `sudo apt install`, `sudo dnf install` or `sudo pacman -S` followed by the package name. `sudo` doesn't ask for a password.
+
+### The AUR {#software-aur}
+
+The Arch User Repository (AUR) has build scripts for programs that Arch Linux's repositories don't have. They are written and uploaded by users, and the Arch Linux team doesn't vet them: anything from the AUR is installed at your own risk.
+
+1. In the **Software** screen of an Arch Linux ARM installation, turn on **Search the AUR**. A warning opens; choose **Search the AUR** to turn it on.
+2. Search. AUR packages are listed under **AUR Results**, after the repositories' packages, with "(AUR)" after their names.
+3. Choose a package, then **Install from the AUR**.
+
+LinDeck builds AUR packages on the phone with yay, as the Linux user, and installs them with `sudo`. The first AUR install also installs yay and the build tools (base-devel and git), unless they are installed, as in the Arch Linux ARM image. Building takes longer than installing from the repositories, and packages with no build for 64-bit ARM fail to build. **Remove** removes an AUR package as it does other packages. In a terminal, `yay -S` followed by the package name does the same.
 
 ### x86_64 programs {#x86-64}
 

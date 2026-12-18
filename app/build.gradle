@@ -66,6 +66,20 @@ android {
             abiFilters "arm64-v8a"
         }
     }
+    // LinDeck, and LinDeck Go: one screen that installs LinDeck's Arch Linux ARM image (ArchImage)
+    // and starts its desktop. Same code and scripts; each is an app of its own with its own files.
+    flavorDimensions += "app"
+    productFlavors {
+        full {
+            dimension = "app"
+            buildConfigField "String", "APK_NAME", '"lindeck.apk"'
+        }
+        go {
+            dimension = "app"
+            applicationIdSuffix = ".go"
+            buildConfigField "String", "APK_NAME", '"lindeck-go.apk"'
+        }
+    }
     buildFeatures {
         aidl = true
         buildConfig = true

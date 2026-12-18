@@ -32,4 +32,12 @@
     <string name="software_appimage_x86_32">This AppImage is for 32-bit x86. LinDeck runs AppImages for 64-bit ARM and x86_64.</string>
     <string name="software_appimage_not_elf">Not an AppImage.</string>
     <string name="software_load_failed">Loading failed: %1$s</string>
+    <string name="software_aur">Search the AUR</string>
+    <string name="software_aur_warning_title">Arch User Repository (AUR)</string>
+    <string name="software_aur_warning">The AUR is not vetted by the Arch Linux team. Its packages are build scripts that any user can upload, and they are built and installed on this phone. Anything from the AUR is installed at your own risk.</string>
+    <string name="software_aur_results">AUR Results</string>
+    <string name="software_aur_failed">AUR search failed: %1$s</string>
+    <string name="software_row_aur">%1$s (AUR)</string>
+    <string name="software_install_aur">Install from the AUR</string>
+    <string name="software_aur_install_note">From the AUR, not vetted by the Arch Linux team. Installed at your own risk.</string>
 </resources>

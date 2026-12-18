@@ -22,16 +22,16 @@ public class UpdateCheckerTest {
     @Test
     public void devBuildListsCommitsNewerThanRunningBuild() throws Exception {
         String dev = release("Development build 12 (1234567)", true,
-                "build: 12\n\n- 1234567 Add updater\n- 7654321 Fix keys\n- abcdef0 Add LinDeck", "lindeck.apk");
+                "build: 12\n\n- 1234567 Add updater\n- 7654321 Fix keys\n- abcdef0 Add LinDeck", UpdateChecker.APK_NAME);
         UpdateChecker.UpdateInfo info = UpdateChecker.parseRelease(dev, 10, HASH);
         assertEquals(12, info.build);
         assertEquals(Arrays.asList("Add updater", "Fix keys"), info.changes);
-        assertEquals("https://example.invalid/lindeck.apk", info.downloadUrl);
+        assertEquals("https://example.invalid/" + UpdateChecker.APK_NAME, info.downloadUrl);
     }
 
     @Test
     public void stableReleaseUsesWrittenNotes() throws Exception {
-        String stable = release("LinDeck 0.2.0", false, "build: 20\n\n## Changes\n* Updater", "lindeck.apk");
+        String stable = release("LinDeck 0.2.0", false, "build: 20\n\n## Changes\n* Updater", UpdateChecker.APK_NAME);
         UpdateChecker.UpdateInfo info = UpdateChecker.parseRelease(stable, 10, HASH);
         assertEquals(Arrays.asList("Changes", "Updater"), info.changes);
         assertEquals("LinDeck 0.2.0", info.name);
@@ -39,13 +39,13 @@ public class UpdateCheckerTest {
 
     @Test
     public void olderOrSameBuildIsNotOffered() throws Exception {
-        assertNull(UpdateChecker.parseRelease(release("x", true, "build: 10", "lindeck.apk"), 10, HASH));
+        assertNull(UpdateChecker.parseRelease(release("x", true, "build: 10", UpdateChecker.APK_NAME), 10, HASH));
     }
 
     @Test
     public void newestPicksHigherBuild() throws Exception {
-        String stable = release("LinDeck 0.2.0", false, "build: 20\n\n* Notes", "lindeck.apk");
-        String dev = release("Development build 25", true, "build: 25\n\n- 1111111 Change", "lindeck.apk");
+        String stable = release("LinDeck 0.2.0", false, "build: 20\n\n* Notes", UpdateChecker.APK_NAME);
+        String dev = release("Development build 25", true, "build: 25\n\n- 1111111 Change", UpdateChecker.APK_NAME);
         assertEquals(25, UpdateChecker.newest(Arrays.asList(stable, dev), 10, HASH).build);
         assertEquals(20, UpdateChecker.newest(Arrays.asList(stable), 10, HASH).build);
     }

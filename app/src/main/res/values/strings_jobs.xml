@@ -18,6 +18,11 @@
     <string name="job_session_setup_done">LinDeck\'s session is set up in %1$s.</string>
     <string name="job_build_linda">Building LINDA</string>
     <string name="job_build_linda_done">LINDA is built. Start or restart the session to use it.</string>
+    <string name="job_install_image">Installing the Arch Linux ARM Image</string>
+    <string name="job_install_image_done">Arch Linux ARM is installed. Start the session in the Session tab.</string>
+    <string name="job_install_image_failed">Installing the Arch Linux ARM Image failed: %1$s</string>
+    <string name="image_installed_already">%1$s is installed. Remove it in the Distributions tab to install the image.</string>
+    <string name="image_checksum_mismatch">The downloaded image does not match its SHA-256 checksum. Nothing was installed.</string>
     <string name="job_install_linda">Installing LINDA</string>
     <string name="job_install_linda_done">LINDA is installed. Start or restart the session to use it.</string>
     <string name="job_clean_linda">Removing LINDA Build Files</string>
@@ -52,6 +57,8 @@
     <string name="job_step_stop">Stopping the session</string>
 
     <string name="job_software_install">Installing %1$s</string>
+    <string name="job_software_aur_install">Installing %1$s from the AUR</string>
+    <string name="job_software_aur_install_done">%1$s from the AUR is installed.</string>
     <string name="job_software_install_done">%1$s is installed.</string>
     <string name="job_software_remove">Removing %1$s</string>
     <string name="job_software_remove_done">%1$s is removed.</string>

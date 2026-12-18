@@ -42,6 +42,7 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
     /** The install page's buttons, which show their task while it runs. */
     private Button installButton;
     private Button buildButton;
+    private Button imageButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -336,6 +337,14 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
 
     private void install() {
         page(R.string.welcome_8_title, R.string.welcome_8_text);
+        // LinDeck's Arch Linux ARM image, while it isn't installed.
+        imageButton = null;
+        if (!new Paths(this, ArchImage.INSTALLATION).rootfsInstalled()) {
+            content.addView(Ui.heading(this, getString(R.string.image_heading)));
+            text(getString(R.string.image_text));
+            imageButton = action(R.string.install_image, () -> SessionService.request(this, SessionService.ACTION_INSTALL_IMAGE));
+            content.addView(Ui.heading(this, getString(R.string.other_installations)));
+        }
         // The installation: a distribution and a mode.
         Installation chosen = Settings.distribution(this);
         boolean idle = SessionService.state() == SessionService.State.IDLE;
@@ -397,6 +406,9 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
 
     private void updateInstallButtons() {
         boolean idle = SessionService.state() == SessionService.State.IDLE;
+        if (imageButton != null) {
+            Jobs.button(imageButton, SessionService.INSTALL_IMAGE_JOB, getString(R.string.install_image), idle);
+        }
         if (installButton != null) {
             Jobs.button(installButton, SessionService.installJobKey(paths.distribution),
                     paths.distribution.installLabel(this), idle);
@@ -417,7 +429,12 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
     public void onState(SessionService.State state, String detail) {
         runOnUiThread(() -> {
             // After a task: the page shows what is installed now.
-            if (page == INSTALL_PAGE && state == SessionService.State.IDLE && Jobs.active(SessionService.installJobKey(paths.distribution)) == null
+            if (page == INSTALL_PAGE && state == SessionService.State.IDLE && imageButton != null
+                    && Jobs.active(SessionService.INSTALL_IMAGE_JOB) == null && new Paths(this, ArchImage.INSTALLATION).rootfsInstalled()) {
+                // The image is installed and chosen for sessions.
+                paths = new Paths(this);
+                show(page);
+            } else if (page == INSTALL_PAGE && state == SessionService.State.IDLE && Jobs.active(SessionService.installJobKey(paths.distribution)) == null
                     && Jobs.active("build-linda") == null && Jobs.active("install-linda") == null && (installButton != null && paths.desktopInstalled()
                     || buildButton != null && paths.lindaInstalled())) {
                 show(page);

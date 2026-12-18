@@ -47,6 +47,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
     /** What the distribution lists were built for: the installed and present distributions. */
     private String distributionsBuilt = "";
     private Button importButton;
+    private Button imageButton;
     /** The import started here; with LinDeck's settings, the screen is built again when it succeeds. */
     private Jobs.Job importJob;
     private boolean importWithSettings;
@@ -265,6 +266,14 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         installButtons.clear();
         list.addView(Ui.text(this, getString(R.string.distributions_hint)));
         list.addView(Ui.text(this, getString(R.string.distributions_modes)));
+        imageButton = null;
+        if (!installed.contains(ArchImage.INSTALLATION)) {
+            list.addView(Ui.heading(this, getString(R.string.image_heading)));
+            list.addView(Ui.text(this, getString(R.string.image_text)));
+            imageButton = Ui.button(this, getString(R.string.install_image),
+                    () -> SessionService.request(this, SessionService.ACTION_INSTALL_IMAGE));
+            list.addView(imageButton);
+        }
         importButton = Ui.button(this, getString(R.string.import_installation), () -> pickImport.launch(new String[]{"*/*"}));
         list.addView(importButton);
         if (!installed.isEmpty()) list.addView(Ui.heading(this, getString(R.string.distributions_installed)));
@@ -508,6 +517,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         for (java.util.Map.Entry<Installation, Button> e : installButtons.entrySet()) {
             Jobs.button(e.getValue(), SessionService.installJobKey(e.getKey()), e.getKey().installLabel(this), idle);
         }
+        if (imageButton != null) Jobs.button(imageButton, SessionService.INSTALL_IMAGE_JOB, getString(R.string.install_image), idle);
         if (importButton != null) Jobs.button(importButton, SessionService.IMPORT_JOB, getString(R.string.import_installation), idle);
         boolean prebuilt = paths.distribution.distribution.prebuiltLinda();
         installLinda.setVisibility(prebuilt ? View.VISIBLE : View.GONE);

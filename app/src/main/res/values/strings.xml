@@ -51,6 +51,10 @@ gVisor: everything runs in a gVisor sandbox with systemd, Docker, Flatpak and Sn
     <string name="run_setup">Run Desktop Setup Again</string>
     <string name="build_linda">Build LINDA</string>
     <string name="install_linda">Install LINDA</string>
+    <string name="install_image">Install the Arch Linux ARM Image</string>
+    <string name="image_heading">Arch Linux ARM Image</string>
+    <string name="image_text">Arch Linux ARM in proot mode, ready to use: MATE with LINDA and Orca, Firefox, Thunderbird, LibreOffice, VLC, Audacity, media codecs and the AUR helper yay. One download, no setup steps.</string>
+    <string name="other_installations">Other Installations</string>
     <string name="start_session">Start Session</string>
     <string name="stop_session">Stop Session</string>
     <string name="cancel_task">Cancel</string>

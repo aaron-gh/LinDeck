@@ -1,0 +1,67 @@
+name: Arch Linux ARM image
+
+# Builds the LinDeck Arch Linux ARM image (tools/image/build.sh): Arch Linux ARM with LinDeck's desktop
+# and LINDA, as an installation export. Publishes it with image.json, which Install the Arch Linux ARM
+# Image reads, in the pre-release "image-arch". LinDeck's update check reads only the latest release
+# and "dev", so this release doesn't affect it.
+# Runs on the first of each month, and by hand: Actions > Arch Linux ARM image > Run workflow.
+
+on:
+  schedule:
+    - cron: '0 5 1 * *'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libarchive-tools zstd gpg curl python3
+          df -h /
+
+      - name: Build
+        run: sudo bash tools/image/build.sh out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: out/
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+          path: out
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd out
+          cat image.json
+          file=$(jq -r .file image.json)
+          if ! gh release view image-arch -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create image-arch -R "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "LinDeck Arch Linux ARM image" \
+              --notes "Arch Linux ARM with LinDeck's desktop (MATE), LINDA, Orca, Fenrir and Firefox (aarch64), built by tools/image/build.sh. Install the Arch Linux ARM Image in LinDeck downloads it; image.json names the current archive."
+          fi
+          # The archive first, so image.json never names one that isn't there yet.
+          gh release upload image-arch -R "$GITHUB_REPOSITORY" --clobber "$file"
+          gh release upload image-arch -R "$GITHUB_REPOSITORY" --clobber image.json
+          # Earlier archives.
+          gh release view image-arch -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+            grep '^lindeck-arch-image-.*\.tar\.zst$' | grep -vx "$file" |
+            while read -r old; do gh release delete-asset image-arch "$old" -R "$GITHUB_REPOSITORY" -y; done

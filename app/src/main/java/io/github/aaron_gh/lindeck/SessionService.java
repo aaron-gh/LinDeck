@@ -34,6 +34,9 @@ public class SessionService extends Service {
     static final String ACTION_BUILD_LINDA = "build_linda";
     /** Downloads LINDA built for the distribution (install-linda.sh). */
     static final String ACTION_INSTALL_LINDA = "install_linda";
+    /** Downloads and imports LinDeck's Arch Linux ARM image (ArchImage); only while it isn't installed. */
+    static final String ACTION_INSTALL_IMAGE = "install_image";
+    static final String INSTALL_IMAGE_JOB = "install-image";
     static final String ACTION_START = "start";
     static final String ACTION_STOP = "stop";
     /** Stops the session, waits for every process to end, and starts it again from a clean /tmp. */
@@ -212,6 +215,9 @@ public class SessionService extends Service {
             }
             case ACTION_EXPORT:
                 return Jobs.add(exportJobKey(d), c.getString(R.string.job_export, label), c.getString(R.string.job_export_done, label));
+            case ACTION_INSTALL_IMAGE:
+                return Jobs.add(INSTALL_IMAGE_JOB, c.getString(R.string.job_install_image),
+                        c.getString(R.string.job_install_image_done));
             case ACTION_IMPORT:
                 return Jobs.add(IMPORT_JOB, c.getString(R.string.job_import, label), c.getString(R.string.job_import_done, label));
             case ACTION_COMMAND:
@@ -254,7 +260,9 @@ public class SessionService extends Service {
 
     /** The key of a software.py operation's job; install and remove are per package. */
     static String softwareKey(String op, String... args) {
-        if ("install".equals(op) || "remove".equals(op)) return "software:" + op + ":" + String.join(" ", args);
+        if ("install".equals(op) || "remove".equals(op) || "aur-install".equals(op)) {
+            return "software:" + op + ":" + String.join(" ", args);
+        }
         if ("install-deb".equals(op)) op = "install-file";
         return "software:" + op;
     }
@@ -265,6 +273,9 @@ public class SessionService extends Service {
         switch (op) {
             case "install":
                 return Jobs.add(key, c.getString(R.string.job_software_install, what), c.getString(R.string.job_software_install_done, what));
+            case "aur-install":
+                return Jobs.add(key, c.getString(R.string.job_software_aur_install, what),
+                        c.getString(R.string.job_software_aur_install_done, what));
             case "remove":
                 return Jobs.add(key, c.getString(R.string.job_software_remove, what), c.getString(R.string.job_software_remove_done, what));
             case "upgrade":
@@ -382,6 +393,15 @@ public class SessionService extends Service {
                 else Jobs.finish(j, false, null);
                 break;
             }
+            case ACTION_INSTALL_IMAGE:
+                task(j, () -> {
+                    try {
+                        return installImage();
+                    } finally {
+                        LinuxFilesProvider.notifyRootsChanged(this);
+                    }
+                });
+                break;
             case ACTION_CLEAN_LINDA_BUILD:
                 taskBeside(j, () -> runRoot("/bin/bash", "/run/lindeck/distro/clean-linda-build.sh"));
                 break;
@@ -662,10 +682,17 @@ public class SessionService extends Service {
                 argv[1] = SoftwareSupport.SCRIPT;
                 argv[2] = op;
                 System.arraycopy(args, 0, argv, 3, args.length);
-                // AppImages extract into the user's home directory and run as the user.
-                boolean asRoot = !"appimage-install".equals(op);
+                // AppImages extract into the user's home directory and run as the user; AUR packages
+                // build as the user (makepkg refuses root) and install with sudo.
+                boolean aur = "aur-install".equals(op);
+                boolean asRoot = !"appimage-install".equals(op) && !aur;
                 Log.line("== " + label);
-                status = proot.run(asRoot, state != State.RUNNING, null, argv);
+                Process helper = aur && state != State.RUNNING ? startSudo() : null;
+                try {
+                    status = proot.run(asRoot, state != State.RUNNING, null, argv);
+                } finally {
+                    if (helper != null) helper.destroy();
+                }
                 Log.line("Exit status " + status);
                 return status;
             } finally {
@@ -744,6 +771,31 @@ public class SessionService extends Service {
             job.doneText = getString(r.nixosRebuild ? R.string.job_import_done_nixos : R.string.job_import_done,
                     r.installation.label);
         }
+        return 0;
+    }
+
+    private int installImage() throws Exception {
+        Jobs.Job job = Jobs.current();
+        Installation d = ArchImage.INSTALLATION;
+        if (new Paths(this, d).rootfsInstalled()) {
+            Jobs.finish(job, false, getString(R.string.image_installed_already, d.label));
+            return 1;
+        }
+        InstallationArchive.deleteLeftovers(this);
+        try {
+            ArchImage.install(this, job);
+        } catch (InstallationArchive.ShownException e) {
+            Log.line("Failed: " + e.getMessage());
+            Jobs.finish(job, false, e.getMessage());
+            return 1;
+        } catch (java.io.IOException e) {
+            // The reason on the screen: LinDeck Go has no Log tab.
+            Log.line("Failed: " + e.getMessage());
+            Jobs.finish(job, false, getString(R.string.job_install_image_failed, e.getMessage()));
+            return 1;
+        }
+        // Sessions start in the installed image.
+        Settings.setDistribution(this, d);
         return 0;
     }
 
@@ -854,6 +906,21 @@ public class SessionService extends Service {
         sudo.setReadable(true, false);
     }
 
+    /**
+     * Outside a session: sudo for the user's commands (the shim, and a root helper until the returned
+     * process is destroyed). Null in gVisor installations, where sudo itself works.
+     */
+    private Process startSudo() throws IOException, InterruptedException {
+        installSudoShim();
+        if (paths.distribution.mode == SandboxMode.GVISOR) return null;
+        File socket = new File(paths.run, "root.sock");
+        socket.delete();
+        Process p = proot.command(true, null, "/usr/bin/python3", "/run/lindeck/distro/rootd.py").start();
+        Proot.pumpAsync(p, "root helper: ");
+        for (int i = 0; i < 100 && !socket.exists() && p.isAlive(); i++) Thread.sleep(100);
+        return p;
+    }
+
     private void startRootHelper() {
         try {
             rootHelper = proot.command(true, null, "/usr/bin/python3", "/run/lindeck/distro/rootd.py").start();
@@ -881,6 +948,10 @@ public class SessionService extends Service {
                     || (paths.distribution.mode != SandboxMode.GVISOR
                             && !new java.io.File(paths.rootfs, "usr/local/bin/bwrap").isFile())) {
                 proot.run(true, null, "/bin/bash", "/run/lindeck/distro/app-compat.sh");
+            }
+            // An installation from LinDeck's image: pacman's keyring and the machine ID of this phone.
+            if (new java.io.File(paths.rootfs, "var/lib/lindeck/image-firstboot").exists()) {
+                proot.run(true, null, "/bin/bash", "/run/lindeck/distro/image-firstboot.sh");
             }
             // LINDA builds from before the wrapper: put it in place, and keep it current.
             if (new java.io.File(paths.rootfs, "opt/linda/bin/linda").isFile()) {
@@ -1115,7 +1186,9 @@ public class SessionService extends Service {
     }
 
     private Notification.Builder notificationBuilder(String text) {
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
+        // The launcher entry: LinDeck's main screen, or LinDeck Go's.
+        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        PendingIntent open = PendingIntent.getActivity(this, 0, launch != null ? launch : new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1,
                 new Intent(this, SessionService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);

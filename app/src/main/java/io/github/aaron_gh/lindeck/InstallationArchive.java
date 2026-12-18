@@ -546,63 +546,75 @@ final class InstallationArchive {
      * Extracts an archive beside the installation's folder, then puts it in the folder's place. The
      * installation's settings are imported, and LinDeck's own when appSettings is true.
      */
+    /** Checks an archive once its files are extracted, before they replace the installation's. */
+    interface Check {
+        void verify(Manifest m) throws IOException;
+    }
+
     static Result importArchive(Context c, Uri uri, boolean appSettings, Jobs.Job job) throws IOException {
-        File files = c.getFilesDir();
         try (InputStream raw = c.getContentResolver().openInputStream(uri)) {
             if (raw == null) throw new IOException("Can't open " + uri);
-            TarArchiveInputStream tar = openTar(raw);
-            Manifest m = readManifest(tar);
-            Installation d = m.installation;
-            Paths paths = new Paths(c, d);
-            File target = paths.rootfs;
-            File incoming = new File(files, d.dir + ".import");
-            File previous = new File(files, d.dir + ".previous");
-            boolean replace = target.exists();
-            int steps = replace ? 2 : 1;
-            step(job, 1, steps, c.getString(R.string.job_step_extract_files));
-            RootfsInstaller.deleteTree(incoming);
-            RootfsInstaller.deleteTree(previous);
-            long need = m.bytes + m.entries * ENTRY_WEIGHT + SPARE_BYTES;
-            long free = files.getUsableSpace();
-            if (need > free) {
-                throw new ShownException(c.getString(replace ? R.string.import_no_space_replace : R.string.import_no_space,
-                        android.text.format.Formatter.formatShortFileSize(c, need),
-                        android.text.format.Formatter.formatShortFileSize(c, free), d.label));
-            }
-            Importer imp = new Importer(m, incoming, target, job);
-            boolean nixosRebuild;
-            try {
-                imp.extract(tar);
-                Log.line(imp.entries + " files extracted");
-                nixosRebuild = adapt(d, incoming, m);
-            } catch (IOException | RuntimeException e) {
-                RootfsInstaller.deleteTree(incoming);
-                throw e;
-            }
-            if (replace) {
-                // The previous files are deleted once the new ones are in place.
-                if (!target.renameTo(previous)) {
-                    RootfsInstaller.deleteTree(incoming);
-                    throw new IOException("Can't move " + target);
-                }
-            }
-            if (!incoming.renameTo(target)) {
-                if (replace) previous.renameTo(target);
-                RootfsInstaller.deleteTree(incoming);
-                throw new IOException("Can't move " + incoming);
-            }
-            Log.line(d.label + " imported");
-            applySettings(c, m, appSettings);
-            if (replace) {
-                step(job, 2, 2, c.getString(R.string.job_step_delete_previous));
-                long total = RootfsInstaller.countTree(previous);
-                long[] done = {0};
-                RootfsInstaller.deleteTree(previous, () -> {
-                    if (++done[0] % 200 == 0 && total > 0) Jobs.within(job, (double) done[0] / total);
-                });
-            }
-            return new Result(d, nixosRebuild);
+            return importArchive(c, raw, appSettings, job, null);
         }
+    }
+
+    /** Imports the archive read from raw; check, when given, can refuse it before it is put in place. */
+    static Result importArchive(Context c, InputStream raw, boolean appSettings, Jobs.Job job, Check check)
+            throws IOException {
+        File files = c.getFilesDir();
+        TarArchiveInputStream tar = openTar(raw);
+        Manifest m = readManifest(tar);
+        Installation d = m.installation;
+        Paths paths = new Paths(c, d);
+        File target = paths.rootfs;
+        File incoming = new File(files, d.dir + ".import");
+        File previous = new File(files, d.dir + ".previous");
+        boolean replace = target.exists();
+        int steps = replace ? 2 : 1;
+        step(job, 1, steps, c.getString(R.string.job_step_extract_files));
+        RootfsInstaller.deleteTree(incoming);
+        RootfsInstaller.deleteTree(previous);
+        long need = m.bytes + m.entries * ENTRY_WEIGHT + SPARE_BYTES;
+        long free = files.getUsableSpace();
+        if (need > free) {
+            throw new ShownException(c.getString(replace ? R.string.import_no_space_replace : R.string.import_no_space,
+                    android.text.format.Formatter.formatShortFileSize(c, need),
+                    android.text.format.Formatter.formatShortFileSize(c, free), d.label));
+        }
+        Importer imp = new Importer(m, incoming, target, job);
+        boolean nixosRebuild;
+        try {
+            imp.extract(tar);
+            Log.line(imp.entries + " files extracted");
+            if (check != null) check.verify(m);
+            nixosRebuild = adapt(d, incoming, m);
+        } catch (IOException | RuntimeException e) {
+            RootfsInstaller.deleteTree(incoming);
+            throw e;
+        }
+        if (replace) {
+            // The previous files are deleted once the new ones are in place.
+            if (!target.renameTo(previous)) {
+                RootfsInstaller.deleteTree(incoming);
+                throw new IOException("Can't move " + target);
+            }
+        }
+        if (!incoming.renameTo(target)) {
+            if (replace) previous.renameTo(target);
+            RootfsInstaller.deleteTree(incoming);
+            throw new IOException("Can't move " + incoming);
+        }
+        Log.line(d.label + " imported");
+        applySettings(c, m, appSettings);
+        if (replace) {
+            step(job, 2, 2, c.getString(R.string.job_step_delete_previous));
+            long total = RootfsInstaller.countTree(previous);
+            long[] done = {0};
+            RootfsInstaller.deleteTree(previous, () -> {
+                if (++done[0] % 200 == 0 && total > 0) Jobs.within(job, (double) done[0] / total);
+            });
+        }
+        return new Result(d, nixosRebuild);
     }
 
     /** Deletes what an import that ended early left beside the installations' folders. */

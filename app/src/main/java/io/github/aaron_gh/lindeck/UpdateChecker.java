@@ -24,7 +24,7 @@ final class UpdateChecker {
     static final String RELEASES_URL = "https://api.github.com/repos/aaron-gh/LinDeck/releases/";
     static final String STABLE_URL = RELEASES_URL + "latest";
     static final String DEV_URL = RELEASES_URL + "tags/dev";
-    static final String APK_NAME = "lindeck.apk";
+    static final String APK_NAME = BuildConfig.APK_NAME;
     private static final int TIMEOUT_MS = 30_000;
     private static final int SHORT_HASH = 7;
     private static final int MAX_CHANGES = 50;

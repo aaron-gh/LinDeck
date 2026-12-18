@@ -54,6 +54,14 @@
             android:text="@string/software_search" />
     </LinearLayout>
 
+    <!-- Arch Linux ARM: search results from the AUR too (SoftwareActivity). -->
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/aur"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/software_aur"
+        android:visibility="gone" />
+
     <Button
         android:id="@+id/update_all"
         android:layout_width="match_parent"

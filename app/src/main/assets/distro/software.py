@@ -6,11 +6,15 @@ Output for queries is tab-separated, one item per line. Runs inside proot.
 
 import configparser
 import glob
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import urllib.parse
+import urllib.request
 
 APT_ENV = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
 # apt's progress lines (dlstatus, pmstatus) on standard output, for the app's progress bar. Fd 3, a
@@ -19,6 +23,10 @@ APT_GET = ["/bin/sh", "-c", 'exec apt-get -o APT::Status-Fd=3 "$@" 3>&1', "apt-g
 APP_DIRS = ("/usr/share/applications", "/usr/local/share/applications", "/home/user/.local/share/applications")
 COMPAT = "/run/lindeck/distro/app-compat.sh"
 BOX64 = "/usr/bin/box64"
+#: The Arch User Repository's search interface (RPC v5).
+AUR_SEARCH = "https://aur.archlinux.org/rpc/v5/search/"
+#: yay, the AUR helper: its prebuilt package's build files.
+YAY_GIT = "https://aur.archlinux.org/yay-bin.git"
 
 
 def distro():
@@ -102,6 +110,63 @@ def search(query):
 	have = installed([name for name, _ in rows])
 	for name, desc in rows:
 		print(f"{name}\t{1 if name in have else 0}\t{clean(desc)}")
+
+
+def aur_search(query):
+	"""Like search, for the AUR's packages whose name or description has query (at least 2 characters)."""
+	url = AUR_SEARCH + urllib.parse.quote(query, safe="") + "?by=name-desc"
+	req = urllib.request.Request(url, headers={"User-Agent": "LinDeck"})
+	# Failures as an "!error" line: the app reads only standard output.
+	try:
+		with urllib.request.urlopen(req, timeout=30) as r:
+			data = json.load(r)
+	except (OSError, ValueError) as e:
+		print(f"!error\t{clean(str(e))}")
+		return 1
+	if data.get("type") == "error":
+		print(f"!error\t{clean(data.get('error', 'unknown error'))}")
+		return 1
+	rows = [(p["Name"], p.get("Description") or "") for p in data.get("results", [])]
+	q = query.lower()
+	# Name matches first, then by popularity (votes), as the AUR's own search does.
+	votes = {p["Name"]: p.get("NumVotes", 0) for p in data.get("results", [])}
+	rows.sort(key=lambda row: (0 if row[0] == q else 1 if q in row[0] else 2, -votes[row[0]], row[0]))
+	rows = rows[:300]
+	have = installed([name for name, _ in rows])
+	for name, desc in rows:
+		print(f"{name}\t{1 if name in have else 0}\t{clean(desc)}")
+	return 0
+
+
+def aur_setup():
+	"""Installs yay with base-devel and git, unless yay is installed. As the user (makepkg refuses root)."""
+	if shutil.which("yay"):
+		return 0
+	print("Installing yay, the AUR helper", flush=True)
+	r = subprocess.run(["sudo", "pacman", "-S", "--needed", "--noconfirm", "base-devel", "git"]).returncode
+	if r:
+		return r
+	work = tempfile.mkdtemp(prefix="lindeck-yay-")
+	try:
+		r = subprocess.run(["git", "clone", "--depth", "1", YAY_GIT, work]).returncode
+		return r or subprocess.run(["makepkg", "-si", "--noconfirm"], cwd=work).returncode
+	finally:
+		shutil.rmtree(work, ignore_errors=True)
+
+
+def aur_install(*packages):
+	"""Builds and installs AUR packages with yay, as the user; yay installs them with sudo."""
+	if os.geteuid() == 0:
+		print("AUR packages are built as the user, not as root", flush=True)
+		return 1
+	r = aur_setup()
+	if r:
+		return r
+	r = subprocess.run(["yay", "-S", "--needed", "--noconfirm", "--answerdiff", "None", "--answerclean", "None",
+		"--answeredit", "None", "--removemake", "--cleanafter", "--", *packages]).returncode
+	if os.path.exists(COMPAT):
+		subprocess.run(["sudo", "/bin/bash", COMPAT])
+	return r
 
 
 def descriptions(packages):
@@ -362,6 +427,12 @@ def main(argv):
 	op, args = argv[0], argv[1:]
 	if op == "search":
 		search(" ".join(args))
+	elif op == "aur-search":
+		return aur_search(" ".join(args))
+	elif op == "aur-install":
+		return aur_install(*args)
+	elif op == "aur-setup":
+		return aur_setup()
 	elif op == "status":
 		status(args)
 	elif op == "apps":

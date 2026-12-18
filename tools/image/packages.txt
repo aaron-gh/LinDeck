@@ -1,0 +1,26 @@
+# Packages the image adds to LinDeck's desktop (setup.sh), so that it is ready to use: applications,
+# media codecs, fonts and tools. Arch Linux ARM (aarch64) package names; build.sh installs them.
+
+# MATE's applications: PDF viewer, archive manager, image viewer, calculator, sound settings, system
+# monitor, menu editor. Not mate-screensaver: it locks the screen.
+atril engrampa eom mate-calc mate-media mate-system-monitor mozo pluma-plugins caja-open-terminal caja-sendto
+
+# Office, mail, media and downloads.
+libreoffice-fresh hunspell-en_us hyphen-en
+thunderbird
+vlc vlc-plugins-all mpv audacity
+transmission-gtk yt-dlp
+pavucontrol
+
+# Media codecs: GStreamer's plugin sets and FFmpeg (Firefox, VLC, mpv), DVDs, audio encoders.
+gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav ffmpeg libdvdcss
+lame flac opus-tools sox
+
+# Archives.
+7zip unzip zip unrar
+
+# Fonts for web pages and documents.
+noto-fonts noto-fonts-emoji ttf-liberation
+
+# Tools; base-devel and git build AUR packages (yay, software.py aur-setup).
+base-devel git wget rsync openssh htop man-db bash-completion xdg-utils xdg-user-dirs gvfs
