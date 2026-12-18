@@ -154,6 +154,8 @@ PATH="$VENV/bin:$PATH" meson setup build-lindeck --prefix=/opt/linda \
 	-Dlouis_tables=/usr/share/liblouis/tables
 PATH="$VENV/bin:$PATH" meson compile -C build-lindeck
 PATH="$VENV/bin:$PATH" meson install -C build-lindeck
+# Each build starts from an empty build folder: about 650 MB not kept after the install.
+rm -rf build-lindeck
 
 step "Installing LINDA"
 bash /run/lindeck/distro/wrap-linda.sh
