@@ -131,6 +131,7 @@ public class GoActivity extends AppCompatActivity implements SessionService.Stat
                     Uri.parse("package:" + getPackageName())))));
         }
         add(new JobsView(this));
+        add(Ui.button(this, getString(R.string.user_guide), () -> startActivity(new Intent(this, UserGuideActivity.class))));
         add(Ui.button(this, getString(R.string.check_for_updates), () -> Updater.checkManually(this)));
     }
 

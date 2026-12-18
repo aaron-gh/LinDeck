@@ -119,6 +119,10 @@ android {
             // The user guide is shown in the app (UserGuideActivity).
             assets.srcDirs += ['../docs/user-guide']
         }
+        // LinDeck Go's user guide, in place of LinDeck's (the same asset name).
+        go {
+            assets.srcDirs += ['../docs/go-user-guide']
+        }
     }
     testOptions {
         unitTests.returnDefaultValues = true

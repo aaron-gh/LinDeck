@@ -1,5 +1,5 @@
 # Windows shortcuts on LinDeck's Arch Linux ARM image: dconf's system database (local), installed to
-# /etc/dconf/db/local.d/ by build.sh. Users' own settings replace these. The Windows key alone opens
+# /etc/dconf/db/local.d/ by image-settings.sh. Users' own settings replace these. The Windows key alone opens
 # the main menu through keyinject.py (/etc/lindeck/super-opens-menu), which sends Alt+F1 when Super
 # is released without another key.
 

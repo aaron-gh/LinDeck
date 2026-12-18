@@ -953,6 +953,11 @@ public class SessionService extends Service {
             if (new java.io.File(paths.rootfs, "var/lib/lindeck/image-firstboot").exists()) {
                 proot.run(true, null, "/bin/bash", "/run/lindeck/distro/image-firstboot.sh");
             }
+            // An installation from an image built before its current settings (Windows shortcuts).
+            if (new java.io.File(paths.rootfs, "etc/lindeck-image.json").isFile()
+                    && !new java.io.File(paths.rootfs, "etc/dconf/db/local.d/50-lindeck-windows-keys").isFile()) {
+                proot.run(true, null, "/bin/bash", "/run/lindeck/distro/image-settings.sh");
+            }
             // LINDA builds from before the wrapper: put it in place, and keep it current.
             if (new java.io.File(paths.rootfs, "opt/linda/bin/linda").isFile()) {
                 proot.run(true, null, "/bin/bash", "/run/lindeck/distro/wrap-linda.sh");

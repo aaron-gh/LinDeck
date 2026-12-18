@@ -281,14 +281,7 @@ SandFly and LinDeck Keyboard both receive the keys of hardware keyboards. While 
 
 ## LinDeck Go {#lindeck-go}
 
-LinDeck Go is a separate app for a desktop that works without setup. It has one screen and uses LinDeck's defaults: the Arch Linux ARM image with MATE and LINDA, and keyboard capture on. LinDeck Go and LinDeck are separate apps with separate files; both can be installed.
-
-1. On the phone, download `lindeck-go.apk` from the [LinDeck Go release](https://github.com/aaron-gh/LinDeck/releases/tag/go-stable), open it and choose **Install**.
-2. Open LinDeck Go and choose **Download and Install**. The image is a 1.3 GB download and takes about 6 GB of storage.
-3. If the screen shows that LinDeck Go Keyboard is off, choose **Accessibility Settings** and turn on **LinDeck Go Keyboard**.
-4. Choose **Start Desktop**. LINDA reads the desktop, and the keys of the hardware keyboard go to Linux. Meta+Grave, or holding Back, switches the keyboard between Linux and Android.
-
-The screen also has **Desktop View**, which shows the desktop while it runs, **Software**, which installs Arch Linux ARM's apps, and **Battery Optimization Exemption** while Android limits LinDeck Go in the background. See [](#setup-battery) and [](#setup-child-processes).
+LinDeck Go is a separate app for a desktop that works without setup. It has one screen: it installs the Arch Linux ARM image with MATE and LINDA, and starts its desktop with keyboard capture on. LinDeck Go and LinDeck are separate apps with separate files; both can be installed. Download `lindeck-go.apk` from the [LinDeck Go release](https://github.com/aaron-gh/LinDeck/releases/tag/go-stable). LinDeck Go has its own user guide, in the app and in [docs/go-user-guide](https://github.com/aaron-gh/LinDeck/blob/master/docs/go-user-guide/user-guide.md).
 
 ### Windows shortcuts in the Arch Linux ARM image {#lindeck-go-shortcuts}
 
