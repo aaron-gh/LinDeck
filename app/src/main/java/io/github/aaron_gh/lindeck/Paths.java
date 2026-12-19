@@ -140,6 +140,21 @@ final class Paths {
         return new File(rootfs, "usr/local/lib/lindeck/session.sh").isFile();
     }
 
+    /**
+     * LinDeck OS (the lindeck-os image): LINDA and LinDeck Classic are its packages, updated with the
+     * system (Update System), not built by LinDeck.
+     */
+    boolean lindeckOs() {
+        File f = new File(rootfs, "etc/lindeck-image.json");
+        if (!f.isFile()) return false;
+        try {
+            return new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8)
+                    .matches("(?s).*\"system\"\\s*:\\s*\"lindeck-os\".*");
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
     boolean lindaInstalled() {
         return new File(rootfs, "opt/linda/bin/linda").isFile();
     }

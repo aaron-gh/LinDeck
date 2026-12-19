@@ -15,7 +15,8 @@ import androidx.appcompat.app.AppCompatActivity;
 
 /**
  * LinDeck Go's screen. Without the image: Download and Install (ArchImage). With it: Start or Stop
- * Desktop, Desktop View and Software. Below, what is missing for keys and for running with the
+ * Desktop, Desktop View and Software, and Update System when a newer image is published (or Return to
+ * the Previous System after an update). Below, what is missing for keys and for running with the
  * screen off: the accessibility service and the battery optimization exemption. Sessions use
  * LinDeck's defaults: LinDeck Classic (lindeck-wm, Settings.desktop), LINDA, keyboard capture on.
  *
@@ -26,6 +27,8 @@ public class GoActivity extends AppCompatActivity implements SessionService.Stat
     private LinearLayout content;
     private Button installButton;
     private Button sessionButton;
+    private Button updateButton;
+    private Button rollbackButton;
     /** What the views show; they are made again when it changes. */
     private String shown = "";
 
@@ -54,6 +57,7 @@ public class GoActivity extends AppCompatActivity implements SessionService.Stat
         shown = "";
         refresh();
         Updater.checkAutomatically(this);
+        ArchImage.check(this, false, () -> runOnUiThread(this::refresh));
     }
 
     @Override
@@ -78,21 +82,31 @@ public class GoActivity extends AppCompatActivity implements SessionService.Stat
         SessionService.State state = SessionService.state();
         boolean service = serviceEnabled();
         boolean exempt = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
-        String now = installed + " " + state + " " + service + " " + exempt;
+        ArchImage.Info update = installed ? ArchImage.updateFor(this) : null;
+        boolean rollback = installed && ArchImage.rollbackAvailable(this);
+        String now = installed + " " + state + " " + service + " " + exempt + " " + (update != null ? update.built : "-")
+                + " " + rollback;
         if (!now.equals(shown)) {
             shown = now;
-            build(installed, state, service, exempt);
+            build(installed, state, service, exempt, update, rollback);
         }
         boolean idle = state == SessionService.State.IDLE;
         if (installButton != null) {
             Jobs.button(installButton, SessionService.INSTALL_IMAGE_JOB, getString(R.string.go_install), idle);
         }
+        if (updateButton != null) Jobs.button(updateButton, SessionService.UPDATE_IMAGE_JOB, getString(R.string.update_system), idle);
+        if (rollbackButton != null) {
+            Jobs.button(rollbackButton, SessionService.ROLLBACK_IMAGE_JOB, getString(R.string.rollback_system), idle);
+        }
     }
 
-    private void build(boolean installed, SessionService.State state, boolean service, boolean exempt) {
+    private void build(boolean installed, SessionService.State state, boolean service, boolean exempt,
+            ArchImage.Info update, boolean rollback) {
         content.removeAllViews();
         installButton = null;
         sessionButton = null;
+        updateButton = null;
+        rollbackButton = null;
         if (!installed) {
             add(Ui.text(this, getString(R.string.go_install_text)));
             installButton = Ui.button(this, getString(R.string.go_install),
@@ -118,6 +132,19 @@ public class GoActivity extends AppCompatActivity implements SessionService.Stat
                                 : com.termux.x11.MainActivity.class))));
             }
             add(Ui.button(this, getString(R.string.software), () -> startActivity(new Intent(this, SoftwareActivity.class))));
+            if (update != null) {
+                add(Ui.text(this, getString(R.string.update_system_text, update.built,
+                        android.text.format.Formatter.formatShortFileSize(this, update.size))));
+                updateButton = Ui.button(this, getString(R.string.update_system),
+                        () -> SessionService.request(this, SessionService.ACTION_UPDATE_IMAGE));
+                add(updateButton);
+            }
+            if (rollback) {
+                add(Ui.text(this, getString(R.string.rollback_system_text)));
+                rollbackButton = Ui.button(this, getString(R.string.rollback_system),
+                        () -> SessionService.request(this, SessionService.ACTION_ROLLBACK_IMAGE));
+                add(rollbackButton);
+            }
         }
         if (!service) {
             add(Ui.text(this, getString(R.string.service_off)));

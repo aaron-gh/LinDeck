@@ -1,10 +1,12 @@
 #!/bin/bash
-# Settings of LinDeck's Arch Linux ARM image (tools/image): its build runs this, and LinDeck runs it at
-# session start in installations from an image with an earlier version of it (SessionService:
-# IMAGE_SETTINGS_VERSION, /etc/lindeck/image-settings). Runs as root. Safe to run again; changes
-# nothing in the user's home folder.
+# Settings of LinDeck's earlier Arch Linux ARM images (built by tools/image/build.sh until LinDeck OS,
+# the lindeck-os repository's image, replaced them): LinDeck runs it at session start in installations
+# from an image with an earlier version of it (SessionService: IMAGE_SETTINGS_VERSION,
+# /etc/lindeck/image-settings). LinDeck OS is built as version 3 leaves an installation and writes 3.
+# Runs as root. Safe to run again; changes nothing in the user's home folder.
 # 1: Windows shortcuts for MATE (dconf), and the Windows key alone opening MATE's menu (keyinject.py).
-# 2: LinDeck Classic (lindeck-wm-setup.sh): the image's desktop from then on (Settings.desktop).
+# 2: LinDeck Classic (lindeck-wm-setup.sh; with the lindeck-classic package it does nothing): the image's
+#    desktop from then on (Settings.desktop).
 # 3: No MATE: LinDeck Classic's own programs replace MATE's, whose packages are removed, with what was
 #    installed for them alone. Nothing is downloaded: what LinDeck Classic needs was already installed.
 set -euo pipefail

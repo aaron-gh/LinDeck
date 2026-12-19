@@ -10,7 +10,7 @@ LinDeck Go is the simple version of LinDeck, which installs other distributions,
 
 - Android 12 or later on a phone with a 64-bit ARM processor.
 - A hardware keyboard: Bluetooth, USB, or the built-in keyboard of a keyboard phone.
-- About 6 GB of free storage, and a connection for a 1.2 GB download.
+- About 6 GB of free storage, and a connection for a 1.1 GB download.
 
 ### Install LinDeck Go {#getting-started-install}
 
@@ -256,6 +256,17 @@ adb shell device_config put activity_manager max_phantom_processes 2147483647
 ## Updates {#updates}
 
 LinDeck Go checks for a new version when it opens, and **Check for Updates** checks at once. An update keeps Linux and your files. The desktop, Explorer and Task Manager come with the app: an update of LinDeck Go updates them at the next **Start Desktop**, with nothing to download again. Linux installed by an earlier version gets the desktop of the current one the same way; your files and settings stay. **Update All Packages** in **Software** updates Linux and its apps.
+
+### Update the system {#updates-system}
+
+A new Linux system is published each month. When one is newer than the installed one, LinDeck Go's screen shows **Update System**. It is also shown for Linux installed by LinDeck Go 0.1.2 or earlier.
+
+1. Choose **Stop Desktop** if the desktop is running.
+2. Choose **Update System**.
+
+Update System records the packages you installed with **Software** or pacman and yay, downloads the new system, and puts it in place of the installed one. Your home folder, your password, and programs you put in `/opt` or `/usr/local/bin` stay. The packages you installed are then installed again; one that can't be is named when the update ends. Without a connection, they are installed at the next **Start Desktop**. Other changes to system files, such as edited files in `/etc`, are not kept.
+
+The update needs about 6 GB of free storage: the previous system stays until the desktop has run for 5 minutes in the updated one. Until then, **Return to the Previous System** puts it back, with your home folder.
 
 ## Remove LinDeck Go {#remove}
 

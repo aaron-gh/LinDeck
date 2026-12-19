@@ -52,8 +52,13 @@ gVisor: everything runs in a gVisor sandbox with systemd, Docker, Flatpak and Sn
     <string name="build_linda">Build LINDA</string>
     <string name="install_linda">Install LINDA</string>
     <string name="install_image">Install the Arch Linux ARM Image</string>
+    <string name="update_system">Update System</string>
+    <string name="update_system_text">System update: the Arch Linux ARM image of %1$s, a download of %2$s. Your files, settings, password and the packages you installed stay. The previous system is kept until a session in the updated one has run for 5 minutes. Needs about 6 GB of free storage.</string>
+    <string name="rollback_system">Return to the Previous System</string>
+    <string name="rollback_system_text">The system was updated. The previous system is kept until a session in the updated one has run for 5 minutes.</string>
+    <string name="linda_with_lindeck_os">LINDA is part of this system and is updated with it (Update System).</string>
     <string name="image_heading">Arch Linux ARM Image</string>
-    <string name="image_text">Arch Linux ARM in proot mode, ready to use: LinDeck Classic, a desktop that works as Windows XP and 7 do, with LINDA and Orca, Firefox, Thunderbird, LibreOffice, VLC, Audacity, media codecs and the AUR helper yay. One download of 1.2 GB, about 6 GB of storage, no setup steps.</string>
+    <string name="image_text">Arch Linux ARM in proot mode, ready to use: LinDeck Classic, a desktop that works as Windows XP and 7 do, with LINDA and Orca, Firefox, Thunderbird, LibreOffice, VLC, Audacity, media codecs and the AUR helper yay. One download of 1.1 GB, about 6 GB of storage, no setup steps.</string>
     <string name="other_installations">Other Installations</string>
     <string name="start_session">Start Session</string>
     <string name="stop_session">Stop Session</string>

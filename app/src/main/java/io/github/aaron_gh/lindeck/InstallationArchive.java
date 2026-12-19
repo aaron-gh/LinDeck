@@ -58,6 +58,8 @@ final class InstallationArchive {
     static final int FORMAT = 1;
     static final String MANIFEST = "lindeck-export.json";
     static final String TRAILER = "lindeck-export-end.json";
+    /** In the system an update kept: the folders it moved to the updated one. */
+    static final String MOVED_LIST = ".lindeck-moved";
     private static final String ROOT = "rootfs/";
     private static final String XATTR_HEADER = "LIBARCHIVE.xattr.";
     private static final String SCHILY_XATTR = "SCHILY.xattr.";
@@ -558,9 +560,37 @@ final class InstallationArchive {
         }
     }
 
+    /**
+     * A system update (ArchImage.update): the new files replace the installation's system, and the
+     * user's files carry over.
+     */
+    interface Update {
+        /** Copies what carries over from the installation (current) into the new files; nothing is moved. */
+        void copy(File current, File incoming) throws IOException;
+
+        /**
+         * Folders moved from the installation into the new files, last before the new files go in
+         * place, and moved back when that fails: the home folders.
+         */
+        String[] moved();
+
+        /** Where the installation's previous files are kept, for returning to them. */
+        File keep();
+    }
+
     /** Imports the archive read from raw; check, when given, can refuse it before it is put in place. */
     static Result importArchive(Context c, InputStream raw, boolean appSettings, Jobs.Job job, Check check)
             throws IOException {
+        return importArchive(c, raw, appSettings, job, check, null);
+    }
+
+    /**
+     * As {@link #importArchive(Context, InputStream, boolean, Jobs.Job, Check)}; with update, the
+     * installation's files are kept in update.keep() instead of deleted, update's folders carry over,
+     * and LinDeck's settings stay as they are.
+     */
+    static Result importArchive(Context c, InputStream raw, boolean appSettings, Jobs.Job job, Check check,
+            Update update) throws IOException {
         File files = c.getFilesDir();
         TarArchiveInputStream tar = openTar(raw);
         Manifest m = readManifest(tar);
@@ -570,7 +600,8 @@ final class InstallationArchive {
         File incoming = new File(files, d.dir + ".import");
         File previous = new File(files, d.dir + ".previous");
         boolean replace = target.exists();
-        int steps = replace ? 2 : 1;
+        if (update != null && !replace) throw new IOException(d.label + " is not installed");
+        int steps = replace && update == null ? 2 : 1;
         step(job, 1, steps, c.getString(R.string.job_step_extract_files));
         RootfsInstaller.deleteTree(incoming);
         RootfsInstaller.deleteTree(previous);
@@ -588,23 +619,48 @@ final class InstallationArchive {
             Log.line(imp.entries + " files extracted");
             if (check != null) check.verify(m);
             nixosRebuild = adapt(d, incoming, m);
+            if (update != null) update.copy(target, incoming);
         } catch (IOException | RuntimeException e) {
             RootfsInstaller.deleteTree(incoming);
             throw e;
         }
+        File kept = update != null ? update.keep() : previous;
+        List<String> moved = new ArrayList<>();
+        if (update != null) {
+            RootfsInstaller.deleteTree(kept);
+            for (String name : update.moved()) {
+                File from = new File(target, name);
+                if (!from.exists()) continue;
+                File to = new File(incoming, name);
+                RootfsInstaller.deleteTree(to);
+                if (!from.renameTo(to)) {
+                    moveBack(moved, incoming, target);
+                    RootfsInstaller.deleteTree(incoming);
+                    throw new IOException("Can't move " + from);
+                }
+                moved.add(name);
+            }
+        }
         if (replace) {
-            // The previous files are deleted once the new ones are in place.
-            if (!target.renameTo(previous)) {
+            // The previous files are deleted once the new ones are in place (an update keeps them).
+            if (!target.renameTo(kept)) {
+                moveBack(moved, incoming, target);
                 RootfsInstaller.deleteTree(incoming);
                 throw new IOException("Can't move " + target);
             }
         }
         if (!incoming.renameTo(target)) {
-            if (replace) previous.renameTo(target);
+            if (replace) kept.renameTo(target);
+            moveBack(moved, incoming, target);
             RootfsInstaller.deleteTree(incoming);
             throw new IOException("Can't move " + incoming);
         }
-        Log.line(d.label + " imported");
+        Log.line(d.label + (update != null ? " updated; the previous system is in " + kept : " imported"));
+        if (update != null) {
+            // What Return to the Previous System moves back (ArchImage.rollback).
+            Files.write(new File(kept, MOVED_LIST).toPath(), String.join("\n", moved).getBytes(StandardCharsets.UTF_8));
+            return new Result(d, nixosRebuild);
+        }
         applySettings(c, m, appSettings);
         if (replace) {
             step(job, 2, 2, c.getString(R.string.job_step_delete_previous));
@@ -615,6 +671,15 @@ final class InstallationArchive {
             });
         }
         return new Result(d, nixosRebuild);
+    }
+
+    /** Moves an update's carried folders back from the new files to the installation. */
+    private static void moveBack(List<String> moved, File incoming, File target) {
+        for (String name : moved) {
+            File back = new File(target, name);
+            RootfsInstaller.deleteTree(back);
+            if (!new File(incoming, name).renameTo(back)) Log.line("Can't move " + name + " back to " + target);
+        }
     }
 
     /** Deletes what an import that ended early left beside the installations' folders. */

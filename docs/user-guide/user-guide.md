@@ -82,13 +82,24 @@ If an installation stops, such as when the connection drops, choose the distribu
 
 ### Install the Arch Linux ARM Image {#setup-image}
 
-The Arch Linux ARM image is Arch Linux ARM in proot mode, ready to use: the MATE desktop with LINDA, Orca and Fenrir, Firefox, Thunderbird, LibreOffice, VLC, mpv, Audacity, Transmission and yt-dlp, MATE's PDF viewer, archive manager, image viewer and calculator, GStreamer's and FFmpeg's media codecs, fonts, and yay for the AUR (see [](#software-aur)). LINDA is built when the image is made. The image installs in one step, without the desktop setup, Install LINDA or Build LINDA.
+The Arch Linux ARM image, LinDeck OS, is Arch Linux ARM in proot mode, ready to use: LinDeck Classic (a desktop that works as Windows XP and 7 do, with Explorer, Notepad, Calculator, Command Prompt, Picture Viewer, Task Manager and Control Panel), LINDA, Orca and Fenrir, Firefox, Thunderbird, LibreOffice, VLC, mpv, Audacity, Transmission and yt-dlp, GStreamer's and FFmpeg's media codecs, fonts, and yay for the AUR (see [](#software-aur)). LinDeck Classic and LINDA are packages of the image. The image installs in one step, without the desktop setup, Install LINDA or Build LINDA.
 
 1. In the **Distributions** tab, choose **Install the Arch Linux ARM Image**. The welcome guide's install page has the same button.
 
-The image is a 1.2 GB download in two parts and takes about 6 GB of storage. LinDeck extracts it as it downloads; a dropped connection continues where it stopped. The files are put in place only once every part matches its SHA-256 checksum. The image is offered while Arch Linux ARM (proot) isn't installed; to install it in place of an Arch Linux ARM installation, remove that installation first. See [](#setup-remove-distribution).
+The image is a 1.1 GB download in two parts and takes about 6 GB of storage. LinDeck extracts it as it downloads; a dropped connection continues where it stopped. The files are put in place only once every part matches its SHA-256 checksum. The image is offered while Arch Linux ARM (proot) isn't installed; to install it in place of an Arch Linux ARM installation, remove that installation first. See [](#setup-remove-distribution).
 
 The image's desktop has the keyboard shortcuts of Windows; see [](#lindeck-go-shortcuts).
+
+### Update the system {#setup-image-update}
+
+A new image is published each month. When one is newer than the installed system, the **Distributions** tab shows **Update System** under **Arch Linux ARM Image**. It is also shown for an Arch Linux ARM (proot) installation made before LinDeck OS: from an earlier image or with the desktop setup.
+
+1. Stop the session.
+2. In the **Distributions** tab, choose **Update System**.
+
+Update System records the packages you installed with pacman or yay, downloads the image, and puts it in place of the system. Your home folder, your password, LinDeck's settings, and programs you put in `/opt` or `/usr/local/bin` stay. The packages you installed are then installed again: those from Arch Linux ARM's repositories as root, those from the AUR with yay. A package that can't be installed again is named when the update ends. Without a connection, they are installed at the next session start. Other changes to system files, such as edited files in `/etc`, are not kept. Installations with MATE as their desktop get LinDeck Classic; other desktops you installed are installed again with your packages.
+
+The update needs about 6 GB of free storage: the previous system stays until a session in the updated one has run for 5 minutes. Until then, **Return to the Previous System** puts it back, with your home folder.
 
 LinDeck Go is a separate app that installs only this image and starts its desktop. See [](#lindeck-go).
 
@@ -368,7 +379,7 @@ If the distribution's packages are older than the ones LINDA was built with, **I
 
 ### Build LINDA {#screen-readers-build}
 
-**Build LINDA** builds LINDA from its source on the phone, with the newest LINDA source. On Arch Linux ARM and NixOS, it is the way to get LINDA. It isn't available on Gentoo.
+**Build LINDA** builds LINDA from its source on the phone, with the newest LINDA source. On Arch Linux ARM and NixOS, it is the way to get LINDA. It isn't available on Gentoo. On the Arch Linux ARM image, LINDA is part of the system and is updated with it (see [](#setup-image-update)): **Install LINDA**, **Build LINDA** and **Remove LINDA Build Files** aren't shown.
 
 On NixOS, **Build LINDA** builds LINDA's own Nix package (the flake at github:getlinda/linda, at its newest commit) into the Nix profile `/nix/var/nix/profiles/linda`. It downloads about 1.7 GB from cache.nixos.org, builds LINDA's engine and Python code, and takes about two hours on a Galaxy Z Fold7. LINDA's package doesn't run its tests here: the tests of its key capture helper need a socket feature the gVisor sandbox doesn't have, and LinDeck doesn't use that helper on NixOS.
 

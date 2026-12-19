@@ -21,6 +21,15 @@
     <string name="job_install_image">Installing the Arch Linux ARM Image</string>
     <string name="job_install_image_done">Arch Linux ARM is installed. Start the session in the Session tab.</string>
     <string name="job_install_image_failed">Installing the Arch Linux ARM Image failed: %1$s</string>
+    <string name="job_update_image">Updating the System</string>
+    <string name="job_update_image_done">The system is updated.</string>
+    <string name="job_update_image_done_failed">The system is updated. Not installed again: %1$s.</string>
+    <string name="job_update_image_failed">Update System failed: %1$s</string>
+    <string name="job_update_image_not_installed">%1$s is not installed.</string>
+    <string name="job_step_record_packages">Recording the installed packages</string>
+    <string name="job_step_reinstall_packages">Installing the recorded packages</string>
+    <string name="job_rollback_image">Returning to the Previous System</string>
+    <string name="job_rollback_image_done">The previous system is back.</string>
     <string name="image_installed_already">%1$s is installed. Remove it in the Distributions tab to install the image.</string>
     <string name="image_checksum_mismatch">The downloaded image does not match its SHA-256 checksum. Nothing was installed.</string>
     <string name="job_install_linda">Installing LINDA</string>

@@ -4,7 +4,7 @@ LinDeck runs Linux on an Android phone (Debian, Ubuntu, Fedora, Arch Linux ARM, 
 
 The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature. The same guide is in the app: choose **User Guide** in the **App** tab.
 
-**LinDeck Go** is a separate app with one screen: it installs LinDeck's Arch Linux ARM image, with LINDA, Orca and Firefox set up, and starts its desktop, LinDeck Classic: a window manager and shell that work as Windows XP and 7 do (Start menu, taskbar, Alt+Tab, Windows' keys), with Explorer (Compressed Folders too), Notepad, Calculator, Command Prompt, Picture Viewer, Task Manager and Control Panel as in Windows XP, and no MATE (`app/src/main/assets/distro/lindeckwm`, tests in `tools/lindeck-wm-test`). Download `lindeck-go.apk` from the [LinDeck Go release](https://github.com/aaron-gh/LinDeck/releases/tag/go-stable). LinDeck installs the same image with **Install the Arch Linux ARM Image**.
+**LinDeck Go** is a separate app with one screen: it installs LinDeck's Arch Linux ARM image, with LINDA, Orca and Firefox set up, and starts its desktop, LinDeck Classic: a window manager and shell that work as Windows XP and 7 do (Start menu, taskbar, Alt+Tab, Windows' keys), with Explorer (Compressed Folders too), Notepad, Calculator, Command Prompt, Picture Viewer, Task Manager and Control Panel as in Windows XP, and no MATE (`app/src/main/assets/distro/lindeckwm`, tests in `tools/lindeck-wm-test`). Download `lindeck-go.apk` from the [LinDeck Go release](https://github.com/aaron-gh/LinDeck/releases/tag/go-stable). LinDeck installs the same image with **Install the Arch Linux ARM Image**. The image, LinDeck OS, is built with mkosi in the lindeck-os repository, with LinDeck Classic and LINDA as Arch packages; **Update System** puts a newer one in place of an installed system and keeps the user's files and packages.
 
 ## Features
 
@@ -39,7 +39,7 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 
 - Android 12 or later on a phone with a 64-bit ARM processor.
 - A hardware keyboard: Bluetooth, USB, or the built-in keyboard of a keyboard phone.
-- About 2.5 GB of storage for each installation with a desktop, and 2.6 GB more while LINDA is built on the phone. The Arch Linux ARM image (LinDeck Go) is a 1.2 GB download and takes about 6 GB.
+- About 2.5 GB of storage for each installation with a desktop, and 2.6 GB more while LINDA is built on the phone. The Arch Linux ARM image (LinDeck Go) is a 1.1 GB download and takes about 6 GB.
 - An internet connection for the first setup.
 
 ## Get started
@@ -80,7 +80,6 @@ native/hid/build.sh          # liblindeck-hid.so: USB security keys as hidraw de
 native/wine/build.sh         # nvdaControllerClient32.dll and nvdaControllerClient64.dll for Windows support (Docker)
 native/turnip/build.sh       # Turnip with KGSL support for Install GPU Support (Docker; CI: .github/workflows/turnip.yml)
 tools/linda-build/build.sh   # LINDA for Install LINDA, in the distribution's arm64 container (CI: .github/workflows/linda.yml)
-tools/image/build.sh         # the Arch Linux ARM image for LinDeck Go and Install the Arch Linux ARM Image, as root on arm64 Linux (CI: .github/workflows/image.yml)
 ./gradlew :app:assembleFullDebug     # LinDeck; or :app:assembleFullRelease
 ./gradlew :app:assembleGoDebug       # LinDeck Go; or :app:assembleGoRelease
 ./gradlew :app:testFullDebugUnitTest

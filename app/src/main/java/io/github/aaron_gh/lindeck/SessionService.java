@@ -37,6 +37,15 @@ public class SessionService extends Service {
     /** Downloads and imports LinDeck's Arch Linux ARM image (ArchImage); only while it isn't installed. */
     static final String ACTION_INSTALL_IMAGE = "install_image";
     static final String INSTALL_IMAGE_JOB = "install-image";
+    /**
+     * Update System: puts the latest image in place of the installed one (ArchImage.update), with the
+     * user's files, and installs the user's packages again (image-packages.sh).
+     */
+    static final String ACTION_UPDATE_IMAGE = "update_image";
+    static final String UPDATE_IMAGE_JOB = "update-image";
+    /** Return to the Previous System after Update System (ArchImage.rollback). */
+    static final String ACTION_ROLLBACK_IMAGE = "rollback_image";
+    static final String ROLLBACK_IMAGE_JOB = "rollback-image";
     static final String ACTION_START = "start";
     static final String ACTION_STOP = "stop";
     /** Stops the session, waits for every process to end, and starts it again from a clean /tmp. */
@@ -225,6 +234,12 @@ public class SessionService extends Service {
             case ACTION_INSTALL_IMAGE:
                 return Jobs.add(INSTALL_IMAGE_JOB, c.getString(R.string.job_install_image),
                         c.getString(R.string.job_install_image_done));
+            case ACTION_UPDATE_IMAGE:
+                return Jobs.add(UPDATE_IMAGE_JOB, c.getString(R.string.job_update_image),
+                        c.getString(R.string.job_update_image_done));
+            case ACTION_ROLLBACK_IMAGE:
+                return Jobs.add(ROLLBACK_IMAGE_JOB, c.getString(R.string.job_rollback_image),
+                        c.getString(R.string.job_rollback_image_done));
             case ACTION_IMPORT:
                 return Jobs.add(IMPORT_JOB, c.getString(R.string.job_import, label), c.getString(R.string.job_import_done, label));
             case ACTION_COMMAND:
@@ -409,7 +424,28 @@ public class SessionService extends Service {
                     }
                 });
                 break;
+            case ACTION_UPDATE_IMAGE:
+                task(j, forInstallation(ArchImage.INSTALLATION, () -> {
+                    try {
+                        return updateImage();
+                    } finally {
+                        LinuxFilesProvider.notifyRootsChanged(this);
+                    }
+                }));
+                break;
+            case ACTION_ROLLBACK_IMAGE:
+                task(j, () -> {
+                    try {
+                        stopSandbox(ArchImage.INSTALLATION);
+                        ArchImage.rollback(this);
+                        return 0;
+                    } finally {
+                        LinuxFilesProvider.notifyRootsChanged(this);
+                    }
+                });
+                break;
             case ACTION_CLEAN_LINDA_BUILD:
+                if (refuseOnLinDeckOs(j)) break;
                 taskBeside(j, () -> runRoot("/bin/bash", "/run/lindeck/distro/clean-linda-build.sh"));
                 break;
             case ACTION_RESTART:
@@ -442,10 +478,12 @@ public class SessionService extends Service {
                 task(j, forDistribution(intent, () -> setup("/run/lindeck/distro/session-setup.sh")));
                 break;
             case ACTION_BUILD_LINDA:
+                if (refuseOnLinDeckOs(j)) break;
                 // Builds compile in parallel: every CPU.
                 task(j, () -> runRoot(false, "/bin/bash", "/run/lindeck/distro/build-linda.sh"));
                 break;
             case ACTION_INSTALL_LINDA:
+                if (refuseOnLinDeckOs(j)) break;
                 task(j, () -> runRoot("/bin/bash", "/run/lindeck/distro/install-linda.sh"));
                 break;
             case ACTION_COMMAND: {
@@ -593,7 +631,11 @@ public class SessionService extends Service {
      * only while no session runs.
      */
     private Task forDistribution(Intent intent, Task t) {
-        Installation d = distribution(this, intent);
+        return forInstallation(distribution(this, intent), t);
+    }
+
+    /** Runs [t] with the paths of installation d; another one than the session's only while no session runs. */
+    private Task forInstallation(Installation d, Task t) {
         return () -> {
             if (d == paths.distribution) return t.run();
             if (state == State.RUNNING) {
@@ -732,6 +774,7 @@ public class SessionService extends Service {
     private int removeDistribution(Installation d) {
         Jobs.Job job = Jobs.current();
         File dir = new File(getFilesDir(), d.dir);
+        if (d == ArchImage.INSTALLATION) ArchImage.deleteRollback(this);
         if (!dir.exists()) return 0;
         // A partly removed distribution counts as not installed; Install removes the rest.
         new File(dir, ".lindeck-installed").delete();
@@ -804,6 +847,115 @@ public class SessionService extends Service {
         // Sessions start in the installed image.
         Settings.setDistribution(this, d);
         return 0;
+    }
+
+    /**
+     * LINDA is a package of LinDeck OS, updated with the system: Build LINDA, Install LINDA and
+     * Clean LINDA's Build would replace it. Returns true when the job was refused.
+     */
+    private boolean refuseOnLinDeckOs(Jobs.Job job) {
+        if (!new Paths(this).lindeckOs()) return false;
+        Log.line("LINDA comes with LinDeck OS and is updated with it (Update System)");
+        Jobs.finish(job, false, getString(R.string.linda_with_lindeck_os));
+        return true;
+    }
+
+    /**
+     * Update System. The user's packages are recorded in the installed system, the image replaces it
+     * (the home folders and the user's files carry over; the previous system is kept), and the user's
+     * packages are installed again in the updated one.
+     */
+    private int updateImage() throws Exception {
+        Jobs.Job job = Jobs.current();
+        Installation d = ArchImage.INSTALLATION;
+        if (!paths.rootfsInstalled()) {
+            Jobs.finish(job, false, getString(R.string.job_update_image_not_installed, d.label));
+            return 1;
+        }
+        InstallationArchive.deleteLeftovers(this);
+        stopSandbox(d);
+        if (job != null) Jobs.step(job, getString(R.string.job_step_record_packages));
+        prepare();
+        if (proot.run(true, null, "/bin/bash", "/run/lindeck/distro/image-packages.sh", "record") != 0) {
+            Log.line("The installed packages could not be recorded: they are not installed again");
+        }
+        try {
+            ArchImage.update(this, job);
+        } catch (InstallationArchive.ShownException e) {
+            Log.line("Failed: " + e.getMessage());
+            Jobs.finish(job, false, e.getMessage());
+            return 1;
+        } catch (java.io.IOException e) {
+            Log.line("Failed: " + e.getMessage());
+            Jobs.finish(job, false, getString(R.string.job_update_image_failed, e.getMessage()));
+            return 1;
+        }
+        // MATE, the desktop of earlier images and of setup.sh, isn't in LinDeck OS: LinDeck Classic.
+        if ("mate".equals(Settings.prefs(this).getString("desktop." + d.id, null))) {
+            Settings.prefs(this).edit().remove("desktop." + d.id).apply();
+        }
+        if (job != null) Jobs.step(job, getString(R.string.job_step_reinstall_packages));
+        String failed = reinstallPackages();
+        if (job != null && !failed.isEmpty()) job.doneText = getString(R.string.job_update_image_done_failed, failed);
+        return 0;
+    }
+
+    /**
+     * Installs the user's packages again after Update System (image-packages.sh's lists), from the
+     * repositories as root and from the AUR as the user. The lists are deleted once done; a missing
+     * network leaves them for the next session start. Returns the packages that failed, or "".
+     */
+    private String reinstallPackages() throws Exception {
+        File dir = new File(paths.rootfs, "var/lib/lindeck");
+        File repo = new File(dir, "user-packages");
+        File aur = new File(dir, "user-aur-packages");
+        if (!repo.exists() && !aur.exists()) return "";
+        prepare();
+        // pacman's keyring of this phone first.
+        if (new File(dir, "image-firstboot").exists()) {
+            proot.run(true, null, "/bin/bash", "/run/lindeck/distro/image-firstboot.sh");
+        }
+        if (repo.exists()) proot.run(true, true, null, "/bin/bash", "/run/lindeck/distro/image-packages.sh", "reinstall");
+        File failedList = new File(dir, "user-packages.failed");
+        if (!repo.exists() && aur.exists()) {
+            java.util.List<String> names = new java.util.ArrayList<>();
+            for (String l : java.nio.file.Files.readAllLines(aur.toPath(), java.nio.charset.StandardCharsets.UTF_8)) {
+                if (!l.trim().isEmpty()) names.add(l.trim());
+            }
+            if (!names.isEmpty()) {
+                SoftwareSupport.refreshScripts(this, paths);
+                String[] argv = new String[names.size() + 3];
+                argv[0] = "/usr/bin/python3";
+                argv[1] = SoftwareSupport.SCRIPT;
+                argv[2] = "aur-install";
+                for (int i = 0; i < names.size(); i++) argv[i + 3] = names.get(i);
+                Process helper = startSudo();
+                int status;
+                try {
+                    status = proot.run(false, true, null, argv);
+                } finally {
+                    if (helper != null) helper.destroy();
+                }
+                if (status != 0) {
+                    java.nio.file.Files.write(failedList.toPath(), (String.join("\n", names) + "\n")
+                                    .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                            java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+                }
+            }
+            aur.delete();
+        }
+        if (repo.exists()) {
+            Log.line("The packages are installed again at the next session start");
+            return "";
+        }
+        if (!failedList.isFile()) return "";
+        java.util.List<String> failed = new java.util.ArrayList<>();
+        for (String l : java.nio.file.Files.readAllLines(failedList.toPath(), java.nio.charset.StandardCharsets.UTF_8)) {
+            if (!l.trim().isEmpty() && !failed.contains(l.trim())) failed.add(l.trim());
+        }
+        failedList.delete();
+        Log.line("Not installed again: " + String.join(", ", failed));
+        return String.join(", ", failed);
     }
 
     /** Stops an installation's gVisor sandbox, whose files an export or import reads or replaces. */
@@ -961,6 +1113,13 @@ public class SessionService extends Service {
             if (new java.io.File(paths.rootfs, "var/lib/lindeck/image-firstboot").exists()) {
                 proot.run(true, null, "/bin/bash", "/run/lindeck/distro/image-firstboot.sh");
             }
+            // After Update System without a network: the user's packages.
+            if (paths.distribution == ArchImage.INSTALLATION
+                    && (new File(paths.rootfs, "var/lib/lindeck/user-packages").exists()
+                    || new File(paths.rootfs, "var/lib/lindeck/user-aur-packages").exists())) {
+                if (job != null) Jobs.step(job, getString(R.string.job_step_reinstall_packages));
+                reinstallPackages();
+            }
             // An installation from an image built before its current settings (image-settings.sh:
             // LinDeck Classic and its programs, MATE removed): they are applied; the home folder stays.
             if (new java.io.File(paths.rootfs, "etc/lindeck-image.json").isFile()
@@ -1030,6 +1189,7 @@ public class SessionService extends Service {
             workingJob = null;
             Jobs.finish(job, true, null);
             setState(State.RUNNING, getString(R.string.status_running));
+            deleteRollbackLater(p);
             Proot.pump(p, "");
             int status = p.waitFor();
             Log.line("Session exited with status " + status);
@@ -1050,6 +1210,22 @@ public class SessionService extends Service {
      * What a reboot clears: /tmp (also /dev/shm) with the session's runtime directory, X and ICE
      * sockets and locks, D-Bus and speech-dispatcher sockets; and LinDeck's own sockets in /run/lindeck.
      */
+    /**
+     * After Update System: the previous system is deleted once this session in the updated one has
+     * run for ArchImage.ROLLBACK_KEEP_MS.
+     */
+    private void deleteRollbackLater(Process p) {
+        if (paths.distribution != ArchImage.INSTALLATION || !ArchImage.rollbackDir(this).exists()) return;
+        new Thread(() -> {
+            try {
+                Thread.sleep(ArchImage.ROLLBACK_KEEP_MS);
+            } catch (InterruptedException e) {
+                return;
+            }
+            if (session == p && p.isAlive()) ArchImage.deleteRollback(this);
+        }, "delete previous system").start();
+    }
+
     /** The version image-settings.sh wrote to /etc/lindeck/image-settings; 0 before it wrote one. */
     private int imageSettingsVersion() {
         try {

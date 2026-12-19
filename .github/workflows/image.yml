@@ -1,9 +1,12 @@
 name: Arch Linux ARM image
 
-# Builds the LinDeck Arch Linux ARM image (tools/image/build.sh): Arch Linux ARM with LinDeck's desktop
-# and LINDA, as an installation export. Publishes it with image.json, which Install the Arch Linux ARM
-# Image reads, in the pre-release "image-arch". LinDeck's update check reads only the latest release
-# and "dev", so this release doesn't affect it.
+# Builds LinDeck OS, LinDeck's Arch Linux ARM image, from the lindeck-os repository (its
+# tools/ci-build.sh: the packages LinDeck Classic and LINDA, the image with mkosi, its tests) with this
+# repository's distro scripts, as an installation export. Publishes it with image.json, which Install
+# the Arch Linux ARM Image and Update System read, in the pre-release "image-arch". LinDeck's update
+# check reads only the latest release and "dev", so this release doesn't affect it.
+# The repository variable LINDECK_OS_REPOSITORY names the lindeck-os repository (default:
+# aaron-gh/lindeck-os), LINDECK_OS_REF its branch, tag or commit (default: its default branch).
 # Runs on the first of each month, and by hand: Actions > Arch Linux ARM image > Run workflow.
 
 on:
@@ -18,14 +21,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Tools
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.LINDECK_OS_REPOSITORY || 'aaron-gh/lindeck-os' }}
+          ref: ${{ vars.LINDECK_OS_REF }}
+          path: lindeck-os
+
+      - name: Room
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libarchive-tools zstd gpg curl python3
+          # The packages, the image's tree twice (mkosi's and the tests') and the archive need about 30 GB.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache || true
           df -h /
 
       - name: Build
-        run: sudo bash tools/image/build.sh out
+        run: bash lindeck-os/tools/ci-build.sh "$GITHUB_WORKSPACE" out
 
       - uses: actions/upload-artifact@v7
         with:
@@ -55,7 +64,7 @@ jobs:
           if ! gh release view image-arch -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create image-arch -R "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" \
               --title "LinDeck Arch Linux ARM image" \
-              --notes "Arch Linux ARM with LinDeck's desktop (MATE), LINDA, Orca, Fenrir and Firefox (aarch64), built by tools/image/build.sh. Install the Arch Linux ARM Image in LinDeck downloads it; image.json lists the current archive's parts."
+              --notes "LinDeck OS: Arch Linux ARM with LinDeck Classic, LINDA, Orca, Fenrir and Firefox (aarch64), built by the lindeck-os repository. Install the Arch Linux ARM Image and Update System in LinDeck download it; image.json lists the current archive's parts."
           fi
           # The archive's parts first, so image.json never names one that isn't there yet.
           jq -r '.parts[].file' image.json > parts.txt

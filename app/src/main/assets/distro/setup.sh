@@ -5,8 +5,7 @@ set -euo pipefail
 . /run/lindeck/distro/distro.sh
 # NixOS: LinDeck's NixOS module with the desktop.
 [ "$DISTRO" = nixos ] && exec bash /run/lindeck/distro/nixos-setup.sh desktop
-# desktop_packages: MATE, or LinDeck Classic for LinDeck's image (tools/image/build.sh:
-# LINDECK_SETUP_DESKTOP=lindeck).
+# desktop_packages: MATE, or LinDeck Classic (LINDECK_SETUP_DESKTOP=lindeck).
 . /run/lindeck/distro/desktops.sh
 SETUP_DESKTOP=${LINDECK_SETUP_DESKTOP:-mate}
 # lindeck_user, lindeck_display_sound, lindeck_helpers.

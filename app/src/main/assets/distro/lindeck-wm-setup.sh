@@ -4,7 +4,21 @@
 # Control Panel (lindeck-explorer, -taskmgr, -notepad, -calc, -cmd, -pictures, -control), which run from
 # /run/lindeck/distro, so that they are current with the app. Runs as root; safe to run again.
 # image-settings.sh runs it for installations from LinDeck's image, desktops.sh for the others.
+# Where the lindeck-classic package is installed (LinDeck OS), the package's programs are used: the
+# launchers and entries this script made earlier are removed, and none are made.
 set -euo pipefail
+if [ -f /usr/lib/lindeck-classic/lindeck-wm.py ]; then
+	for n in wm explorer taskmgr notepad calc cmd pictures control; do
+		grep -qs /run/lindeck/distro "/usr/local/bin/lindeck-$n" && rm -f "/usr/local/bin/lindeck-$n"
+		rm -f "/usr/local/share/applications/lindeck-$n.desktop"
+	done
+	for n in xdg-terminal-exec x-terminal-emulator; do
+		grep -qs "exec lindeck-cmd -x" "/usr/local/bin/$n" && rm -f "/usr/local/bin/$n"
+	done
+	rm -f /etc/xdg/lindeck-mimeapps.list
+	echo "LinDeck Classic is installed as a package"
+	exit 0
+fi
 install -d /usr/local/bin /usr/local/share/applications /etc/xdg
 for n in wm explorer taskmgr notepad calc cmd pictures control; do
 	rm -f /usr/local/bin/lindeck-$n

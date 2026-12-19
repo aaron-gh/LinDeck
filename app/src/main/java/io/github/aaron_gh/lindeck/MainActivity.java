@@ -48,6 +48,9 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
     private String distributionsBuilt = "";
     private Button importButton;
     private Button imageButton;
+    /** Update System and Return to the Previous System for the image's installation (ArchImage). */
+    private Button updateButton;
+    private Button rollbackButton;
     /** The import started here; with LinDeck's settings, the screen is built again when it succeeds. */
     private Jobs.Job importJob;
     private boolean importWithSettings;
@@ -238,6 +241,8 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         for (Installation d : Installation.values()) {
             now.append(' ').append(installed.contains(d) ? 'i' : new java.io.File(getFilesDir(), d.dir).exists() ? 'p' : '-');
         }
+        ArchImage.Info update = ArchImage.updateFor(this);
+        now.append(' ').append(update != null ? update.built : "-").append(' ').append(ArchImage.rollbackAvailable(this));
         if (!now.toString().equals(distributionsBuilt)) {
             distributionsBuilt = now.toString();
             buildSessionDistributions(installed, chosen);
@@ -280,6 +285,25 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         for (Installation d : installed) {
             String label = installed.size() > 1 && d == chosen ? getString(R.string.distribution_in_use, d.label) : d.label;
             list.addView(Ui.button(this, label, () -> openDistribution(d)));
+        }
+        updateButton = null;
+        rollbackButton = null;
+        ArchImage.Info update = ArchImage.updateFor(this);
+        if (update != null || ArchImage.rollbackAvailable(this)) {
+            list.addView(Ui.heading(this, getString(R.string.image_heading)));
+        }
+        if (update != null) {
+            list.addView(Ui.text(this, getString(R.string.update_system_text, update.built,
+                    android.text.format.Formatter.formatShortFileSize(this, update.size))));
+            updateButton = Ui.button(this, getString(R.string.update_system),
+                    () -> SessionService.request(this, SessionService.ACTION_UPDATE_IMAGE));
+            list.addView(updateButton);
+        }
+        if (ArchImage.rollbackAvailable(this)) {
+            list.addView(Ui.text(this, getString(R.string.rollback_system_text)));
+            rollbackButton = Ui.button(this, getString(R.string.rollback_system),
+                    () -> SessionService.request(this, SessionService.ACTION_ROLLBACK_IMAGE));
+            list.addView(rollbackButton);
         }
         if (installed.size() == Installation.values().size()) return;
         list.addView(Ui.heading(this, getString(R.string.distributions_not_installed)));
@@ -448,6 +472,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         ((TextView) findViewById(R.id.capture_hint)).setText(getString(R.string.capture_hint,
                 KeyRecorder.captureShortcuts(this, InputController.get(this).config)));
         refreshChoices();
+        ArchImage.check(this, false, () -> runOnUiThread(this::refreshChoices));
         serviceState.setText(serviceEnabled() ? R.string.service_on : R.string.service_off);
         ((TextView) findViewById(R.id.storage_state)).setText(Proot.storageAccess() ? R.string.storage_on : R.string.storage_off);
         Updater.checkAutomatically(this);
@@ -518,9 +543,17 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
             Jobs.button(e.getValue(), SessionService.installJobKey(e.getKey()), e.getKey().installLabel(this), idle);
         }
         if (imageButton != null) Jobs.button(imageButton, SessionService.INSTALL_IMAGE_JOB, getString(R.string.install_image), idle);
+        if (updateButton != null) Jobs.button(updateButton, SessionService.UPDATE_IMAGE_JOB, getString(R.string.update_system), idle);
+        if (rollbackButton != null) {
+            Jobs.button(rollbackButton, SessionService.ROLLBACK_IMAGE_JOB, getString(R.string.rollback_system), idle);
+        }
         if (importButton != null) Jobs.button(importButton, SessionService.IMPORT_JOB, getString(R.string.import_installation), idle);
         boolean prebuilt = paths.distribution.distribution.prebuiltLinda();
-        installLinda.setVisibility(prebuilt ? View.VISIBLE : View.GONE);
+        // LinDeck OS: LINDA is a package of the system.
+        boolean lindeckOs = paths.lindeckOs();
+        installLinda.setVisibility(prebuilt && !lindeckOs ? View.VISIBLE : View.GONE);
+        buildLinda.setVisibility(lindeckOs ? View.GONE : View.VISIBLE);
+        cleanLinda.setVisibility(lindeckOs ? View.GONE : View.VISIBLE);
         Jobs.button(installLinda, "install-linda", getString(R.string.install_linda), idle && paths.desktopInstalled());
         // build-linda.sh installs the build packages with the package manager: not on Gentoo.
         Jobs.button(buildLinda, "build-linda", getString(R.string.build_linda),
