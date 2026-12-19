@@ -229,8 +229,30 @@ public class KeyForwardService extends AccessibilityService {
                 + (d.isVirtual() ? "virtual device" : "keyboard type " + d.getKeyboardType()));
     }
 
+    private static final int[] ALPHABETIC_KEYS = {
+            KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_Z,
+            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER
+    };
+
+    /**
+     * True for non-virtual hardware keyboards, including external keyboards that expose joystick
+     * axes and cause Android to report {@link InputDevice#KEYBOARD_TYPE_NON_ALPHABETIC}.
+     */
+    static boolean isHardwareKeyboard(InputDevice d) {
+        if (d == null || d.isVirtual()) return false;
+        if (d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) return true;
+        if (d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_NON_ALPHABETIC
+                && d.isExternal()
+                && (d.getSources() & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD) {
+            for (boolean has : d.hasKeys(ALPHABETIC_KEYS)) {
+                if (!has) return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
     private static boolean fromKeyboard(KeyEvent e) {
-        InputDevice d = e.getDevice();
-        return d != null && !d.isVirtual() && d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+        return isHardwareKeyboard(e.getDevice());
     }
 }
