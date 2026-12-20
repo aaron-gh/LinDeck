@@ -69,21 +69,25 @@ final class InputController implements KeyEngine.Sink {
 
     @Override
     public void press(int code) {
+        KeyLog.line("  out press " + KeyLog.key(code));
         KeyBridge.send(true, code);
     }
 
     @Override
     public void release(int code) {
+        KeyLog.line("  out release " + KeyLog.key(code));
         KeyBridge.send(false, code);
     }
 
     @Override
     public void text(String text) {
+        KeyLog.line("  out text \"" + text + "\"");
         KeyBridge.sendText(text);
     }
 
     @Override
     public void run(Action a) {
+        KeyLog.line("  action " + a.type);
         switch (a.type) {
             case CAPTURE: {
                 boolean on = !Settings.captureEnabled(context);

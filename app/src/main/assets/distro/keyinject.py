@@ -12,6 +12,7 @@ import os
 import socket
 import struct
 import sys
+import threading
 import time
 
 from Xlib import X, XK, display
@@ -22,6 +23,10 @@ SOCKET_PATH = "/run/lindeck/keys.sock"
 #: Android's SystemClock.uptimeMillis, to TIMING_LOG.
 TIMING_FLAG = "/run/lindeck/key-timing"
 TIMING_LOG = "/run/lindeck/key-timing.log"
+#: While this file exists, each record received and each key event the X server delivers (XRecord),
+#: with the window that has the focus, is logged to KEY_LOG, with CLOCK_MONOTONIC times (ms).
+KEY_LOG_FLAG = "/run/lindeck/key-log"
+KEY_LOG = "/run/lindeck/key-log-x.txt"
 HEADER = struct.Struct("<BBH")
 SHIFT = 50  # Left Shift: evdev 42 + 8
 #: While this file exists, Super pressed and released without another key opens the main menu, as
@@ -31,6 +36,89 @@ SUPER_MENU_FLAG = "/etc/lindeck/super-opens-menu"
 SUPER = (133, 134)  # Left and Right Super: evdev 125 and 126 + 8
 MENU_KEYS = (64, 67)  # Left Alt (evdev 56 + 8), F1 (evdev 59 + 8)
 NOSYMBOL = 0
+
+
+_key_log_lock = threading.Lock()
+
+
+def key_log(text: str) -> None:
+	with _key_log_lock:
+		try:
+			with open(KEY_LOG, "a") as log:
+				log.write(f"{time.monotonic() * 1000:.0f} {text}\n")
+		except OSError:
+			pass
+
+
+def key_name(dpy: display.Display, keycode: int) -> str:
+	sym = dpy.keycode_to_keysym(keycode, 0)
+	return f"{keycode} {XK.keysym_to_string(sym) or hex(sym)}"
+
+
+def window_name(dpy: display.Display, w) -> str:
+	"""The focus window and the first ancestor with a name or class."""
+	try:
+		parts = [hex(w.id)]
+		for _ in range(6):
+			name = w.get_wm_name()
+			cls = w.get_wm_class()
+			if name or cls:
+				parts.append(f"{name!r} {cls}")
+				break
+			parent = w.query_tree().parent
+			if not parent or parent.id == dpy.screen().root.id:
+				break
+			w = parent
+		return " ".join(parts)
+	except Exception as e:  # noqa: BLE001 - windows go away while looked at
+		return f"? ({e.__class__.__name__})"
+
+
+_recording = False
+
+
+def start_recording() -> None:
+	"""Starts record_keys the first time the key log is on."""
+	global _recording
+	if not _recording:
+		_recording = True
+		threading.Thread(target=record_keys, daemon=True).start()
+
+
+def record_keys() -> None:
+	"""Logs the key events the X server delivers, from every client (XTEST included)."""
+	try:
+		from Xlib.ext import record
+		from Xlib.protocol import rq
+		rec = display.Display()
+		look = display.Display()
+		if not rec.has_extension("RECORD"):
+			key_log("x: no RECORD extension")
+			return
+		ctx = rec.record_create_context(0, [record.AllClients], [{
+			"core_requests": (0, 0), "core_replies": (0, 0),
+			"ext_requests": (0, 0, 0, 0), "ext_replies": (0, 0, 0, 0),
+			"delivered_events": (0, 0), "device_events": (X.KeyPress, X.KeyRelease),
+			"errors": (0, 0), "client_started": False, "client_died": False}])
+	except Exception as e:  # noqa: BLE001
+		key_log(f"x: XRecord unavailable: {e}")
+		return
+
+	def got(reply) -> None:
+		if reply.category != record.FromServer or not os.path.exists(KEY_LOG_FLAG):
+			return
+		data = reply.data
+		while len(data):
+			event, data = rq.EventField(None).parse_binary_value(data, rec.display, None, None)
+			if event.type not in (X.KeyPress, X.KeyRelease):
+				continue
+			focus = look.get_input_focus().focus
+			where = window_name(look, focus) if hasattr(focus, "id") else str(focus)
+			key_log(f"x: {'press' if event.type == X.KeyPress else 'release'} {key_name(look, event.detail)}"
+				f" state 0x{event.state:x} focus {where}")
+
+	key_log("x: recording key events")
+	rec.record_enable_context(ctx, got)
 
 
 def keysym_for(ch: str) -> int:
@@ -136,10 +224,16 @@ def serve(injector: Injector, conn: socket.socket) -> None:
 						break
 					text = buf[HEADER.size:HEADER.size + value].decode("utf-8", "replace")
 					buf = buf[HEADER.size + value:]
+					if os.path.exists(KEY_LOG_FLAG):
+						key_log(f"received text {text!r}")
 					injector.text(text)
 					continue
 				buf = buf[HEADER.size:]
 				keycode = value + 8
+				if os.path.exists(KEY_LOG_FLAG):
+					start_recording()
+					key_log(f"received {'press' if kind == 1 else 'release'} evdev {value}"
+						+ (f" -> {key_name(injector.dpy, keycode)}" if keycode <= 255 else " (above 255: dropped)"))
 				if keycode <= 255:
 					received = time.monotonic()
 					injector.key(kind == 1, keycode)

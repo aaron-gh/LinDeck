@@ -56,6 +56,7 @@ final class KeyBridge {
 
     static void send(boolean down, int evdev) {
         if (VirtualSeat.active()) {
+            KeyLog.line("  bridge: to the virtual seat");
             VirtualSeat.key(down, evdev);
             return;
         }
@@ -129,12 +130,16 @@ final class KeyBridge {
 
     private void write(byte[] rec) {
         LocalSocket s = client;
-        if (s == null) return;
+        if (s == null) {
+            KeyLog.line("  bridge: no injector connected, record dropped");
+            return;
+        }
         try {
             OutputStream os = s.getOutputStream();
             os.write(rec);
             os.flush();
         } catch (IOException e) {
+            KeyLog.line("  bridge: write failed: " + e.getMessage());
             if (client == s) {
                 client = null;
                 SandFlyKeys.update();

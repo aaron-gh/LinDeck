@@ -62,6 +62,7 @@ public class KeyForwardService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         running = this;
+        KeyLog.init(this);
         input = InputController.get(this);
         AccessibilityServiceInfo info = getServiceInfo();
         info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
@@ -132,12 +133,33 @@ public class KeyForwardService extends AccessibilityService {
         if (Gamepads.key(e)) return true;
         long received = android.os.SystemClock.uptimeMillis();
         boolean timing = timing();
+        KeyLog.init(this);
+        boolean log = KeyLog.on();
+        if (log) {
+            InputDevice d = e.getDevice();
+            KeyLog.line("in " + (e.getAction() == KeyEvent.ACTION_DOWN ? "down" : e.getAction() == KeyEvent.ACTION_UP ? "up" : "action " + e.getAction())
+                    + " scan " + e.getScanCode() + " " + KeyEvent.keyCodeToString(e.getKeyCode()) + " repeat " + e.getRepeatCount()
+                    + " meta 0x" + Integer.toHexString(e.getMetaState()) + " event " + e.getEventTime()
+                    + " device " + (d == null ? "none" : d.getName() + (d.isVirtual() ? " (virtual)" : "") + " type " + d.getKeyboardType()));
+        }
         if (!fromKeyboard(e) && !(timing && e.getDeviceId() == KeyCharacterMap.VIRTUAL_KEYBOARD)) {
             logIgnored(e);
+            if (log) KeyLog.line("  to Android: not from an alphabetic hardware keyboard");
             return false;
         }
         int code = KeyCodes.evdev(e);
-        if (code == 0) return false;
+        if (code == 0) {
+            if (log) KeyLog.line("  to Android: no evdev code");
+            return false;
+        }
+        if (log) {
+            boolean r = handle(e, code);
+            InputConfig c = input.config;
+            Profile p = c.active(Profile.Kind.KEYBOARD);
+            KeyLog.line("  key " + KeyLog.key(code) + (r ? " consumed" : " to Android") + "; capture " + input.captureActive()
+                    + ", session " + input.sessionConnected() + ", " + (c.direct ? "direct mode" : "profile " + (p == null ? "none" : p.name)));
+            return r;
+        }
         if (timing && e.getAction() == KeyEvent.ACTION_DOWN) {
             boolean r = handle(e, code);
             Log.line("timing: key " + code + " event " + e.getEventTime() + " service +" + (received - e.getEventTime())
