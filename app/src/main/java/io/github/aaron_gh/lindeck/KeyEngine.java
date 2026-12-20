@@ -23,9 +23,11 @@ import java.util.Set;
  *
  * A key other than a modifier that a binding names as held with another key (such as Home in
  * Home+J) waits as well: another key pressed meanwhile with a binding for the combination uses it
- * as held, and it does nothing of its own; released alone, it is a tap. A typing key, such as Space,
- * counts as held only once it has been down for {@link #HELD_WITH_MS}: a key pressed sooner, as in
- * fast typing, settles it as a tap, and its combinations don't apply until it is released.
+ * as held, and it does nothing of its own; released alone, it is a tap. For a typing key, such as
+ * Space, the order of the releases decides: the other key released first is the combination, as is
+ * holding both for the hold time; the typing key released first, or a third key pressed, is typing,
+ * as when rolling from Space to the next letter. A typing key that typed while held doesn't count as
+ * held for combinations until it is released.
  *
  * A key whose press binding is a modifier (LATCH) waits too: released alone, it applies the
  * modifier to the next key; held while other keys are pressed, the modifier is down in the session
@@ -67,13 +69,7 @@ final class KeyEngine {
         void post(Runnable r, long delayMs);
 
         void cancel(Runnable r);
-
-        /** Milliseconds, on the clock of [post]'s delays. */
-        long now();
     }
-
-    /** How long a typing key is down before it counts as held for a combination. */
-    static final long HELD_WITH_MS = 150;
 
     private static final Runnable SWALLOW = () -> { };
 
@@ -95,6 +91,8 @@ final class KeyEngine {
     private final Set<Integer> spent = new LinkedHashSet<>();
 
     private Pending pending;
+    /** A typing key held with a key bound with it, until a release or the hold time decides. */
+    private Chord chord;
     private boolean altHeld;
     private boolean altUsed;
     private int altState; // 0 off, 1 next key, 2 locked
@@ -109,7 +107,14 @@ final class KeyEngine {
         Binding dbl;
         boolean replay;
         boolean released;
-        long downAt;
+        Runnable timer;
+    }
+
+    private static final class Chord {
+        /** The typing key held, such as Space. */
+        Pending with;
+        int key;
+        Object event;
         Runnable timer;
     }
 
@@ -134,13 +139,18 @@ final class KeyEngine {
      */
     boolean onKey(boolean isDown, int repeatCount, int code, Object event) {
         if (isDown) {
-            if (repeatCount > 0) return onRelease.containsKey(code) || (pending != null && pending.code == code);
+            if (repeatCount > 0) {
+                return onRelease.containsKey(code) || (pending != null && pending.code == code)
+                        || (chord != null && (chord.key == code || chord.with.code == code));
+            }
             return down(code, event);
         }
         return up(code);
     }
 
     private boolean down(int code, Object e) {
+        // A third key: the two before it were typing.
+        if (chord != null) chordTyped();
         if (pending != null) {
             Pending p = pending;
             if (p.code == code && p.released && p.dbl != null) {
@@ -155,8 +165,24 @@ final class KeyEngine {
                 }
                 return true;
             }
-            if (!p.released && p.code != code && heldForCombination(p)
+            if (!p.released && p.code != code && !KeyCodes.isAndroidKey(p.code)
                     && boundWith(code, p.code, keyboardProfile())) {
+                // A typing key held with a key bound with it: a release or the hold time decides.
+                cancel(p);
+                pending = null;
+                held.add(code);
+                Chord c = new Chord();
+                c.with = p;
+                c.key = code;
+                c.event = e;
+                c.timer = () -> {
+                    if (chord == c) chordHeld(true);
+                };
+                chord = c;
+                handler.post(c.timer, config.holdMs);
+                return true;
+            }
+            if (!p.released && p.code != code && boundWith(code, p.code, keyboardProfile())) {
                 // The waiting key is held for a combination: it doesn't act on its own.
                 cancel(p);
                 pending = null;
@@ -234,9 +260,28 @@ final class KeyEngine {
         return b != null && b.action.type == Action.Type.LATCH && b.action.keys.length > 0;
     }
 
-    /** Whether the waiting key has been down long enough to be held with another key. */
-    private boolean heldForCombination(Pending p) {
-        return KeyCodes.isAndroidKey(p.code) || handler.now() - p.downAt >= HELD_WITH_MS;
+    /** The chord's keys are the combination: its key runs its binding, and the typing key is used. */
+    private void chordHeld(boolean stillHeld) {
+        Chord c = chord;
+        chord = null;
+        handler.cancel(c.timer);
+        onRelease.put(c.with.code, SWALLOW);
+        Binding b = find(config.global, c.key, Binding.Kind.PRESS, false);
+        if (b == null) b = find(keyboardProfile(), c.key, Binding.Kind.PRESS, false);
+        if (b != null) trigger(c.key, b, stillHeld);
+        else if (stillHeld) onRelease.put(c.key, SWALLOW);
+    }
+
+    /** The chord's keys were typing: the typing key taps, then its key acts as pressed alone. */
+    private void chordTyped() {
+        Chord c = chord;
+        chord = null;
+        handler.cancel(c.timer);
+        boolean withHeld = held.contains(c.with.code);
+        tap(c.with, withHeld);
+        if (withHeld) spent.add(c.with.code);
+        held.remove(c.key);
+        down(c.key, c.event);
     }
 
     /** Keys held that count for combinations. */
@@ -284,6 +329,12 @@ final class KeyEngine {
     }
 
     private boolean up(int code) {
+        if (chord != null && (code == chord.key || code == chord.with.code)) {
+            held.remove(code);
+            if (code == chord.key) chordHeld(false);
+            else chordTyped();
+            return true;
+        }
         held.remove(code);
         spent.remove(code);
         Pending p = pending;
@@ -315,7 +366,6 @@ final class KeyEngine {
         p.hold = hold;
         p.dbl = dbl;
         p.replay = replay;
-        p.downAt = handler.now();
         pending = p;
         if (hold != null) {
             p.timer = () -> {
@@ -619,6 +669,11 @@ final class KeyEngine {
         if (pending != null) {
             cancel(pending);
             pending = null;
+        }
+        if (chord != null) {
+            handler.cancel(chord.timer);
+            for (int k : new int[]{chord.key, chord.with.code}) if (held.contains(k)) onRelease.put(k, SWALLOW);
+            chord = null;
         }
         for (Integer k : new ArrayList<>(onRelease.keySet())) onRelease.put(k, SWALLOW);
         for (int k : down.keySet()) sink.release(k);

@@ -47,7 +47,6 @@ public class KeyEngineTest {
     private final KeyEngine.Scheduler scheduler = new KeyEngine.Scheduler() {
         @Override public void post(Runnable r, long delayMs) { tasks.add(new Object[]{now + delayMs, r}); }
         @Override public void cancel(Runnable r) { tasks.removeIf(t -> t[1] == r); }
-        @Override public long now() { return now; }
     };
 
     @Before
@@ -232,37 +231,55 @@ public class KeyEngineTest {
         assertEquals("+57 -57", log());
     }
 
-    @Test public void spaceHeldWithAKeyGivesTheOtherKeys() {
+    @Test public void keyPressedAndReleasedWithinSpaceIsTheCombination() {
         profileMode();
         down(KeyCodes.SPACE);
-        advance(KeyEngine.HELD_WITH_MS);
         down(StockProfiles.U);
-        assertEquals("+102", log());
+        assertEquals("", log());
         up(StockProfiles.U);
+        assertEquals("+102 -102", log());
+        // Space is now held for combinations: the next keys act at once.
         down(StockProfiles.W); up(StockProfiles.W);
-        down(KeyCodes.BACKSPACE); up(KeyCodes.BACKSPACE);
+        down(KeyCodes.BACKSPACE);
+        assertEquals("+59 -59 +111", log());
+        up(KeyCodes.BACKSPACE);
         up(KeyCodes.SPACE);
-        assertEquals("-102 +59 -59 +111 -111", log());
+        assertEquals("-111", log());
     }
 
-    @Test public void fastTypingAfterSpaceTypesTheSpace() {
+    @Test public void spaceReleasedFirstIsTyping() {
         profileMode();
-        // U pressed before Space has been held long enough: a space, then u, as typed.
+        // Rolling from Space to I: a space, then i.
         down(KeyCodes.SPACE);
-        advance(50);
-        down(StockProfiles.U);
-        assertEquals("+57 +22", log());
+        down(StockProfiles.I);
         up(KeyCodes.SPACE);
-        up(StockProfiles.U);
-        assertEquals("-57 -22", log());
-        // Space stays a typed space while held: the next key held with it types too.
+        assertEquals("+57 -57", log());
+        up(StockProfiles.I);
+        assertEquals("+23 -23", log());
+    }
+
+    @Test public void aThirdKeyMeansTyping() {
+        profileMode();
+        // " is" typed fast: Space, I and S down before any release.
         down(KeyCodes.SPACE);
-        advance(50);
-        down(A); up(A);
-        advance(500);
-        down(StockProfiles.U); up(StockProfiles.U);
+        down(StockProfiles.I);
+        down(StockProfiles.S);
         up(KeyCodes.SPACE);
-        assertEquals("+57 +30 -30 +22 -22 -57", log());
+        up(StockProfiles.I);
+        up(StockProfiles.S);
+        assertEquals("+57 +23 +31 -57 -23 -31", log());
+    }
+
+    @Test public void bothHeldForTheHoldTimeIsTheCombinationAndRepeats() {
+        profileMode();
+        down(KeyCodes.SPACE);
+        down(StockProfiles.K);
+        advance(400);
+        assertEquals("+108", log());
+        assertTrue(engine.onKey(true, 1, StockProfiles.K, StockProfiles.K));
+        up(StockProfiles.K);
+        up(KeyCodes.SPACE);
+        assertEquals("-108", log());
     }
 
     @Test public void altWithAKeyWithoutSymbolSendsAlt() {

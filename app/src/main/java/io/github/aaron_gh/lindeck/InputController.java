@@ -36,11 +36,6 @@ final class InputController implements KeyEngine.Sink {
             public void cancel(Runnable r) {
                 handler.removeCallbacks(r);
             }
-
-            @Override
-            public long now() {
-                return android.os.SystemClock.uptimeMillis();
-            }
         });
         try {
             tones = new ToneGenerator(AudioManager.STREAM_ACCESSIBILITY, 70);
