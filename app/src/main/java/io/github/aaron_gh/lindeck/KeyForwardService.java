@@ -42,6 +42,7 @@ public class KeyForwardService extends AccessibilityService {
     private boolean recordingUsed;
     /** Devices whose keys were left to Android because they aren't hardware keyboards; logged once each. */
     private final java.util.Set<String> ignoredDevices = new java.util.HashSet<>();
+    private final TrackpadArrows trackpad = new TrackpadArrows();
 
     private void report(CaptureListener listener, int code) {
         int[] held = new int[recordingHeld.size()];
@@ -151,6 +152,14 @@ public class KeyForwardService extends AccessibilityService {
         if (code == 0) {
             if (log) KeyLog.line("  to Android: no evdev code");
             return false;
+        }
+        // While keys go to Linux: one arrow key per trackpad swipe.
+        if (TrackpadArrows.isArrow(code) && captureListener == null && input.captureActive()
+                && TrackpadArrows.isTrackpad(e.getDevice())
+                && (e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_UP)
+                && !trackpad.pass(code, e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount(), e.getEventTime())) {
+            if (log) KeyLog.line("  key " + KeyLog.key(code) + " dropped: same trackpad swipe");
+            return true;
         }
         if (log) {
             boolean r = handle(e, code);

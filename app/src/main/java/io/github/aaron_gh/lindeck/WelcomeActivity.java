@@ -318,7 +318,7 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         InputConfig config = InputController.get(this).config;
         if (hasBuiltInKeyboard() && !prefs.getBoolean("welcome_keyboard_set", false)) {
             config.direct = false;
-            config.activeKeyboard = "p1";
+            config.activeKeyboard = StockProfiles.KEYBOARD_PHONE;
             config.save();
             prefs.edit().putBoolean("welcome_keyboard_set", true).apply();
         }

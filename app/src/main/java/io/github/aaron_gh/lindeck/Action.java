@@ -13,7 +13,10 @@ final class Action {
         KEYS,
         /** Types the text. */
         TEXT,
-        /** The next key is sent with this modifier; a second use locks it, a third ends it. */
+        /**
+         * A modifier key: pressed alone, the next key is sent with this modifier (a second use locks
+         * it, a third ends it); held, the modifier is down for the keys pressed meanwhile.
+         */
         LATCH,
         /** The next key types its character from the phone keyboard's Alt layer. */
         ALT_LAYER,

@@ -47,6 +47,7 @@ public class KeyEngineTest {
     private final KeyEngine.Scheduler scheduler = new KeyEngine.Scheduler() {
         @Override public void post(Runnable r, long delayMs) { tasks.add(new Object[]{now + delayMs, r}); }
         @Override public void cancel(Runnable r) { tasks.removeIf(t -> t[1] == r); }
+        @Override public long now() { return now; }
     };
 
     @Before
@@ -56,6 +57,8 @@ public class KeyEngineTest {
         engine = new KeyEngine(sink, config, scheduler);
         alt.put(E, '2');
         alt.put(A, '*');
+        // The Q25's Alt + Space: a private use character, not a symbol.
+        alt.put(KeyCodes.SPACE, '\uef01');
     }
 
     private void advance(long ms) {
@@ -76,7 +79,7 @@ public class KeyEngineTest {
 
     private void profileMode() {
         config.direct = false;
-        config.activeKeyboard = "p1";
+        config.activeKeyboard = StockProfiles.KEYBOARD_PHONE;
     }
 
     private String log() {
@@ -97,7 +100,7 @@ public class KeyEngineTest {
         assertEquals("+30 -30", log());
     }
 
-    @Test public void letterTapInCompactProfile() {
+    @Test public void letterTapInKeyboardPhoneProfile() {
         profileMode();
         down(A);
         assertEquals("", log());
@@ -145,15 +148,29 @@ public class KeyEngineTest {
         assertEquals("+29 +46 -46 -29", log());
     }
 
-    @Test public void rightShiftHoldIsControlWhileHeld() {
+    @Test public void rightShiftHeldIsControlForEveryKeyPressed() {
         profileMode();
+        // Pressed at once, before any hold time: Ctrl is down for both keys.
         down(KeyCodes.RIGHTSHIFT);
-        advance(400);
-        assertEquals("+29", log());
+        down(C); up(C);
+        down(A); up(A);
+        up(KeyCodes.RIGHTSHIFT);
+        assertEquals("+29 +46 -46 +30 -30 -29", log());
+        // Nothing is left latched.
+        advance(1000);
         down(C); up(C);
         assertEquals("+46 -46", log());
+    }
+
+    @Test public void rightShiftHeldAloneLatchesWithoutSendingControl() {
+        profileMode();
+        down(KeyCodes.RIGHTSHIFT);
+        advance(1000);
         up(KeyCodes.RIGHTSHIFT);
-        assertEquals("-29", log());
+        advance(300);
+        assertEquals("", log());
+        down(C); up(C);
+        assertEquals("+29 +46 -46 -29", log());
     }
 
     @Test public void rightShiftDoubleLatchesAlt() {
@@ -205,15 +222,99 @@ public class KeyEngineTest {
         assertEquals("+18 -18", log());
     }
 
-    @Test public void spaceHoldSendsTabOnce() {
+    @Test public void spaceTypesAtOnceAlone() {
         profileMode();
-        down(KeyCodes.SPACE);
-        advance(400);
-        advance(1000);
-        up(KeyCodes.SPACE);
-        assertEquals("+15 -15", log());
         down(KeyCodes.SPACE); up(KeyCodes.SPACE);
         assertEquals("+57 -57", log());
+        down(KeyCodes.SPACE);
+        advance(1000);
+        up(KeyCodes.SPACE);
+        assertEquals("+57 -57", log());
+    }
+
+    @Test public void spaceHeldWithAKeyGivesTheOtherKeys() {
+        profileMode();
+        down(KeyCodes.SPACE);
+        advance(KeyEngine.HELD_WITH_MS);
+        down(StockProfiles.U);
+        assertEquals("+102", log());
+        up(StockProfiles.U);
+        down(StockProfiles.W); up(StockProfiles.W);
+        down(KeyCodes.BACKSPACE); up(KeyCodes.BACKSPACE);
+        up(KeyCodes.SPACE);
+        assertEquals("-102 +59 -59 +111 -111", log());
+    }
+
+    @Test public void fastTypingAfterSpaceTypesTheSpace() {
+        profileMode();
+        // U pressed before Space has been held long enough: a space, then u, as typed.
+        down(KeyCodes.SPACE);
+        advance(50);
+        down(StockProfiles.U);
+        assertEquals("+57 +22", log());
+        up(KeyCodes.SPACE);
+        up(StockProfiles.U);
+        assertEquals("-57 -22", log());
+        // Space stays a typed space while held: the next key held with it types too.
+        down(KeyCodes.SPACE);
+        advance(50);
+        down(A); up(A);
+        advance(500);
+        down(StockProfiles.U); up(StockProfiles.U);
+        up(KeyCodes.SPACE);
+        assertEquals("+57 +30 -30 +22 -22 -57", log());
+    }
+
+    @Test public void altWithAKeyWithoutSymbolSendsAlt() {
+        profileMode();
+        // Held: Alt goes down with the first such key and up with Left Alt.
+        down(KeyCodes.LEFTALT);
+        down(KeyCodes.SPACE); up(KeyCodes.SPACE);
+        down(KeyCodes.ENTER); up(KeyCodes.ENTER);
+        down(E); up(E);
+        up(KeyCodes.LEFTALT);
+        assertEquals("+56 +57 -57 +28 -28 t:2 -56", log());
+        // Pressed once: Alt with the next key only.
+        down(KeyCodes.LEFTALT); up(KeyCodes.LEFTALT);
+        down(KeyCodes.UP); up(KeyCodes.UP);
+        down(KeyCodes.UP); up(KeyCodes.UP);
+        assertEquals("+56 +103 -103 -56 +103 -103", log());
+    }
+
+    @Test public void altHeldWithCallSwitchesWindows() {
+        profileMode();
+        down(KeyCodes.LEFTALT);
+        down(KeyCodes.SEND); up(KeyCodes.SEND);
+        down(KeyCodes.SEND); up(KeyCodes.SEND);
+        up(KeyCodes.LEFTALT);
+        assertEquals("+56 +15 -15 +15 -15 -56", log());
+    }
+
+    @Test public void phoneKeysAreTabEscapeAndMenu() {
+        profileMode();
+        down(KeyCodes.SEND); up(KeyCodes.SEND);
+        assertEquals("+15 -15", log());
+        down(KeyCodes.LEFTSHIFT);
+        down(KeyCodes.SEND); up(KeyCodes.SEND);
+        up(KeyCodes.LEFTSHIFT);
+        assertEquals("+42 +15 -15 -42", log());
+        down(KeyCodes.BACK); up(KeyCodes.BACK);
+        assertEquals("+1 -1", log());
+        down(KeyCodes.BACK); up(KeyCodes.BACK);
+        assertEquals("+1 -1", log());
+        down(KeyCodes.APPSELECT); up(KeyCodes.APPSELECT);
+        assertEquals("+127 -127", log());
+        down(KeyCodes.APPSELECT);
+        advance(400);
+        up(KeyCodes.APPSELECT);
+        assertEquals("a:NEXT_PROFILE", log());
+    }
+
+    @Test public void backspaceTypesAtOnce() {
+        profileMode();
+        down(KeyCodes.BACKSPACE); up(KeyCodes.BACKSPACE);
+        down(KeyCodes.BACKSPACE); up(KeyCodes.BACKSPACE);
+        assertEquals("+14 -14 +14 -14", log());
     }
 
     @Test public void metaGraveSwitchesCaptureAndReleasesMeta() {
@@ -360,7 +461,7 @@ public class KeyEngineTest {
     }
 
     @Test public void callKeyHoldAndTap() {
-        profileMode();
+        use("p2");
         config.active(Profile.Kind.KEYBOARD).put(new Binding(KeyCodes.SEND, Binding.Kind.HOLD, null,
                 Action.of(Action.Type.TYPE_TEXT_DIALOG)));
         down(KeyCodes.SEND); up(KeyCodes.SEND);
@@ -372,7 +473,7 @@ public class KeyEngineTest {
     }
 
     @Test public void appSwitchDoublePress() {
-        profileMode();
+        use("p2");
         config.active(Profile.Kind.KEYBOARD).put(new Binding(KeyCodes.APPSELECT, Binding.Kind.DOUBLE, null,
                 Action.of(Action.Type.SPEAK_PROFILE)));
         down(KeyCodes.APPSELECT); up(KeyCodes.APPSELECT);
@@ -423,53 +524,6 @@ public class KeyEngineTest {
         config.activeKeyboard = profileId;
     }
 
-    @Test public void lindaProfileSendsInsertCombos() {
-        use("stock-linda");
-        down(StockProfiles.T); up(StockProfiles.T);
-        assertEquals("+110 +20 -20 -110", log());
-        down(StockProfiles.U); up(StockProfiles.U);
-        assertEquals("+72 -72", log());
-        down(KeyCodes.SPACE); up(KeyCodes.SPACE);
-        assertEquals("+29 -29", log());
-    }
-
-    @Test public void lindaLaptopProfileUsesLaptopCommands() {
-        use("stock-linda-laptop");
-        down(StockProfiles.R); up(StockProfiles.R);
-        assertEquals("+110 +30 -30 -110", log());
-        down(StockProfiles.Y); up(StockProfiles.Y);
-        assertEquals("+110 +103 -103 -110", log());
-    }
-
-    @Test public void navigationProfileHoldsArrows() {
-        use("stock-navigation");
-        down(StockProfiles.I);
-        assertEquals("+103", log());
-        up(StockProfiles.I);
-        assertEquals("-103", log());
-        down(StockProfiles.B); up(StockProfiles.B);
-        assertEquals("+42 +15 -15 -42", log());
-    }
-
-    @Test public void desktopProfileSendsMateShortcuts() {
-        use("stock-desktop");
-        down(StockProfiles.M); up(StockProfiles.M);
-        assertEquals("+56 +59 -59 -56", log());
-        down(StockProfiles.D); up(StockProfiles.D);
-        assertEquals("+29 +56 +32 -32 -56 -29", log());
-    }
-
-    @Test public void backDoublePressSwitchesProfile() {
-        down(KeyCodes.BACK); up(KeyCodes.BACK);
-        advance(100);
-        down(KeyCodes.BACK); up(KeyCodes.BACK);
-        assertEquals("a:NEXT_PROFILE", log());
-        down(KeyCodes.BACK); up(KeyCodes.BACK);
-        assertEquals("", log());
-        advance(300);
-        assertEquals("r:158", log());
-    }
-
     @Test public void stockProfilesHaveUniqueIdsAndBindingsUseKnownTypes() {
         java.util.Set<String> ids = new java.util.HashSet<>();
         for (Profile p : StockProfiles.all()) {
@@ -490,12 +544,42 @@ public class KeyEngineTest {
         old.stockVersion = 1;
         old.addNewStockForTest();
         assertEquals("Mine", old.profile("p1").name);
-        assertTrue(old.profile("stock-linda") != null);
+        assertTrue(old.profile(StockProfiles.KEYBOARD_PHONE) != null);
         assertTrue(old.profile("stock-web") != null);
         Binding back = null;
         for (Binding b : old.global.bindings) if (b.key == KeyCodes.BACK && b.kind == Binding.Kind.DOUBLE) back = b;
         assertEquals(Action.Type.NONE, back.action.type);
         assertEquals(InputConfig.STOCK_VERSION, old.stockVersion);
+    }
+
+    @Test public void keyboardPhoneReplacesAnUnchangedCompactKeyboard() {
+        InputConfig old = new InputConfig();
+        old.global = new Profile(InputConfig.GLOBAL_ID, "Global", Profile.Kind.KEYBOARD);
+        old.global.put(new Binding(KeyCodes.BACK, Binding.Kind.DOUBLE, null, Action.of(Action.Type.NEXT_PROFILE)));
+        old.profiles.add(StockProfiles.compact());
+        old.profiles.add(StockProfiles.fullKeyboard());
+        old.activeKeyboard = "p1";
+        old.stockVersion = 6;
+        old.addNewStockForTest();
+        assertTrue(old.profile("p1") == null);
+        assertEquals(StockProfiles.KEYBOARD_PHONE, old.profiles.get(0).id);
+        assertEquals(StockProfiles.KEYBOARD_PHONE, old.active(Profile.Kind.KEYBOARD).id);
+        for (Binding b : old.global.bindings) assertFalse(b.key == KeyCodes.BACK && b.kind == Binding.Kind.DOUBLE);
+    }
+
+    @Test public void keyboardPhoneIsAddedFirstNextToAChangedCompactKeyboard() {
+        InputConfig old = new InputConfig();
+        old.global = new Profile(InputConfig.GLOBAL_ID, "Global", Profile.Kind.KEYBOARD);
+        old.profiles.add(StockProfiles.navigationGestures());
+        Profile compact = StockProfiles.compact();
+        compact.put(new Binding(KeyCodes.SPACE, Binding.Kind.PRESS, null, Action.keys(Action.Hold.TAP, TAB)));
+        old.profiles.add(compact);
+        old.activeKeyboard = "p1";
+        old.stockVersion = 6;
+        old.addNewStockForTest();
+        assertEquals("Compact Keyboard", old.profile("p1").name);
+        assertEquals(StockProfiles.KEYBOARD_PHONE, old.profiles(Profile.Kind.KEYBOARD).get(0).id);
+        assertEquals(StockProfiles.KEYBOARD_PHONE, old.activeKeyboard);
     }
 
     @Test public void metaGraveIsAddedNextToMetaEscape() {

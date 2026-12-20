@@ -66,8 +66,8 @@
     <string name="action_keys">Send keys</string>
     <string name="action_text">Type text</string>
     <string name="action_text_value">Type \"%1$s\"</string>
-    <string name="action_latch">One-shot modifier</string>
-    <string name="action_latch_value">One-shot %1$s</string>
+    <string name="action_latch">Modifier key</string>
+    <string name="action_latch_value">Modifier key %1$s</string>
     <string name="action_alt_layer">One-shot Alt symbol</string>
     <string name="action_profile">Switch to profile</string>
     <string name="action_profile_value">Profile %1$s</string>

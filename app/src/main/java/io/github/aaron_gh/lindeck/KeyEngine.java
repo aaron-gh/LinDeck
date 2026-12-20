@@ -23,7 +23,16 @@ import java.util.Set;
  *
  * A key other than a modifier that a binding names as held with another key (such as Home in
  * Home+J) waits as well: another key pressed meanwhile with a binding for the combination uses it
- * as held, and it does nothing of its own; released alone, it is a tap.
+ * as held, and it does nothing of its own; released alone, it is a tap. A typing key, such as Space,
+ * counts as held only once it has been down for {@link #HELD_WITH_MS}: a key pressed sooner, as in
+ * fast typing, settles it as a tap, and its combinations don't apply until it is released.
+ *
+ * A key whose press binding is a modifier (LATCH) waits too: released alone, it applies the
+ * modifier to the next key; held while other keys are pressed, the modifier is down in the session
+ * for all of them until the key is released.
+ *
+ * In a profile with the Alt layer, Left Alt with a key that has no Alt symbol (Space, Enter, the
+ * arrow keys, a bound key's keys) sends Alt with the key: held for as long as Left Alt is.
  *
  * Runs on the main thread.
  */
@@ -58,7 +67,13 @@ final class KeyEngine {
         void post(Runnable r, long delayMs);
 
         void cancel(Runnable r);
+
+        /** Milliseconds, on the clock of [post]'s delays. */
+        long now();
     }
+
+    /** How long a typing key is down before it counts as held for a combination. */
+    static final long HELD_WITH_MS = 150;
 
     private static final Runnable SWALLOW = () -> { };
 
@@ -76,11 +91,15 @@ final class KeyEngine {
     private final LinkedHashMap<Integer, Boolean> latches = new LinkedHashMap<>();
     /** Keys down through toggle actions. */
     private final Set<Integer> toggled = new LinkedHashSet<>();
+    /** Keys held that typed as a tap: they don't count as held for combinations. */
+    private final Set<Integer> spent = new LinkedHashSet<>();
 
     private Pending pending;
     private boolean altHeld;
     private boolean altUsed;
     private int altState; // 0 off, 1 next key, 2 locked
+    /** Alt is down in the session for keys pressed while Left Alt is held. */
+    private boolean altDown;
 
     private static final class Pending {
         int code;
@@ -90,6 +109,7 @@ final class KeyEngine {
         Binding dbl;
         boolean replay;
         boolean released;
+        long downAt;
         Runnable timer;
     }
 
@@ -135,13 +155,23 @@ final class KeyEngine {
                 }
                 return true;
             }
-            if (!p.released && p.code != code && boundWith(code, p.code, keyboardProfile())) {
+            if (!p.released && p.code != code && heldForCombination(p)
+                    && boundWith(code, p.code, keyboardProfile())) {
                 // The waiting key is held for a combination: it doesn't act on its own.
                 cancel(p);
                 pending = null;
                 onRelease.put(p.code, SWALLOW);
+            } else if (!p.released && p.code != code && sink.captureActive() && isModifierBinding(p.press)) {
+                // A modifier key held while another key is pressed: its modifier is down until it
+                // is released.
+                cancel(p);
+                pending = null;
+                int modifier = p.press.action.keys[0];
+                pressKey(modifier);
+                onRelease.put(p.code, () -> releaseKey(modifier));
             } else {
                 settle(true);
+                if (held.contains(p.code)) spent.add(p.code);
             }
         }
         held.add(code);
@@ -191,12 +221,30 @@ final class KeyEngine {
             type(code, e, true);
             return true;
         }
-        if (hold == null && dbl == null && !withKey) {
+        if (hold == null && dbl == null && !withKey && !isModifierBinding(press)) {
             trigger(code, press, true);
             return true;
         }
         startPending(code, e, press, hold, dbl, android);
         return true;
+    }
+
+    /** A binding that makes its key a modifier key. */
+    private static boolean isModifierBinding(Binding b) {
+        return b != null && b.action.type == Action.Type.LATCH && b.action.keys.length > 0;
+    }
+
+    /** Whether the waiting key has been down long enough to be held with another key. */
+    private boolean heldForCombination(Pending p) {
+        return KeyCodes.isAndroidKey(p.code) || handler.now() - p.downAt >= HELD_WITH_MS;
+    }
+
+    /** Keys held that count for combinations. */
+    private Set<Integer> heldForBindings() {
+        if (spent.isEmpty()) return held;
+        Set<Integer> out = new LinkedHashSet<>(held);
+        out.removeAll(spent);
+        return out;
     }
 
     /** The active keyboard profile while capture is on in profile mode, else null. */
@@ -227,7 +275,7 @@ final class KeyEngine {
         for (Profile p : new Profile[]{config.global, profile}) {
             if (p == null) continue;
             for (Binding b : p.bindings) {
-                if (b.isGesture() || b.key != code || !b.withHeld(held)) continue;
+                if (b.isGesture() || b.key != code || !b.withHeld(heldForBindings())) continue;
                 if (captureOnly && b.action.type != Action.Type.CAPTURE) continue;
                 for (int w : b.with) if (w == with) return true;
             }
@@ -237,6 +285,7 @@ final class KeyEngine {
 
     private boolean up(int code) {
         held.remove(code);
+        spent.remove(code);
         Pending p = pending;
         if (p != null && p.code == code && !p.released) {
             handler.cancel(p.timer);
@@ -266,6 +315,7 @@ final class KeyEngine {
         p.hold = hold;
         p.dbl = dbl;
         p.replay = replay;
+        p.downAt = handler.now();
         pending = p;
         if (hold != null) {
             p.timer = () -> {
@@ -320,7 +370,7 @@ final class KeyEngine {
         if (profile == null) return null;
         Binding best = null;
         for (Binding b : profile.bindings) {
-            if (b.isGesture() || b.key != code || b.kind != kind || !b.withHeld(held)) continue;
+            if (b.isGesture() || b.key != code || b.kind != kind || !b.withHeld(heldForBindings())) continue;
             if (captureOnly && b.action.type != Action.Type.CAPTURE) continue;
             if (best == null || b.with.length > best.with.length) best = b;
         }
@@ -343,9 +393,10 @@ final class KeyEngine {
     /** A key without a binding: its Alt layer character, or the key (remapped, with latches). */
     private void type(int code, Object e, boolean stillHeld) {
         Profile profile = keyboardProfile();
-        if (profile != null && profile.altLayer && (altHeld || altState != 0) && !KeyCodes.isModifier(code)) {
+        boolean alt = altActive(profile) && !KeyCodes.isModifier(code);
+        if (alt) {
             char c = sink.altChar(e);
-            if (c != 0) {
+            if (isSymbol(c)) {
                 altUsed = true;
                 if (altState == 1) altState = 0;
                 sink.text(String.valueOf(c));
@@ -358,7 +409,38 @@ final class KeyEngine {
             if (stillHeld) onRelease.put(code, SWALLOW);
             return;
         }
-        sendKeys(code, new int[]{target}, stillHeld, new int[0]);
+        int[] keys = {target};
+        sendKeys(code, alt ? withAlt(keys) : keys, stillHeld, new int[0]);
+    }
+
+    /** Whether Left Alt of the Alt layer applies to the next key. */
+    private boolean altActive(Profile profile) {
+        return profile != null && profile.altLayer && (altHeld || altState != 0);
+    }
+
+    /** A character the keyboard prints: not a control character or a private use one. */
+    private static boolean isSymbol(char c) {
+        return c != 0 && !Character.isISOControl(c) && Character.getType(c) != Character.PRIVATE_USE;
+    }
+
+    /**
+     * [keys] with Alt, for a key pressed with Left Alt of the Alt layer: Alt goes down in the
+     * session until Left Alt is released, or, pressed once before the key, is added to the keys.
+     */
+    private int[] withAlt(int[] keys) {
+        altUsed = true;
+        if (altHeld) {
+            if (!altDown) {
+                altDown = true;
+                pressKey(KeyCodes.LEFTALT);
+            }
+            return keys;
+        }
+        if (altState == 1) altState = 0;
+        int[] out = new int[keys.length + 1];
+        out[0] = KeyCodes.LEFTALT;
+        System.arraycopy(keys, 0, out, 1, keys.length);
+        return out;
     }
 
     /** Runs a binding triggered by key [code]. */
@@ -372,7 +454,8 @@ final class KeyEngine {
                     toggle(a.keys);
                     if (stillHeld) onRelease.put(code, SWALLOW);
                 } else {
-                    sendKeys(code, a.keys, stillHeld && a.hold == Action.Hold.WHILE_HELD, lift);
+                    int[] keys = altActive(keyboardProfile()) ? withAlt(a.keys) : a.keys;
+                    sendKeys(code, keys, stillHeld && a.hold == Action.Hold.WHILE_HELD, lift);
                     if (stillHeld && a.hold == Action.Hold.TAP) onRelease.put(code, SWALLOW);
                 }
                 return;
@@ -431,6 +514,10 @@ final class KeyEngine {
 
     private void altReleased() {
         altHeld = false;
+        if (altDown) {
+            altDown = false;
+            releaseKey(KeyCodes.LEFTALT);
+        }
         if (!altUsed) {
             altState = altState == 0 ? 1 : altState == 1 ? 2 : 0;
             sink.cue(altState != 0);
@@ -538,8 +625,10 @@ final class KeyEngine {
         down.clear();
         toggled.clear();
         latches.clear();
+        spent.clear();
         altState = 0;
         altHeld = false;
+        altDown = false;
     }
 
 }

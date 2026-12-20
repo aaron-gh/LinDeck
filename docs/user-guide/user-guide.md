@@ -428,21 +428,23 @@ A keyboard profile gives keys an action when they are pressed, held or pressed t
 
 LinDeck has these profiles:
 
-- **Compact Keyboard**: for phone keyboards. Left Alt types the numbers and symbols printed on the keys: hold it with a key, or press it once for the next key, twice to lock it, and three times to unlock it. Holding a letter types its capital. Right Alt pressed once applies Insert to the next key, and held, holds Insert. Right Shift pressed once applies Ctrl to the next key; held, it holds Ctrl; pressed twice, it applies Alt to the next key. Holding Space types Tab, holding Enter types Escape, and pressing Backspace twice opens **Type Text**.
-- **Navigation**: the letters move. I, K, J and L are the arrow keys, U and O are Home and End, Y and H are Page Up and Page Down, N and B are Tab and Shift+Tab, M is Enter and Q is Escape.
-- **LINDA (desktop layout)** and **LINDA (laptop layout)**: LINDA commands on single letters. T says the window title, R reads all, F says the focus, G switches browse and focus mode, and O opens the LINDA menu. Y, U and I review the previous, current and next line; H, J and K review words; B, N and M review characters. Space stops speech. Choose the profile that matches the keyboard layout set in LINDA.
-- **Desktop Shortcuts**: MATE shortcuts on single letters. M opens the applications menu (Alt+F1), R the run dialog (Alt+F2), D shows the desktop (Ctrl+Alt+D), W and Q switch windows, C closes the window (Alt+F4) and T opens a terminal.
+- **Keyboard Phone**: for phone keyboards such as the Zinwa Q25's, for typing, moving and shortcuts without changing profile. Letters, Space, Enter and Backspace type at once; holding a letter types its capital.
+  - Left Alt types the numbers and symbols printed on the keys: hold it with a key, or press it once for the next key, twice to lock it, and three times to unlock it. With a key that has no symbol, such as Space, Enter, Call or the trackpad's arrows, it is Alt: hold Left Alt and press Call repeatedly to switch windows with Alt+Tab.
+  - Sym (Right Alt) is Insert, the LINDA key, and Right Shift is Ctrl. Pressed alone, they apply to the next key; held, to every key pressed until they are released. Right Shift pressed twice applies Alt to the next key.
+  - Call is Tab, and Shift+Call is Shift+Tab. Back is Escape. App Switch is the Menu key.
+  - Space held with a key: I, K, J and L are the arrow keys, U and O are Home and End, Y and H are Page Up and Page Down, Backspace is Delete, and the keys with the digits 1 to 9 (W, E, R, S, D, F, Z, X, C) and the 0 key are F1 to F10. Space counts as held from 0.15 seconds after it is pressed; a key pressed sooner, as in fast typing, types after the space.
+  - The trackpad's arrow keys move once per swipe: further presses less than 0.15 seconds after the last, in any direction, such as the second direction of a diagonal swipe, are dropped.
 - **Fenrir (console)**: the console review keys on letters. See [](#console).
 - **Full Keyboard**: no actions; every key types.
 
-To switch to the next keyboard profile, press Back twice, or press Meta+Page Down. Meta+Page Up switches to the previous profile. Your Android screen reader says the name of the profile.
+To switch to the next keyboard profile, hold App Switch, or press Meta+Page Down. Meta+Page Up switches to the previous profile. Your Android screen reader says the name of the profile.
 
 #### Change a profile {#keyboard-profiles-edit}
 
 1. In the **Input** tab, go to **Keyboard and Gesture Profiles**, and choose a profile.
 2. Choose **Add Binding**, then press the key. To bind a combination, hold the other keys while you press it.
 3. Choose **Press**, **Hold** or **Double press**.
-4. Choose an action, such as **Send keys**, **Type text**, **One-shot modifier** or **Switch to profile**.
+4. Choose an action, such as **Send keys**, **Type text**, **Modifier key** or **Switch to profile**. A key with **Modifier key**, pressed alone, applies the modifier to the next key; held, it applies the modifier to every key pressed until it is released.
 
 To change or remove a binding, choose it in the list. **Hold time** and **Double press time** under **Timing** set how long a hold and a double press take.
 
@@ -467,7 +469,7 @@ A remap changes which key a key sends, such as Right Alt sending Insert, the LIN
 
 **Type Text** opens a text field that uses the Android keyboard layout, the on-screen keyboard and dictation. What you type there goes to Linux.
 
-1. Choose **Type Text** in the **Session** tab, or press Backspace twice with the Compact Keyboard profile.
+1. Choose **Type Text** in the **Session** tab, or swipe up with three fingers on the gesture pad.
 2. Type or dictate the text.
 3. Press Enter, or choose **Send**. **Send and Press Enter** also presses Enter in Linux. Shift+Enter starts a new line in the field.
 

@@ -39,7 +39,7 @@ final class InputConfig {
     int doubleMs = 300;
     /** Which stock profiles this configuration has: see {@link #addNewStock}. */
     int stockVersion;
-    static final int STOCK_VERSION = 6;
+    static final int STOCK_VERSION = 7;
 
     private File file;
 
@@ -192,7 +192,7 @@ final class InputConfig {
         global = new Profile(GLOBAL_ID, "Global", Profile.Kind.KEYBOARD);
         for (Binding b : StockProfiles.globalBindings()) global.put(b);
         profiles.addAll(StockProfiles.all());
-        activeKeyboard = "p1";
+        activeKeyboard = StockProfiles.KEYBOARD_PHONE;
         activeGesture = "p3";
         direct = true;
         stockVersion = STOCK_VERSION;
@@ -230,19 +230,45 @@ final class InputConfig {
         addNewStock();
     }
 
+    /** Whether [p] has the same settings and bindings as [stock]. */
+    private static boolean sameAs(Profile p, Profile stock) {
+        try {
+            return Profile.fromJson(stock.toJson()).toJson().toString().equals(p.toJson().toString());
+        } catch (org.json.JSONException e) {
+            return false;
+        }
+    }
+
     private void addNewStock() {
         if (stockVersion >= STOCK_VERSION) return;
         // Version 6: Fenrir 2026's key layout in the console profile, unless the user changed it.
         Profile console = profile("stock-speakup");
         if (stockVersion < 6 && console != null) {
-            try {
-                String old = Profile.fromJson(StockProfiles.speakup().toJson()).toJson().toString();
-                if (old.equals(console.toJson().toString())) {
-                    profiles.set(profiles.indexOf(console), StockProfiles.fenrir());
-                }
-            } catch (org.json.JSONException ignored) {
-                // Left as it is.
+            if (sameAs(console, StockProfiles.speakup())) {
+                profiles.set(profiles.indexOf(console), StockProfiles.fenrir());
             }
+        }
+        // Version 7: Keyboard Phone in place of Compact Keyboard, first and active; an unchanged
+        // Compact Keyboard is replaced. Back pressed twice no longer switches profiles: it is
+        // Escape twice in Keyboard Phone.
+        if (stockVersion < 7 && profile(StockProfiles.KEYBOARD_PHONE) == null) {
+            Profile phone = StockProfiles.keyboardPhone();
+            Profile compact = profile("p1");
+            if (compact != null && sameAs(compact, StockProfiles.compact())) {
+                profiles.set(profiles.indexOf(compact), phone);
+            } else {
+                int first = profiles.size();
+                for (int i = 0; i < profiles.size(); i++) {
+                    if (profiles.get(i).kind == Profile.Kind.KEYBOARD) {
+                        first = i;
+                        break;
+                    }
+                }
+                profiles.add(first, phone);
+            }
+            if (activeKeyboard.isEmpty() || "p1".equals(activeKeyboard)) activeKeyboard = phone.id;
+            global.bindings.removeIf(b -> !b.isGesture() && b.key == KeyCodes.BACK && b.kind == Binding.Kind.DOUBLE
+                    && b.with.length == 0 && b.action.type == Action.Type.NEXT_PROFILE);
         }
         for (Profile p : StockProfiles.all()) {
             if (profile(p.id) == null) profiles.add(p);
