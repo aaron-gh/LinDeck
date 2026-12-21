@@ -1,0 +1,141 @@
+proc: /proc/<pid>/exe of a process another PRoot runs names its program, not PRoot's loader. The program is the first file the loader mapped (/proc/<pid>/maps), found under the rootfs also where Android names it by another path (/data/data for /data/user/0). LINDA, in its own PRoot instance, names applications by this link: its app modules (marco's Alt+Tab list) never loaded.
+
+--- a/src/path/proc.c
++++ b/src/path/proc.c
+@@ -25,6 +25,8 @@
+ #include <stdlib.h>  /* atoi(3), strtol(3), */
+ #include <errno.h>   /* E*, */
+ #include <assert.h>  /* assert(3), */
++#include <unistd.h>  /* readlink(2), */
++#include <sys/stat.h> /* stat(2), */
+ 
+ #include "path/proc.h"
+ #include "tracee/tracee.h"
+@@ -56,6 +58,111 @@
+ }
+ 
+ /**
++ * Replace in @path the leading directories that are the root of
++ * @tracee with "/", when the kernel names that root by another path
++ * than PRoot's, as Android names /data/user/0 /data/data.  Return
++ * whether @path was under the root.
++ */
++static bool strip_root_alias(const Tracee *tracee, char path[PATH_MAX])
++{
++	struct stat root_stat;
++	struct stat prefix_stat;
++	const char *root;
++	char *slash;
++	bool found;
++
++	root = get_root(tracee);
++	if (root == NULL || stat(root, &root_stat) < 0)
++		return false;
++
++	for (slash = strchr(path + 1, '/'); slash != NULL; slash = strchr(slash + 1, '/')) {
++		slash[0] = '\0';
++		found = (   stat(path, &prefix_stat) == 0
++			 && prefix_stat.st_dev == root_stat.st_dev
++			 && prefix_stat.st_ino == root_stat.st_ino);
++		slash[0] = '/';
++		if (found) {
++			memmove(path, slash, strlen(slash) + 1);
++			return true;
++		}
++	}
++	return false;
++}
++
++/**
++ * Put in @path the guest path, as seen by @tracee, of the program
++ * that the process @pid runs when @pid is not a tracee of this PRoot
++ * (another PRoot runs it) and the kernel names PRoot's loader as its
++ * executable.  The loader maps the program before its interpreter,
++ * and both below the libraries, so the program is the first file
++ * mapped from offset 0 that is not the loader.  Return 0 when found,
++ * -1 otherwise, as for a program deleted since.
++ */
++static int foreign_program(const Tracee *tracee, pid_t pid, char path[PATH_MAX])
++{
++	const char *loader;
++	const char *loader32;
++	char exe[PATH_MAX];
++	char proc_path[64];
++	char *line = NULL;
++	size_t line_size = 0;
++	ssize_t length;
++	FILE *maps;
++	int status;
++
++	status = snprintf(proc_path, sizeof(proc_path), "/proc/%d/exe", pid);
++	if (status < 0 || (size_t) status >= sizeof(proc_path))
++		return -1;
++
++	length = readlink(proc_path, exe, sizeof(exe) - 1);
++	if (length <= 0)
++		return -1;
++	exe[length] = '\0';
++
++	loader   = getenv("PROOT_LOADER");
++	loader32 = getenv("PROOT_LOADER_32");
++	if (   (loader == NULL || strcmp(exe, loader) != 0)
++	    && (loader32 == NULL || strcmp(exe, loader32) != 0))
++		return -1;
++
++	(void) snprintf(proc_path, sizeof(proc_path), "/proc/%d/maps", pid);
++	maps = fopen(proc_path, "re");
++	if (maps == NULL)
++		return -1;
++
++	status = -1;
++	while ((length = getline(&line, &line_size, maps)) > 0) {
++		unsigned long offset;
++		int file_start = 0;
++		char *file;
++
++		if (line[length - 1] == '\n')
++			line[length - 1] = '\0';
++
++		if (   sscanf(line, "%*x-%*x %*s %lx %*s %*u %n", &offset, &file_start) != 1
++		    || file_start == 0)
++			continue;
++
++		file = line + file_start;
++		if (file[0] != '/' || offset != 0 || strcmp(file, exe) == 0)
++			continue;
++
++		if (   strlen(file) < PATH_MAX
++		    && strstr(file, " (deleted)") == NULL) {
++			strcpy(path, file);
++			if (   substitute_binding(tracee, HOST, path) == 1
++			    || strip_root_alias(tracee, path))
++				status = 0;
++		}
++		break;
++	}
++
++	free(line);
++	fclose(maps);
++	return status;
++}
++
++/**
+  * This function emulates the @result of readlink("@base/@component")
+  * with respect to @tracee, where @base belongs to "/proc" (according
+  * to @comparison).  This function returns -errno on error, an enum
+@@ -142,8 +249,14 @@
+ 		const char *root_guest;
+ 
+ 		known_tracee = get_tracee(tracee, pid, false);
+-		if (known_tracee == NULL)
++		if (known_tracee == NULL) {
++			/* A process of another PRoot: the kernel names
++			 * the loader as its executable.  */
++			if (   strcmp(component, "exe") == 0
++			    && foreign_program(tracee, pid, result) == 0)
++				return CANONICALIZE;
+ 			return DEFAULT;
++		}
+ 
+ 		/* The root is a guest path, like exe and cwd: the
+ 		 * host path of the rootfs doesn't exist in the guest.  */
