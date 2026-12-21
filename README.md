@@ -6,6 +6,8 @@ The [LinDeck User Guide](docs/user-guide/user-guide.md) describes every feature.
 
 **LinDeck Go** is a separate app with one screen: it installs LinDeck's Arch Linux ARM image, with LINDA, Orca and Firefox set up, and starts its desktop, LinDeck Classic: a window manager and shell that work as Windows XP and 7 do (Start menu, taskbar, Alt+Tab, Windows' keys), with Explorer (Compressed Folders too), Notepad, Calculator, Command Prompt, Picture Viewer, Task Manager and Control Panel as in Windows XP, and no MATE (`app/src/main/assets/distro/lindeckwm`, tests in `tools/lindeck-wm-test`). Download `lindeck-go.apk` from the [LinDeck Go release](https://github.com/aaron-gh/LinDeck/releases/tag/go-stable). LinDeck installs the same image with **Install the Arch Linux ARM Image**. The image, LinDeck OS, is built with mkosi in the lindeck-os repository, with LinDeck Classic and LINDA as Arch packages; **Update System** puts a newer one in place of an installed system and keeps the user's files and packages.
 
+**LinDeck for iOS** runs the same distributions and desktops on an iPhone, in a virtual machine (iOS 26 or later; in development, `ios/`). AltStore or SideStore installs it from LinDeck's source, `https://github.com/aaron-gh/LinDeck/releases/download/ios-dev/source.json`; StikDebug turns on JIT. See [Install LinDeck on an iPhone](docs/ios-guide/install.md).
+
 ## Features
 
 - Three modes for each installation: proot (the fastest desktop and screen reader), hybrid (the desktop under proot; systemd, Docker and system services in a gVisor sandbox) and gVisor (everything in the sandbox, with systemd, Docker, Flatpak, Snap and Linux namespaces).

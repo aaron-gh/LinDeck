@@ -47,19 +47,10 @@ The workflow `.github/workflows/ios.yml` builds the same IPAs on GitHub's runner
 
 ## Install on the phone
 
+[docs/ios-guide/install.md](../docs/ios-guide/install.md) describes installing LinDeck with AltStore or SideStore and turning on JIT with StikDebug, for users.
+
 The workflow publishes LinDeck's AltStore source at
-`https://github.com/aaron-gh/LinDeck/releases/download/ios-dev/source.json`. AltStore Classic and SideStore both read it: add the source, install LinDeck from it, and they update it on the phone. They install `LinDeck.ipa` (no JIT helper: they don't install apps with an `Extensions` folder yet). AltStore checks that the IPA's entitlements match the source's `appPermissions`; `make-source.py` takes them from the built app.
-
-- **AltStore Classic** (2.3 and later): its Remote AltServer installs and refreshes apps over Wi-Fi with no computer, through a remote server and LocalDevVPN; on iOS 27 the pairing is made on the phone. The remote server signs the app with your Apple ID.
-- **SideStore**: signs on the phone, with LocalDevVPN; a pairing file once.
-- **Xcode or a development signature**: `LinDeck-JITHelper.ipa`, with the JIT helper.
-
-## Set up JIT on the phone
-
-1. Turn on Developer Mode.
-2. Install LocalDevVPN, and StikDebug for `LinDeck.ipa`.
-3. In LinDeck, choose JIT Settings > Create Pairing File. In Settings, open Privacy & Security > Developer Mode, choose LinDeck, and type the PIN LinDeck shows (also in a notification). Or import a pairing file from StikDebug or idevice_pair.
-4. Start Session. The first time, the Developer Disk Image is downloaded and mounted.
+`https://github.com/aaron-gh/LinDeck/releases/download/ios-dev/source.json`. AltStore Classic and SideStore both read it. They install `LinDeck.ipa` (no JIT helper: they don't install apps with an `Extensions` folder yet), which gets JIT from StikDebug. AltStore checks that the IPA's entitlements match the source's `appPermissions`; `make-source.py` takes them from the built app. `LinDeck-JITHelper.ipa`, with the JIT helper, needs a development signature or Xcode.
 
 ## Test the guest on a Mac
 
