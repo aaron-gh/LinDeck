@@ -84,7 +84,7 @@ final class StockProfiles {
      * Alt) is Insert and Right Shift is Ctrl, as modifier keys; Right Shift pressed twice is Alt.
      * Call is Tab, Back is Escape and App Switch is Menu. Left Alt types the keys' symbols, and is
      * Alt with keys without one. Space held with a key gives the other keys: arrows, Home, End,
-     * Page Up, Page Down, Delete and F1 to F10.
+     * Page Up, Page Down, Delete and F1 to F12.
      */
     static Profile keyboardPhone() {
         Profile p = new Profile(KEYBOARD_PHONE, "Keyboard Phone", Profile.Kind.KEYBOARD);
@@ -108,7 +108,14 @@ final class StockProfiles {
         // F1 to F10 on the keys with the digits 1 to 9 as their Alt symbols, and 0.
         int[] digits = {W, E, R, S, D, F, Z, X, C, ZERO};
         for (int i = 0; i < digits.length; i++) withSpace(p, digits[i], tap(F1 + i));
+        addF11F12(p);
         return p;
+    }
+
+    /** F11 and F12 with Space held, on T and G, to the right of the digits' first two rows. */
+    static void addF11F12(Profile p) {
+        withSpace(p, T, tap(KeyCodes.F11));
+        withSpace(p, G, tap(KeyCodes.F12));
     }
 
     /** The phone keyboard profile before Keyboard Phone, to replace when unchanged. */

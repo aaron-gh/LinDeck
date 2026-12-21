@@ -247,6 +247,34 @@ public class KeyEngineTest {
         assertEquals("-111", log());
     }
 
+    @Test public void spaceWithTAndGIsF11AndF12() {
+        profileMode();
+        down(KeyCodes.SPACE);
+        down(StockProfiles.T); up(StockProfiles.T);
+        down(StockProfiles.G); up(StockProfiles.G);
+        up(KeyCodes.SPACE);
+        assertEquals("+87 -87 +88 -88", log());
+    }
+
+    @Test public void f11AndF12AreAddedToAnExistingKeyboardPhone() {
+        InputConfig old = new InputConfig();
+        old.global = new Profile(InputConfig.GLOBAL_ID, "Global", Profile.Kind.KEYBOARD);
+        Profile phone = StockProfiles.keyboardPhone();
+        phone.bindings.removeIf(b -> b.with.length == 1 && (b.key == StockProfiles.T || b.key == StockProfiles.G));
+        Action mine = Action.of(Action.Type.SPEAK_PROFILE);
+        phone.put(new Binding(StockProfiles.G, Binding.Kind.PRESS, new int[]{KeyCodes.SPACE}, mine));
+        old.profiles.add(phone);
+        old.stockVersion = 7;
+        old.addNewStockForTest();
+        Action t = null, g = null;
+        for (Binding b : phone.bindings) {
+            if (b.with.length == 1 && b.key == StockProfiles.T) t = b.action;
+            if (b.with.length == 1 && b.key == StockProfiles.G) g = b.action;
+        }
+        assertEquals(KeyCodes.F11, t.keys[0]);
+        assertEquals(mine, g);
+    }
+
     @Test public void spaceReleasedFirstIsTyping() {
         profileMode();
         // Rolling from Space to I: a space, then i.

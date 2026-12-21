@@ -39,7 +39,7 @@ final class InputConfig {
     int doubleMs = 300;
     /** Which stock profiles this configuration has: see {@link #addNewStock}. */
     int stockVersion;
-    static final int STOCK_VERSION = 7;
+    static final int STOCK_VERSION = 8;
 
     private File file;
 
@@ -269,6 +269,17 @@ final class InputConfig {
             if (activeKeyboard.isEmpty() || "p1".equals(activeKeyboard)) activeKeyboard = phone.id;
             global.bindings.removeIf(b -> !b.isGesture() && b.key == KeyCodes.BACK && b.kind == Binding.Kind.DOUBLE
                     && b.with.length == 0 && b.action.type == Action.Type.NEXT_PROFILE);
+        }
+        // Version 8: F11 and F12 in Keyboard Phone, where T and G with Space held are free.
+        Profile phone = profile(StockProfiles.KEYBOARD_PHONE);
+        if (stockVersion < 8 && phone != null) {
+            Profile keys = new Profile("", "", Profile.Kind.KEYBOARD);
+            StockProfiles.addF11F12(keys);
+            for (Binding b : keys.bindings) {
+                boolean taken = false;
+                for (Binding existing : phone.bindings) if (existing.sameTrigger(b)) taken = true;
+                if (!taken) phone.put(b);
+            }
         }
         for (Profile p : StockProfiles.all()) {
             if (profile(p.id) == null) profiles.add(p);
