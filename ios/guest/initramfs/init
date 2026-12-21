@@ -1,0 +1,149 @@
+#!/bin/sh
+# LinDeck's VM on iOS: the initramfs. Every boot it mounts the installation's disk (/dev/vda), the
+# app's distro scripts (9p tag "distro") at /run/lindeck/distro and the network (QEMU's user network),
+# and starts lindeck-agent in the installation as init.
+#
+# With lindeck.install=1 on the kernel command line it first formats the disk and extracts the
+# archives the app downloaded (9p tag "install"), in the order of install.list:
+#   tar FILE            a tar archive (.tar, .tar.gz, .tar.xz, .tar.zst), the installation's root
+#   layer FILE          a container image layer (Docker Hub): a tar archive with whiteout files
+#   squashfs FILE       a squashfs image (NixOS's container image)
+#   export FILE         an installation export (vm/export.sh): the files under rootfs/
+#
+# lindeck.init=systemd starts the installation's systemd (NixOS; systemd, Docker, Flatpak and Snap in
+# other installations) with lindeck-agent as a service; otherwise lindeck-agent is init, and the
+# installation's programs run as under proot on Android.
+# Progress lines on the console: "lindeck: progress STEP STEPS PERCENT", "lindeck: installed",
+# "lindeck: failed MESSAGE".
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mount -t devtmpfs dev /dev
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+exec </dev/console >/dev/console 2>&1
+
+fail() {
+	echo "lindeck: failed $*"
+	sync
+	poweroff -f
+}
+
+install=0
+init=agent
+for arg in $(cat /proc/cmdline); do
+	case "$arg" in
+	lindeck.install=1) install=1 ;;
+	lindeck.init=*) init=${arg#lindeck.init=} ;;
+	esac
+done
+
+mkdir -p /newroot
+if [ $install = 1 ]; then
+	mkdir -p /install
+	mount -t 9p -o trans=virtio,version=9p2000.L,ro,msize=512000 install /install || fail "no install share"
+	[ -f /install/install.list ] || fail "no install.list"
+	mkfs.ext4 -q -F -L lindeck -E lazy_itable_init=1,lazy_journal_init=1 /dev/vda || fail "mkfs.ext4"
+	mount -t ext4 /dev/vda /newroot || fail "mount /dev/vda"
+	steps=$(grep -c . /install/install.list)
+	step=0
+	while read -r kind file; do
+		[ -n "$kind" ] || continue
+		step=$((step + 1))
+		f=/install/$file
+		[ -f "$f" ] || fail "no $file"
+		case "$file" in
+		*.zst) dec="zstd -dc" ;;
+		*.xz) dec="xz -dc" ;;
+		*.gz | *.tgz) dec="gzip -dc" ;;
+		*) dec=cat ;;
+		esac
+		if [ "$kind" = squashfs ]; then
+			unsquashfs -f -percentage -d /newroot "$f" | while read -r pct; do
+				echo "lindeck: progress $step $steps $pct"
+			done
+			[ -x /newroot/init ] || [ -d /newroot/nix ] || [ -d /newroot/usr ] || fail "extracting $file"
+			continue
+		fi
+		members=
+		strip=
+		[ "$kind" = export ] && members=rootfs && strip=--strip-components=1
+		# A layer's or archive's entries replace what is there; ownership and modes as recorded.
+		{ pv -n -i 2 "$f" 2>&3 | $dec | tar -x -p --numeric-owner --xattrs --xattrs-include='*' \
+			--acls $strip -C /newroot $members; echo $? >/tmp/tar-status; } 3>&1 | while read -r pct; do
+			echo "lindeck: progress $step $steps $pct"
+		done
+		[ "$(cat /tmp/tar-status)" = 0 ] || fail "extracting $file"
+		if [ "$kind" = layer ]; then
+			# Whiteouts: .wh.NAME deletes NAME of earlier layers; .wh..wh..opq empties its folder.
+			find /newroot -name '.wh.*' | while read -r wh; do
+				dir=${wh%/*}
+				name=${wh##*/}
+				if [ "$name" = .wh..wh..opq ]; then
+					find "$dir" -mindepth 1 -maxdepth 1 ! -name '.wh.*' -exec rm -rf {} +
+				else
+					rm -rf "$dir/${name#.wh.}"
+				fi
+				rm -f "$wh"
+			done
+		fi
+	done </install/install.list
+	umount /install
+	# As RootfsInstaller.configure on Android: the host name, and /tmp for every user.
+	if [ ! -d /newroot/nix ]; then
+		echo lindeck >/newroot/etc/hostname
+		printf '127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n127.0.1.1 lindeck\n' >/newroot/etc/hosts
+	fi
+	mkdir -p /newroot/tmp && chmod 1777 /newroot/tmp
+	sync
+	echo "lindeck: installed"
+else
+	mount -t ext4 /dev/vda /newroot || fail "mount /dev/vda"
+fi
+
+mount -t tmpfs -o mode=755,nosuid,nodev run /newroot/run || fail "mount /run"
+mkdir -p /newroot/run/lindeck/distro /newroot/run/lindeck/vm
+mount -t 9p -o trans=virtio,version=9p2000.L,ro,msize=512000 distro /newroot/run/lindeck/distro || fail "no distro share"
+cp -a /vm/. /newroot/run/lindeck/vm/
+# The app's shared folder (LinDeck's folder in the Files app), as device storage at /sdcard on Android.
+mkdir -p /newroot/sdcard
+mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000 storage /newroot/sdcard 2>/dev/null || rmdir /newroot/sdcard 2>/dev/null
+
+# QEMU's user network: 10.0.2.15, gateway 10.0.2.2, DNS 10.0.2.3.
+ip link set lo up
+ip link set eth0 up && ip addr add 10.0.2.15/24 dev eth0 && ip route add default via 10.0.2.2
+if [ -L /newroot/etc/resolv.conf ] || [ ! -s /newroot/etc/resolv.conf ]; then
+	rm -f /newroot/etc/resolv.conf
+	echo "nameserver 10.0.2.3" >/newroot/etc/resolv.conf
+fi
+# The clock: the RTC is the host's time.
+hwclock -s -u 2>/dev/null
+
+if [ "$init" = systemd ]; then
+	# lindeck-agent as a service of the installation's systemd: a unit in /run, which systemd reads.
+	mkdir -p /newroot/run/systemd/system/multi-user.target.wants
+	cat >/newroot/run/systemd/system/lindeck-agent.service <<'UNIT'
+[Unit]
+Description=LinDeck agent
+DefaultDependencies=no
+After=local-fs.target
+
+[Service]
+ExecStart=/run/lindeck/vm/lindeck-agent
+Restart=always
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+	ln -sf ../lindeck-agent.service /newroot/run/systemd/system/multi-user.target.wants/lindeck-agent.service
+	for target in /init /sbin/init /usr/lib/systemd/systemd /lib/systemd/systemd; do
+		[ -x "/newroot$target" ] || [ -L "/newroot$target" ] && break
+	done
+	mount --move /dev /newroot/dev
+	mount --move /proc /newroot/proc
+	mount --move /sys /newroot/sys
+	exec switch_root /newroot "$target"
+fi
+mount --move /dev /newroot/dev
+mount --move /proc /newroot/proc
+mount --move /sys /newroot/sys
+exec switch_root /newroot /run/lindeck/vm/lindeck-agent

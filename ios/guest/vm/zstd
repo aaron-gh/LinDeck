@@ -1,0 +1,4 @@
+#!/bin/sh
+# Alpine Linux's zstd with its own musl (initramfs/build.sh), for every distribution.
+P=/run/lindeck/vm/pulse
+exec $P/lib/ld-musl-aarch64.so.1 --library-path "$P/lib:$P/usr/lib" $P/usr/bin/zstd "$@"

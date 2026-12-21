@@ -1,0 +1,116 @@
+name: iOS
+
+# LinDeck for iOS (ios/): the VM's kernel and initramfs on an arm64 Linux runner, the app and its two
+# IPAs on the Xcode 27 runner. GitHub's runners are free for public repositories. The IPAs are
+# unsigned (an ad-hoc signature with LinDeck's entitlements): AltStore, SideStore or another signer
+# signs them on the phone.
+on:
+  push:
+    branches: [master]
+    paths: ['ios/**', 'app/src/main/assets/distro/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+      # The kernel takes most of the time; it changes with lindeck-vm.config only.
+      - uses: actions/cache@v4
+        with:
+          path: ~/lindeck-ios-build/kernel/Image
+          key: kernel-${{ hashFiles('ios/guest/kernel/**') }}
+      - name: Kernel
+        run: |
+          if [ ! -f ~/lindeck-ios-build/kernel/Image ]; then
+            ios/guest/kernel/build.sh ~/lindeck-ios-build/kernel
+          fi
+          cp ~/lindeck-ios-build/kernel/Image ~/lindeck-ios-build/Image
+      - name: initramfs and lindeck-agent
+        run: ios/guest/initramfs/build.sh ~/lindeck-ios-build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lindeck-ios-guest
+          path: |
+            ~/lindeck-ios-build/Image
+            ~/lindeck-ios-build/initramfs
+
+  app:
+    needs: guest
+    runs-on: xcode-27
+    steps:
+      # The full history gives the build number (the commit count), as for the Android app.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: lindeck-ios-guest
+          path: ~/Developer/lindeck-ios-build
+      # UTM's iOS sysroots (QEMU with JIT, and with the interpreter), from UTM's CI artifacts.
+      - name: QEMU
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ios/scripts/fetch-sysroot.sh
+      - name: StikJIT
+        run: ios/scripts/fetch-stikjit.sh
+      - name: On-device pairing
+        run: |
+          rustup target add aarch64-apple-ios
+          ios/scripts/build-pairing.sh
+      - name: XcodeGen
+        run: brew install xcodegen
+      - name: IPAs
+        run: |
+          export LINDECK_BUILD=$(git rev-list --count HEAD)
+          export LINDECK_VERSION=0.1
+          ios/scripts/make-ipa.sh "$RUNNER_TEMP/ipa"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/ios-dev"
+          python3 ios/scripts/make-source.py "$RUNNER_TEMP/ipa/LinDeck.ipa" "$RUNNER_TEMP/ipa/entitlements.plist" \
+            "$base/LinDeck.ipa" "$base/source.json" "$LINDECK_VERSION" "$LINDECK_BUILD" "$RUNNER_TEMP/ipa/source.json"
+          echo "$LINDECK_BUILD" > "$RUNNER_TEMP/ipa/build-number"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LinDeck-ios
+          path: |
+            ${{ runner.temp }}/ipa/*.ipa
+            ${{ runner.temp }}/ipa/source.json
+            ${{ runner.temp }}/ipa/build-number
+
+  # A push to master replaces the iOS development build (pre-release ios-dev): both IPAs and
+  # source.json, the AltStore source (AltStore Classic and SideStore) that installs and updates
+  # LinDeck.ipa on the phone: https://github.com/<owner>/<repo>/releases/download/ios-dev/source.json
+  publish:
+    needs: app
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: LinDeck-ios
+          path: ipa
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build=$(cat ipa/build-number)
+          printf 'build: %s\n\nLinDeck for iOS, development build %s (%s).\n' "$build" "$build" "${GITHUB_SHA::7}" > notes.md
+          if gh release view ios-dev > /dev/null 2>&1; then
+            git tag -f ios-dev "$GITHUB_SHA"
+            git push -f origin refs/tags/ios-dev
+            gh release upload ios-dev ipa/LinDeck.ipa ipa/LinDeck-JITHelper.ipa ipa/source.json --clobber
+            gh release edit ios-dev --title "iOS development build $build" --notes-file notes.md --prerelease=true --latest=false
+          else
+            gh release create ios-dev ipa/LinDeck.ipa ipa/LinDeck-JITHelper.ipa ipa/source.json --target "$GITHUB_SHA" \
+              --title "iOS development build $build" --notes-file notes.md --prerelease=true --latest=false
+          fi

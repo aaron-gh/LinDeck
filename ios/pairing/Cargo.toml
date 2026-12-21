@@ -1,0 +1,23 @@
+# LinDeck's pairing file on the phone itself (iOS 27 and later): the "pairable host" side of Remote
+# Pairing from idevice (MIT). LinDeck advertises the service with Apple's NetService (Swift); this
+# library listens, pairs, and returns the pairing file StikJIT reads.
+[package]
+name = "lindeck-pairing"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+idevice = { git = "https://github.com/jkcoxson/idevice", rev = "49e95846aede47a819177fcd51fcfbf92f1087a1", default-features = false, features = ["remote_pairing", "ring"] }
+tokio = { version = "1", features = ["rt", "net", "sync", "macros", "time"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
