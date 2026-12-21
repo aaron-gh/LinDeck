@@ -353,7 +353,7 @@ On Debian, Ubuntu and Fedora:
 1. In the **Distributions** tab, choose the distribution, then choose **Remove a Desktop**. The list shows the desktops that are installed, except the one chosen under **Desktop**.
 2. Choose a desktop, then choose **Remove**.
 
-LinDeck removes the desktop and the packages that were installed only for it.
+LinDeck removes the packages that installing the desktop added, except those another installed package depends on and those desktop setup, LINDA or another installed desktop also installs. Packages installed before the desktop stay. For a desktop installed before LinDeck 0.3.3, LinDeck has no list of the packages its install added: it removes only the desktop's own packages, not their dependencies.
 
 ## Screen readers {#screen-readers}
 
@@ -590,6 +590,8 @@ Each distribution has thousands of apps. To install and remove them, choose **So
 - **Install GPU Support** installs the Vulkan driver for the phone's GPU. See [](#gpu).
 - **Update All Packages** updates the distribution and every app.
 - **Search the AUR** (Arch Linux ARM) adds the Arch User Repository's packages to search results, under **AUR Results**. See [](#software-aur).
+
+On Debian, Ubuntu and Fedora, an install or update that leaves LibreOffice without its GTK 3 plugin also installs `libreoffice-gtk3`: without it, screen readers read only LibreOffice's window titles. A LibreOffice installed with `sudo apt install` or `sudo dnf install` in a terminal needs `libreoffice-gtk3` installed the same way.
 
 Installs and removals show at the top of the **Software** screen with a progress bar. While a package installs or is removed, the list shows it as "installing" or "removing". See [](#getting-started-tasks).
 

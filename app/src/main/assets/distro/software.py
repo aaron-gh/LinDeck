@@ -279,7 +279,8 @@ def pkg(op, *args):
 		}.get(op)
 		if op == "upgrade":
 			r = subprocess.run([*APT_GET, "update"], env=APT_ENV).returncode
-			return r or apt("full-upgrade", "-y")
+			r = r or subprocess.run([*APT_GET, "full-upgrade", "-y"], env=APT_ENV).returncode
+			return after_change(r or libreoffice_gtk3())
 	elif DISTRO == "fedora":
 		argv = {
 			"install": ["dnf", "-y", "install"],
@@ -297,7 +298,25 @@ def pkg(op, *args):
 	else:
 		print(f"Unsupported distribution {DISTRO}", flush=True)
 		return 1
-	return after_change(subprocess.run([*argv, *args], env=APT_ENV).returncode)
+	r = subprocess.run([*argv, *args], env=APT_ENV).returncode
+	if r == 0 and op != "remove":
+		r = libreoffice_gtk3()
+	return after_change(r)
+
+
+def libreoffice_gtk3():
+	"""Installs LibreOffice's GTK 3 toolkit plugin where LibreOffice is installed without it. Without a
+	toolkit plugin LibreOffice draws with plain X11 (libvclplug_gen), which has no AT-SPI tree. Debian,
+	Ubuntu and Fedora package it apart, and installing LibreOffice doesn't add it (no recommends or weak
+	dependencies here); Arch Linux's libreoffice-fresh includes it."""
+	if DISTRO not in ("debian", "ubuntu", "fedora"):
+		return 0
+	if installed(["libreoffice-gtk3"]) or not installed(["libreoffice-core"]):
+		return 0
+	print("Installing libreoffice-gtk3 for screen readers", flush=True)
+	if APT:
+		return subprocess.run([*APT_GET, "install", "-y", "libreoffice-gtk3"], env=APT_ENV).returncode
+	return subprocess.run(["dnf", "-y", "install", "libreoffice-gtk3"]).returncode
 
 
 def braille_support():

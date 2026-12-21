@@ -64,47 +64,17 @@ pkg_upgrade
 
 step "Installing the desktop and the accessibility packages"
 case "$DISTRO" in
-debian | ubuntu)
-	pkg_install \
-		locales sudo procps psmisc less nano ca-certificates curl git util-linux \
-		dbus dbus-x11 xauth x11-xkb-utils x11-utils xfonts-base fonts-dejavu-core \
-		tigervnc-standalone-server \
-		$(desktop_packages "$SETUP_DESKTOP") \
-		at-spi2-core libatk-adaptor libatk-bridge2.0-0 \
-		pulseaudio-utils libpulse0 alsa-utils libasound2-plugins \
-		espeak-ng speech-dispatcher speech-dispatcher-espeak-ng orca fenrir \
-		python3 python3-venv python3-dev python3-pip python3-xlib python3-gi \
-		gir1.2-atspi-2.0 python3-pyatspi python3-wxgtk4.0 python3-dbus python3-brlapi
-	;;
-fedora)
-	pkg_install \
-		glibc-langpack-en sudo procps-ng psmisc less nano ca-certificates curl git-core util-linux \
-		shadow-utils passwd tar xz gzip findutils which hostname diffutils \
-		dbus-daemon dbus-x11 xorg-x11-xauth setxkbmap xkbcomp xdpyinfo xorg-x11-fonts-misc dejavu-sans-fonts \
-		tigervnc-x11-server \
-		$(desktop_packages "$SETUP_DESKTOP") \
-		at-spi2-core at-spi2-atk \
-		pulseaudio-utils pulseaudio-libs alsa-utils alsa-plugins-pulseaudio \
-		espeak-ng speech-dispatcher speech-dispatcher-espeak-ng orca \
-		python3 python3-devel python3-pip python3-xlib python3-gobject gobject-introspection \
-		python3-pyatspi python3-wxpython4 python3-dbus python3-brlapi python3-evdev
-	;;
-arch)
-	pkg_install \
-		sudo procps-ng psmisc less nano ca-certificates curl git util-linux \
-		dbus xorg-xauth xorg-setxkbmap xorg-xkbcomp xorg-xdpyinfo xorg-fonts-misc ttf-dejavu \
-		tigervnc \
-		$(desktop_packages "$SETUP_DESKTOP") \
-		at-spi2-core \
-		libpulse alsa-utils alsa-plugins \
-		espeak-ng speech-dispatcher orca brltty python-brltty \
-		python python-pip python-xlib python-gobject python-atspi python-wxpython python-dbus python-evdev
-	;;
+debian | ubuntu | fedora | arch) ;;
 *)
 	echo "Unsupported distribution: $DISTRO"
 	exit 1
 	;;
 esac
+# shellcheck disable=SC2046
+pkg_install $(setup_packages)
+# Apart, so that Remove a Desktop removes what the desktop added (desktop_install_packages).
+# shellcheck disable=SC2046
+desktop_install_packages "$SETUP_DESKTOP" $(desktop_packages "$SETUP_DESKTOP")
 
 step "Installing Firefox"
 case "$DISTRO" in

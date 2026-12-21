@@ -3,7 +3,8 @@
 #   DISTRO: debian, ubuntu, fedora, arch, gentoo or nixos (from /etc/os-release). The package
 #   functions are for debian, ubuntu, fedora and arch.
 #   pkg_refresh; pkg_upgrade; pkg_install PKG...; pkg_remove PKG... (with what only they needed);
-#   pkg_installed PKG (status 0 when installed); pkg_keep PKG... (keep when pkg_remove would take it).
+#   pkg_installed PKG (status 0 when installed); pkg_keep PKG... (keep when pkg_remove would take it);
+#   pkg_list (installed packages); pkg_remove_only PKG... (only those, and none another package needs).
 #   steps N; step TEXT: progress for the app (Progress.java). steps sets the number of steps; each
 #   step starts the next and names it. The app shows "Step I of N: TEXT" and logs "== TEXT".
 DISTRO=$(. /etc/os-release && echo "$ID")
@@ -59,6 +60,20 @@ pkg_remove() {
 		[ ${#have[@]} -eq 0 ] || pacman -Rns --noconfirm "${have[@]}"
 		;;
 	esac
+}
+
+# The installed packages' names, one per line, sorted.
+pkg_list() {
+	case "$DISTRO" in
+	debian | ubuntu) dpkg-query -W -f='${Package}\t${db:Status-Abbrev}\n' | awk -F'\t' '$2 ~ /^ii/ { print $1 }' ;;
+	fedora) rpm -qa --qf '%{NAME}\n' ;;
+	arch) pacman -Qq ;;
+	esac | sort -u
+}
+
+# Removes exactly those of the packages that no other installed package depends on (pkg-remove.py).
+pkg_remove_only() {
+	python3 /run/lindeck/distro/pkg-remove.py "$DISTRO" "$@"
 }
 
 # True if the package can be installed: a candidate version in the configured sources.

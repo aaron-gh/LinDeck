@@ -73,6 +73,83 @@ desktop_packages() {
 	esac
 }
 
+# The packages setup.sh installs besides the desktop's: the base system's tools, the accessibility
+# stack and the screen readers' libraries. Remove a Desktop leaves them.
+setup_packages() {
+	case "$DISTRO" in
+	debian | ubuntu)
+		echo locales sudo procps psmisc less nano ca-certificates curl git util-linux \
+			dbus dbus-x11 xauth x11-xkb-utils x11-utils xfonts-base fonts-dejavu-core \
+			tigervnc-standalone-server \
+			at-spi2-core libatk-adaptor libatk-bridge2.0-0 \
+			pulseaudio-utils libpulse0 alsa-utils libasound2-plugins \
+			espeak-ng speech-dispatcher speech-dispatcher-espeak-ng orca fenrir \
+			python3 python3-venv python3-dev python3-pip python3-xlib python3-gi \
+			gir1.2-atspi-2.0 python3-pyatspi python3-wxgtk4.0 python3-dbus python3-brlapi
+		;;
+	fedora)
+		echo glibc-langpack-en sudo procps-ng psmisc less nano ca-certificates curl git-core util-linux \
+			shadow-utils passwd tar xz gzip findutils which hostname diffutils \
+			dbus-daemon dbus-x11 xorg-x11-xauth setxkbmap xkbcomp xdpyinfo xorg-x11-fonts-misc dejavu-sans-fonts \
+			tigervnc-x11-server \
+			at-spi2-core at-spi2-atk \
+			pulseaudio-utils pulseaudio-libs alsa-utils alsa-plugins-pulseaudio \
+			espeak-ng speech-dispatcher speech-dispatcher-espeak-ng orca \
+			python3 python3-devel python3-pip python3-xlib python3-gobject gobject-introspection \
+			python3-pyatspi python3-wxpython4 python3-dbus python3-brlapi python3-evdev
+		;;
+	arch)
+		echo sudo procps-ng psmisc less nano ca-certificates curl git util-linux \
+			dbus xorg-xauth xorg-setxkbmap xorg-xkbcomp xorg-xdpyinfo xorg-fonts-misc ttf-dejavu \
+			tigervnc \
+			at-spi2-core \
+			libpulse alsa-utils alsa-plugins \
+			espeak-ng speech-dispatcher orca brltty python-brltty \
+			python python-pip python-xlib python-gobject python-atspi python-wxpython python-dbus python-evdev
+		;;
+	esac
+}
+
+# Packages each desktop's install added (desktop_install_packages), for Remove a Desktop.
+DESKTOP_RECORDS=/var/lib/lindeck/desktops
+
+# Installs a desktop's packages and adds the packages the install added to its record.
+desktop_install_packages() {
+	local id=$1 before
+	shift
+	before=$(pkg_list)
+	pkg_install "$@" || return
+	mkdir -p "$DESKTOP_RECORDS"
+	{
+		[ -f "$DESKTOP_RECORDS/$id" ] && cat "$DESKTOP_RECORDS/$id"
+		comm -13 <(echo "$before") <(pkg_list)
+	} | sort -u >"$DESKTOP_RECORDS/$id.tmp"
+	mv "$DESKTOP_RECORDS/$id.tmp" "$DESKTOP_RECORDS/$id"
+}
+
+# Removes the packages a desktop's install added, except those another package depends on, those
+# setup.sh, LINDA or another installed desktop installs, and anything installed before the desktop.
+# Without a record (desktops installed before LinDeck kept them): the desktop's own packages only.
+desktop_remove_packages() {
+	local id=$1 pkgs keep other p remove=()
+	if [ -f "$DESKTOP_RECORDS/$id" ]; then
+		pkgs=$(cat "$DESKTOP_RECORDS/$id")
+	else
+		pkgs=$(desktop_packages "$id")
+	fi
+	keep=" $(setup_packages) "
+	[ -f /opt/linda/share/lindeck/runtime-packages ] && keep+=" $(tr '\n' ' ' </opt/linda/share/lindeck/runtime-packages) "
+	for other in $DESKTOP_IDS; do
+		[ "$other" = "$id" ] && continue
+		command -v "$(desktop_binary "$other")" >/dev/null && keep+=" $(desktop_packages "$other") "
+	done
+	for p in $pkgs; do
+		case "$keep" in *" $p "*) ;; *) remove+=("$p") ;; esac
+	done
+	[ ${#remove[@]} -eq 0 ] || pkg_remove_only "${remove[@]}" || return
+	rm -f "$DESKTOP_RECORDS/$id"
+}
+
 # The program whose presence means the desktop is installed.
 desktop_binary() {
 	case "$1" in
@@ -432,8 +509,7 @@ if [ "${1:-}" = remove ]; then
 	pkgs=$(desktop_packages "$2")
 	[ -n "$pkgs" ] || { echo "Desktop $2 is not available on $DISTRO"; exit 1; }
 	echo "== Remove desktop $2"
-	# Only the desktop's packages and what was installed for them alone.
-	pkg_remove $pkgs
+	desktop_remove_packages "$2"
 	exit
 fi
 
@@ -441,7 +517,8 @@ if [ "${1:-}" = install ]; then
 	pkgs=$(desktop_packages "$2")
 	[ -n "$pkgs" ] || { echo "Desktop $2 is not available on $DISTRO"; exit 1; }
 	echo "== Install desktop $2"
-	pkg_install $pkgs
+	# shellcheck disable=SC2086
+	desktop_install_packages "$2" $pkgs
 	[ "$2" = lindeck ] && bash /run/lindeck/distro/lindeck-wm-setup.sh
 	command -v "$(desktop_binary "$2")" >/dev/null || { echo "$(desktop_binary "$2") is not installed"; exit 1; }
 fi
