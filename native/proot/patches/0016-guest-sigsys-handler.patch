@@ -1,0 +1,348 @@
+seccomp: keep the guest's SIGSYS handler working. The kernel makes the default action the process's SIGSYS action when it sends a seccomp SIGSYS to a thread that blocks it, as Android's policy does at glibc's set_robust_list(2) and rseq(2) in every new thread. PRoot remembers the action the process set with rt_sigaction(2), runs rt_sigaction(2) in place of the emulated syscall to put it back, and before delivering a guest's own trap puts it back first if another thread reset it (Chromium's sandboxed renderers, such as 1Password's, died with SIGSYS at their next trap). The guest's handler also gets its own syscall arguments when PRoot translated them at a sysenter stage without a sysexit stop. Test switches: PROOT_LOG_SIGSYS logs every seccomp SIGSYS, each handler put back and tracees killed by SIGSYS; PROOT_NO_SIGSYS_RESTORE turns the restore off.
+
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -77,6 +77,14 @@
+ 	word_t base;
+ 	size_t size;
+ 	bool disabled;
++
++	/* The SIGSYS action this process set with rt_sigaction(2)
++	 * (handler, flags, restorer, mask) when it is a handler, see
++	 * restore_sigsys_action().  Kept here since the heap is shared
++	 * by the threads of a process, copied by fork and cleared by
++	 * execve, as signal actions are.  */
++	bool sigsys_handled;
++	word_t sigsys_action[4];
+ } Heap;
+ 
+ /* Information related to a tracee process. */
+@@ -273,6 +281,14 @@
+ 	 * emulated or restarted.  See handle_seccomp_event().  */
+ 	bool restore_sysarg1_after_sigsys;
+ 
++	/* True from a sysenter stage handled without a sysexit stop
++	 * (PTRACE_CONT) to the next event: the syscall's arguments are
++	 * PRoot's translation, its ORIGINAL registers the guest's.  If a
++	 * filter the guest installed traps that syscall when the kernel
++	 * checks it again after the stop, the guest's SIGSYS handler must
++	 * see its own arguments.  See handle_seccomp_event().  */
++	bool enter_args_translated;
++
+ 	/* Context used to collect all the temporary dynamic memory
+ 	 * allocations.  */
+ 	TALLOC_CTX *ctx;
+@@ -380,6 +396,17 @@
+ 	 * policy for apps refuses: given back by get_robust_list(2).  */
+ 	word_t robust_list;
+ 
++	/* The result of the syscall Android's policy refused, which
++	 * PRoot emulated, to give back after the rt_sigaction(2) it ran
++	 * in its place to put the process's SIGSYS handler back.  */
++	bool sigsys_restore_pending;
++	word_t sigsys_restore_result;
++
++	/* Run the trapped syscall again after that rt_sigaction(2),
++	 * instead of giving a result: a guest's own trap found its
++	 * handler reset by another thread.  */
++	bool sigsys_restore_retry;
++
+ 	/* Whether the tracee itself requested the "no new privileges" flag
+ 	 * via prctl(PR_SET_NO_NEW_PRIVS).  PRoot always sets the real kernel
+ 	 * flag in the child before execve (it is a precondition for installing
+--- a/src/tracee/seccomp.h
++++ b/src/tracee/seccomp.h
+@@ -20,4 +20,5 @@
+ void restart_syscall_after_seccomp(Tracee* tracee);
+ void set_result_after_seccomp(Tracee *tracee, word_t result);
+ int handle_seccomp_event(Tracee* tracee, const siginfo_t *siginfo);
++void remember_sigsys_action(Tracee *tracee);
+ void fix_and_restart_enosys_syscall(Tracee* tracee);
+--- a/src/syscall/seccomp.c
++++ b/src/syscall/seccomp.c
+@@ -553,6 +553,7 @@
+ 	{ PR_renameat,		FILTER_SYSEXIT },
+ 	{ PR_renameat2,		FILTER_SYSEXIT },
+ 	{ PR_rmdir,		0 },
++	{ PR_rt_sigaction,	0 },
+ 	{ PR_setrlimit,		0 },
+ 	{ PR_setxattr,		0 },
+ 	{ PR_socketcall,	FILTER_SYSEXIT },
+@@ -669,6 +670,18 @@
+ 		filtered_sysnums[j].value = PR_void;
+ 	}
+ 
++	/* Test switch: without PRoot putting SIGSYS handlers back
++	 * (see restore_sigsys_action()), rt_sigaction(2) needs no stop.  */
++	if (getenv("PROOT_NO_SIGSYS_RESTORE") != NULL) {
++		size_t i, j;
++		for (i = 0, j = 0; filtered_sysnums[i].value != PR_void; i++) {
++			if (filtered_sysnums[i].value == PR_rt_sigaction)
++				continue;
++			filtered_sysnums[j++] = filtered_sysnums[i];
++		}
++		filtered_sysnums[j].value = PR_void;
++	}
++
+ 	/* Merge the sysnums required by the extensions to the list
+ 	 * of filtered sysnums.  */
+ 	if (tracee->extensions != NULL) {
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -75,6 +75,7 @@
+ #include "tracee/tracee.h"
+ #include "tracee/reg.h"
+ #include "tracee/mem.h"
++#include "tracee/seccomp.h"
+ #include "tracee/abi.h"
+ #include "tracee/event.h"
+ #include "path/path.h"
+@@ -2631,6 +2632,9 @@
+ 		return 0;
+ 
+ 	syscall_number = get_sysnum(tracee, ORIGINAL);
++
++	if (syscall_number == PR_rt_sigaction && getenv("PROOT_NO_SIGSYS_RESTORE") == NULL)
++		remember_sigsys_action(tracee);
+ 
+ 	/* The descriptor about to be opened may get the number of one
+ 	 * whose guest path is remembered, see remember_fd_path().  */
+--- a/src/syscall/syscall.c
++++ b/src/syscall/syscall.c
+@@ -244,6 +244,7 @@
+ 			suppressed_syscall_status = tracee->status;
+ 			tracee->status = 0;
+ 			poke_reg(tracee, STACK_POINTER, peek_reg(tracee, ORIGINAL, STACK_POINTER));
++			tracee->enter_args_translated = (tracee->chain.syscalls == NULL);
+ 		}
+ 	}
+ 	else {
+@@ -275,6 +276,18 @@
+ 		else
+ 			(void) notify_extensions(tracee, SYSCALL_CHAINED_EXIT, 0, 0);
+ 
++		/* The rt_sigaction(2) that put the SIGSYS handler back
++		 * ran in place of an emulated syscall: give that one's
++		 * result (see restore_sigsys_action()).  */
++		if (tracee->sigsys_restore_pending) {
++			poke_reg(tracee, SYSARG_RESULT, tracee->sigsys_restore_result);
++			if (tracee->sigsys_restore_retry)
++				poke_reg(tracee, INSTR_POINTER,
++					peek_reg(tracee, CURRENT, INSTR_POINTER) - get_systrap_size(tracee));
++			tracee->sigsys_restore_pending = false;
++			tracee->sigsys_restore_retry = false;
++		}
++
+ 		/* Reset the tracee's status. */
+ 		tracee->status = 0;
+ #ifdef HAS_POKEDATA_WORKAROUND
+--- a/src/tracee/event.c
++++ b/src/tracee/event.c
+@@ -483,6 +483,12 @@
+ 	sysexit_necessary = tracee->sysexit_pending
+ 				|| tracee->chain.syscalls != NULL
+ 				|| tracee->restore_original_regs_after_seccomp_event;
++
++	/* Only the SIGSYS that is the very next event can be about the
++	 * syscall whose arguments PRoot translated (see
++	 * handle_seccomp_event()).  */
++	const bool enter_args_translated = tracee->enter_args_translated;
++	tracee->enter_args_translated = false;
+ 	/* Don't overwrite restart_how if it is explicitly set
+ 	 * elsewhere, i.e in the ptrace emulation when single
+ 	 * stepping.  */
+@@ -508,6 +514,9 @@
+ 		VERBOSE(tracee, (int) (tracee->vpid != 1),
+ 			"vpid %" PRIu64 ": terminated with signal %d",
+ 			tracee->vpid, WTERMSIG(tracee_status));
++		if (WTERMSIG(tracee_status) == SIGSYS && getenv("PROOT_LOG_SIGSYS") != NULL)
++			note(tracee, WARNING, INTERNAL, "vpid %" PRIu64 ": terminated with SIGSYS",
++				tracee->vpid);
+ 
+ 		/* PRoot exits with the status of the last tracee that
+ 		 * exited, so the death of the program it was asked to
+@@ -878,7 +887,20 @@
+ 					tracee->restore_sysarg1_after_sigsys = false;
+ 					signal = 0;
+ 				} else {
++					tracee->enter_args_translated = enter_args_translated;
+ 					signal = handle_seccomp_event(tracee, &siginfo);
++					tracee->enter_args_translated = false;
++					/* Test switch: every seccomp SIGSYS, with what PRoot
++					 * made of it.  */
++					if (getenv("PROOT_LOG_SIGSYS") != NULL)
++						note(tracee, WARNING, INTERNAL,
++							"vpid %" PRIu64 " (tid %d): seccomp SIGSYS syscall %d data %d args %#lx %#lx %#lx, translated %d, %s",
++							tracee->vpid, tracee->pid, siginfo.si_syscall, siginfo.si_errno,
++							(unsigned long) peek_reg(tracee, CURRENT, SYSARG_1),
++							(unsigned long) peek_reg(tracee, CURRENT, SYSARG_2),
++							(unsigned long) peek_reg(tracee, CURRENT, SYSARG_3),
++							enter_args_translated,
++							signal == SIGSYS ? "delivered" : "handled");
+ 				}
+ 			} else {
+ 				VERBOSE(tracee, 1, "non-seccomp SIGSYS");
+--- a/src/tracee/seccomp.c
++++ b/src/tracee/seccomp.c
+@@ -7,6 +7,9 @@
+ #include <linux/net.h> /* SYS_SENDMMSG */
+ #include <assert.h>    /* assert(3), */
+ #include <time.h>      /* time(2), */
++#include <stdio.h>     /* fopen(3), */
++#include <inttypes.h>  /* PRIu64, */
++#include <stdlib.h>    /* strtoull(3), getenv(3), */
+ 
+ #include "extension/extension.h"
+ #include "cli/note.h"
+@@ -78,6 +81,86 @@
+ }
+ 
+ /**
++ * Remember the SIGSYS action the tracee sets with rt_sigaction(2), at
++ * its sysenter stage, for restore_sigsys_action().
++ */
++void remember_sigsys_action(Tracee *tracee)
++{
++	word_t address = peek_reg(tracee, ORIGINAL, SYSARG_2);
++	word_t action[4];
++
++	if (peek_reg(tracee, ORIGINAL, SYSARG_1) != SIGSYS || address == 0 || sizeof_word(tracee) != 8)
++		return;
++	if (read_data(tracee, action, address, sizeof(action)) < 0)
++		return;
++	/* Neither SIG_DFL (0) nor SIG_IGN (1) needs putting back.  */
++	tracee->heap->sigsys_handled = action[0] > 1;
++	memcpy(tracee->heap->sigsys_action, action, sizeof(action));
++}
++
++/* Whether the tracee's SIGSYS action is no longer a handler.  */
++static bool sigsys_was_reset(const Tracee *tracee)
++{
++	char path[64];
++	char line[256];
++	bool reset = false;
++	FILE *file;
++
++	snprintf(path, sizeof(path), "/proc/%d/status", tracee->pid);
++	file = fopen(path, "r");
++	if (file == NULL)
++		return false;
++	while (fgets(line, sizeof(line), file) != NULL) {
++		if (strncmp(line, "SigCgt:", 7) == 0) {
++			reset = (strtoull(line + 7, NULL, 16) & (1ULL << (SIGSYS - 1))) == 0;
++			break;
++		}
++	}
++	fclose(file);
++	return reset;
++}
++
++/**
++ * The kernel sends a seccomp SIGSYS even when the thread blocks the
++ * signal, and then makes the default action (killing the process) the
++ * process's SIGSYS action.  Android's policy refuses syscalls glibc makes
++ * in a new thread while every signal is blocked (set_robust_list(2),
++ * rseq(2)), so a process whose own seccomp filter relies on a SIGSYS
++ * handler (Chromium's sandbox) lost it at its second thread, and died at
++ * its next trap.  Run rt_sigaction(2) in place of the syscall just
++ * emulated to put the handler back, and give the emulated result.
++ */
++static bool restore_sigsys_action(Tracee *tracee, bool retry)
++{
++	/* A retry gives the syscall its first argument back, which is
++	 * the result register on ARM64.  */
++	word_t result = peek_reg(tracee, CURRENT, retry ? SYSARG_1 : SYSARG_RESULT);
++	word_t address;
++
++	/* Below the stack pointer, past what a leaf function may use.  */
++	address = (peek_reg(tracee, CURRENT, STACK_POINTER) - 1024 - sizeof(tracee->heap->sigsys_action))
++		& ~(word_t) 15;
++	if (write_data(tracee, address, tracee->heap->sigsys_action, sizeof(tracee->heap->sigsys_action)) < 0)
++		return false;
++
++	if (getenv("PROOT_LOG_SIGSYS") != NULL)
++		note(tracee, WARNING, INTERNAL, "vpid %" PRIu64 " (tid %d): SIGSYS handler put back%s",
++			tracee->vpid, tracee->pid, retry ? ", syscall run again" : "");
++
++	save_current_regs(tracee, ORIGINAL_SECCOMP_REWRITE);
++	set_sysnum(tracee, PR_rt_sigaction);
++	poke_reg(tracee, SYSARG_1, SIGSYS);
++	poke_reg(tracee, SYSARG_2, address);
++	poke_reg(tracee, SYSARG_3, 0);
++	poke_reg(tracee, SYSARG_4, 8);
++	tracee->sigsys_restore_result = result;
++	tracee->sigsys_restore_pending = true;
++	tracee->sigsys_restore_retry = retry;
++	restart_syscall_after_seccomp(tracee);
++	return true;
++}
++
++/**
+  * Handle SIGSYS signal that was caused by system seccomp policy.
+  *
+  * Return 0 to swallow signal or SIGSYS to deliver it to process.
+@@ -121,12 +204,43 @@
+ 	/* Android's app policy traps with SECCOMP_RET_DATA 0.  A filter
+ 	 * the guest installed itself (Chromium's and Firefox's sandboxes)
+ 	 * tags its traps with non-zero data, and its own SIGSYS handler
+-	 * answers them, often through a broker process.  The kernel ran
+-	 * the guest's filter before any ptrace stop, so the arguments are
+-	 * still the guest's.  Deliver the signal as is.  */
++	 * answers them, often through a broker process.  Deliver the
++	 * signal with the guest's own arguments: when PRoot's filter
++	 * stopped the syscall first (SECCOMP_RET_TRACE) and its sysenter
++	 * stage translated them, the kernel checked the syscall again
++	 * after that stop, with PRoot's arguments, and the handler would
++	 * get a host path (Chromium's renderer then dies with SIGSYS when
++	 * its broker refuses it).  The translated path was below the stack
++	 * pointer, where the signal frame now goes.  */
+ 	if (siginfo->si_errno != 0) {
+ 		VERBOSE(tracee, 4, "SIGSYS from the guest's own seccomp filter (data %d)",
+ 			siginfo->si_errno);
++		if (tracee->enter_args_translated
++		    && get_sysnum(tracee, ORIGINAL) == get_sysnum(tracee, CURRENT)) {
++			Reg reg;
++			for (reg = SYSARG_1; reg <= SYSARG_6; reg++)
++				poke_reg(tracee, reg, peek_reg(tracee, ORIGINAL, reg));
++			poke_reg(tracee, STACK_POINTER, peek_reg(tracee, ORIGINAL, STACK_POINTER));
++			VERBOSE(tracee, 4, "guest's arguments restored for its SIGSYS handler");
++			regs_restored = true;
++		}
++		tracee->enter_args_translated = false;
++
++#if defined(ARCH_ARM64)
++		/* Another thread's syscall refused by Android's policy may
++		 * have reset the handler (see restore_sigsys_action()) before
++		 * PRoot put it back: put it back first, then run the syscall
++		 * again so that its trap finds the handler.  */
++		if (tracee->heap->sigsys_handled
++		    && getenv("PROOT_NO_SIGSYS_RESTORE") == NULL
++		    && sigsys_was_reset(tracee)) {
++			if (regs_restored)
++				(void) push_specific_regs(tracee, false);
++			if (restore_sigsys_action(tracee, true))
++				return 0;
++		}
++#endif
++
+ 		if (regs_restored)
+ 			(void) push_specific_regs(tracee, false);
+ 		return SIGSYS;
+@@ -146,7 +260,16 @@
+ 
+ 	print_current_regs(tracee, 3, "seccomp SIGSYS");
+ 
+-	return handle_seccomp_event_common(tracee);
++	ret = handle_seccomp_event_common(tracee);
++
++	/* Not when the emulation restarts a syscall itself.  */
++	if (ret == 0 && tracee->heap->sigsys_handled
++	    && getenv("PROOT_NO_SIGSYS_RESTORE") == NULL
++	    && !tracee->restore_original_regs_after_seccomp_event
++	    && sigsys_was_reset(tracee))
++		(void) restore_sigsys_action(tracee, false);
++
++	return ret;
+ }
+ 
+ void fix_and_restart_enosys_syscall(Tracee* tracee)

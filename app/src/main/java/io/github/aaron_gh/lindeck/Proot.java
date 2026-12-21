@@ -156,6 +156,13 @@ final class Proot {
         if (!asRoot && !new File(paths.run, "proot-socket-traps").exists()) {
             host.put("PROOT_NO_SOCKET_TRAPS", "1");
         }
+        // Test switch: files/run/proot-log-sigsys logs every seccomp SIGSYS (patches/0016).
+        if (BuildConfig.DEBUG && new File(paths.run, "proot-log-sigsys").exists()) {
+            host.put("PROOT_LOG_SIGSYS", "1");
+        }
+        if (BuildConfig.DEBUG && new File(paths.run, "proot-no-sigsys-restore").exists()) {
+            host.put("PROOT_NO_SIGSYS_RESTORE", "1");
+        }
         return pb;
     }
 
