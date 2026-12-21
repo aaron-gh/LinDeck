@@ -22,8 +22,10 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
+          # lindeck-agent has no dependencies to cache.
+          cache: false
       # The kernel takes most of the time; it changes with lindeck-vm.config only.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/lindeck-ios-build/kernel/Image
           key: kernel-${{ hashFiles('ios/guest/kernel/**') }}
@@ -35,7 +37,7 @@ jobs:
           cp ~/lindeck-ios-build/kernel/Image ~/lindeck-ios-build/Image
       - name: initramfs and lindeck-agent
         run: ios/guest/initramfs/build.sh ~/lindeck-ios-build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: lindeck-ios-guest
           path: |
@@ -50,7 +52,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: lindeck-ios-guest
           path: ~/Developer/lindeck-ios-build
@@ -76,7 +78,7 @@ jobs:
           python3 ios/scripts/make-source.py "$RUNNER_TEMP/ipa/LinDeck.ipa" "$RUNNER_TEMP/ipa/entitlements.plist" \
             "$base/LinDeck.ipa" "$base/source.json" "$LINDECK_VERSION" "$LINDECK_BUILD" "$RUNNER_TEMP/ipa/source.json"
           echo "$LINDECK_BUILD" > "$RUNNER_TEMP/ipa/build-number"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: LinDeck-ios
           path: |
@@ -95,7 +97,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: LinDeck-ios
           path: ipa
