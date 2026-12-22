@@ -37,7 +37,11 @@ import java.util.Locale;
  */
 final class ArchImage {
     private static final String RELEASE = "https://github.com/aaron-gh/LinDeck/releases/download/image-arch/";
-    static final Installation INSTALLATION = Installation.of(Distribution.ARCH, SandboxMode.PROOT);
+    static final Installation INSTALLATION = Installation.IMAGE;
+    /** In LinDeck's settings: whether the image is in Arch Linux ARM's folder (Installation.setImageInArchFolder). */
+    private static final String IN_ARCH_FOLDER = "image_in_arch_folder";
+    /** What the image has and Arch Linux ARM doesn't. */
+    static final String MARKER = "etc/lindeck-image.json";
     /** Attempts to continue a part after its connection fails. */
     private static final int RETRIES = 5;
     /** How long a session in an updated system runs before the previous system is deleted. */
@@ -51,6 +55,29 @@ final class ArchImage {
     private static volatile long checkedAt;
 
     private ArchImage() {
+    }
+
+    /**
+     * At each app start, before anything uses the installations' folders. The first start of a version
+     * with the image as an installation of its own finds an image that an earlier one put in Arch Linux
+     * ARM's folder, and gives the image the settings that were Arch Linux ARM's.
+     */
+    static void findFolder(Context c) {
+        android.content.SharedPreferences prefs = Settings.prefs(c);
+        if (!prefs.contains(IN_ARCH_FOLDER)) {
+            boolean earlier = new File(c.getFilesDir(), "rootfs-arch/" + MARKER).isFile();
+            android.content.SharedPreferences.Editor edit = prefs.edit().putBoolean(IN_ARCH_FOLDER, earlier);
+            if (earlier) {
+                String arch = Distribution.ARCH.id;
+                for (String key : InstallationArchive.INSTALLATION_KEYS) {
+                    String value = prefs.getString(key + "." + arch, null);
+                    if (value != null) edit.putString(key + "." + INSTALLATION.id, value).remove(key + "." + arch);
+                }
+                if (arch.equals(prefs.getString("distribution", null))) edit.putString("distribution", INSTALLATION.id);
+            }
+            edit.commit();
+        }
+        Installation.setImageInArchFolder(prefs.getBoolean(IN_ARCH_FOLDER, false));
     }
 
     /** One file of the archive. */
@@ -140,12 +167,12 @@ final class ArchImage {
     }
 
     static Installed installed(Context c) {
-        File f = new File(new Paths(c, INSTALLATION).rootfs, "etc/lindeck-image.json");
+        File f = new File(new Paths(c, INSTALLATION).rootfs, MARKER);
         try {
             JSONObject json = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
             return new Installed(json.optString("built"), "lindeck-os".equals(json.optString("system")));
         } catch (IOException | JSONException e) {
-            // Installed with setup.sh, or before the file existed.
+            // Missing or damaged.
             return new Installed("", false);
         }
     }
@@ -181,13 +208,12 @@ final class ArchImage {
                 info.built, info.size / 1_000_000, info.parts.size()));
         try (PartsInputStream in = new PartsInputStream(c, info.parts)) {
             InstallationArchive.importArchive(c, in, false, job, m -> {
-                if (m.installation != INSTALLATION) throw new IOException("The image is not of " + INSTALLATION.label);
                 byte[] skip = new byte[1 << 16];
                 while (in.read(skip) >= 0) {
                     // read to the end, so that every part is checked
                 }
                 Log.line("Arch Linux ARM image: every part matches its SHA-256");
-            }, new SystemUpdate(rollbackDir(c)));
+            }, INSTALLATION, new SystemUpdate(rollbackDir(c)));
         }
     }
 
@@ -358,14 +384,13 @@ final class ArchImage {
                 info.size / 1_000_000, info.parts.size()));
         try (PartsInputStream in = new PartsInputStream(c, info.parts)) {
             return InstallationArchive.importArchive(c, in, false, job, m -> {
-                if (m.installation != INSTALLATION) throw new IOException("The image is not of " + INSTALLATION.label);
                 // The rest of the archive (the zstd frame's end), so that every part is checked.
                 byte[] skip = new byte[1 << 16];
                 while (in.read(skip) >= 0) {
                     // read to the end
                 }
                 Log.line("Arch Linux ARM image: every part matches its SHA-256");
-            });
+            }, INSTALLATION, null);
         }
     }
 

@@ -2,6 +2,8 @@ package io.github.aaron_gh.lindeck;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import com.github.luben.zstd.ZstdInputStream;
 import com.github.luben.zstd.ZstdOutputStream;
@@ -49,6 +51,30 @@ public class InstallationArchiveTest {
             assertArrayEquals("10234:10234".getBytes(StandardCharsets.UTF_8), x.get("user.lindeck.owner"));
             assertArrayEquals(capability, x.get("user.lindeck.capability"));
         }
+    }
+
+    @Test
+    public void imageFoundInEarlierExports() throws Exception {
+        String[] before = {"rootfs/", "rootfs/bin", "rootfs/etc/", "rootfs/etc/lindeck/", "rootfs/etc/lindeck/image-settings"};
+        assertTrue(hasImageMarker(before, "rootfs/etc/lindeck-image.json", "rootfs/usr/"));
+        // The search ends after the place where the marker would be.
+        assertFalse(hasImageMarker(before, "rootfs/etc/locale.conf", "rootfs/etc/lindeck-image.json"));
+        assertFalse(hasImageMarker(before));
+    }
+
+    private static boolean hasImageMarker(String[] before, String... after) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (TarArchiveOutputStream tar = InstallationArchive.newTar(bytes)) {
+            for (String[] names : new String[][]{before, after}) {
+                for (String name : names) {
+                    tar.putArchiveEntry(new TarArchiveEntry(name));
+                    tar.closeArchiveEntry();
+                }
+            }
+            tar.finish();
+        }
+        return InstallationArchive.hasImageMarker(
+                new TarArchiveInputStream(new ByteArrayInputStream(bytes.toByteArray()), "UTF-8"));
     }
 
     @Test

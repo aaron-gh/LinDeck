@@ -125,7 +125,7 @@ public class DistributionActivity extends AppCompatActivity implements SessionSe
 
         if (!installed) {
             install = Ui.button(this, distribution.installLabel(this), () ->
-                    SessionService.request(this, intent(SessionService.ACTION_INSTALL)));
+                    SessionService.request(this, SessionService.installIntent(this, distribution)));
             root.addView(install);
         } else if (distribution.distribution.managed()) {
             settings();

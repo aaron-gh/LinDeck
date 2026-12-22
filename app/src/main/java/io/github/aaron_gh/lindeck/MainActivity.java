@@ -278,6 +278,7 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
             imageButton = Ui.button(this, getString(R.string.install_image),
                     () -> SessionService.request(this, SessionService.ACTION_INSTALL_IMAGE));
             list.addView(imageButton);
+            addPartlyInstalled(list, ArchImage.INSTALLATION);
         }
         importButton = Ui.button(this, getString(R.string.import_installation), () -> pickImport.launch(new String[]{"*/*"}));
         list.addView(importButton);
@@ -309,20 +310,24 @@ public class MainActivity extends AppCompatActivity implements SessionService.St
         list.addView(Ui.heading(this, getString(R.string.distributions_not_installed)));
         Distribution heading = null;
         for (Installation d : Installation.values()) {
-            if (installed.contains(d)) continue;
+            // The image has its own button, above.
+            if (installed.contains(d) || d.isImage()) continue;
             if (d.distribution != heading) {
                 heading = d.distribution;
                 list.addView(Ui.heading(this, heading.label));
             }
-            Button install = Ui.button(this, d.installLabel(this), () -> SessionService.request(this,
-                    new Intent(this, SessionService.class).setAction(SessionService.ACTION_INSTALL)
-                            .putExtra(SessionService.EXTRA_DISTRIBUTION, d.id)));
+            Button install = Ui.button(this, d.installLabel(this), () ->
+                    SessionService.request(this, SessionService.installIntent(this, d)));
             installButtons.put(d, install);
             list.addView(install);
-            if (new java.io.File(getFilesDir(), d.dir).exists()) {
-                list.addView(Ui.button(this, getString(R.string.distribution_partly_installed, d.label), () -> openDistribution(d)));
-            }
+            addPartlyInstalled(list, d);
         }
+    }
+
+    /** The button to a distribution's page, where the files of a stopped installation can be removed. */
+    private void addPartlyInstalled(android.widget.LinearLayout list, Installation d) {
+        if (!new java.io.File(getFilesDir(), d.dir).exists()) return;
+        list.addView(Ui.button(this, getString(R.string.distribution_partly_installed, d.label), () -> openDistribution(d)));
     }
 
     /** An export chosen in Android's file picker: its manifest is read, then the import confirmed. */

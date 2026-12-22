@@ -26,6 +26,13 @@ public class LinDeckApp extends com.termux.x11.LorieApp {
         return inFront;
     }
 
+    /** Before the content providers, which use the installations' folders too. */
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(base);
+        ArchImage.findFolder(base);
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();

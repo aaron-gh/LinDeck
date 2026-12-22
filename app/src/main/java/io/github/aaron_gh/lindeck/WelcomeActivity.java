@@ -356,7 +356,8 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
             b.setTag(d);
             b.setEnabled(idle);
             distributions.addView(b);
-            if (d == chosen.distribution) distributions.check(b.getId());
+            // The image isn't one of these: with it chosen none is checked, so that Arch Linux ARM can be.
+            if (d == chosen.distribution && !chosen.isImage()) distributions.check(b.getId());
         }
         content.addView(distributions);
         text(getString(R.string.welcome_mode));
@@ -373,6 +374,7 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
         }
         content.addView(modes);
         RadioGroup.OnCheckedChangeListener choose = (g, id) -> {
+            if (distributions.getCheckedRadioButtonId() == -1) return;
             Distribution d = (Distribution) distributions.findViewById(distributions.getCheckedRadioButtonId()).getTag();
             SandboxMode m = (SandboxMode) modes.findViewById(modes.getCheckedRadioButtonId()).getTag();
             Installation i = Installation.of(d, m);
@@ -388,10 +390,9 @@ public class WelcomeActivity extends AppCompatActivity implements SessionService
             text(getString(R.string.welcome_distribution_installed, label));
         } else if (!paths.distribution.distribution.managed() && paths.rootfsInstalled()) {
             text(getString(R.string.job_install_base_done, label));
-        } else {
-            installButton = action(paths.distribution.installLabel(this), () -> SessionService.request(this,
-                    new Intent(this, SessionService.class).setAction(SessionService.ACTION_INSTALL)
-                            .putExtra(SessionService.EXTRA_DISTRIBUTION, paths.distribution.id)));
+        } else if (!paths.distribution.isImage()) {
+            installButton = action(paths.distribution.installLabel(this), () ->
+                    SessionService.request(this, SessionService.installIntent(this, paths.distribution)));
         }
         if (paths.lindaInstalled()) {
             text(getString(R.string.welcome_linda_built));

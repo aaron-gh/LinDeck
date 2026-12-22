@@ -10,14 +10,17 @@ import java.util.List;
  *
  * <p>proot installations keep the distribution's own ID and folder ("debian", "rootfs"), which
  * earlier versions used.
+ *
+ * <p>LinDeck's Arch Linux ARM image ({@link #IMAGE}) is an installation of its own, beside Arch Linux
+ * ARM in proot mode.
  */
 final class Installation {
     final Distribution distribution;
     final SandboxMode mode;
     /** ID in settings, intents and Linux file document IDs. */
     final String id;
-    /** Folder in app storage. */
-    final String dir;
+    /** Folder in app storage; the image's and Arch Linux ARM's depend on {@link #setImageInArchFolder}. */
+    volatile String dir;
     final String label;
     // The distribution's facts, here so that code written for Distribution reads the same.
     final String image;
@@ -33,18 +36,32 @@ final class Installation {
         for (Distribution d : Distribution.values()) {
             for (SandboxMode m : SandboxMode.values()) if (d.supports(m)) all.add(new Installation(d, m));
         }
+        all.add(new Installation());
         ALL = Collections.unmodifiableList(all);
     }
 
     /** The first choice: Debian with proot. */
     static final Installation DEFAULT = of(Distribution.DEBIAN, SandboxMode.PROOT);
 
+    /** LinDeck's Arch Linux ARM image (ArchImage). */
+    static final Installation IMAGE = of("arch-image");
+    private static final Installation ARCH = of(Distribution.ARCH, SandboxMode.PROOT);
+
     private Installation(Distribution d, SandboxMode m) {
+        this(d, m, d.id + m.suffix, d.dir + m.suffix, d.label + " (" + m.label + ")");
+    }
+
+    /** The image. */
+    private Installation() {
+        this(Distribution.ARCH, SandboxMode.PROOT, "arch-image", "rootfs-arch-image", "Arch Linux ARM Image");
+    }
+
+    private Installation(Distribution d, SandboxMode m, String id, String dir, String label) {
         distribution = d;
         mode = m;
-        id = d.id + m.suffix;
-        dir = d.dir + m.suffix;
-        label = d.label + " (" + m.label + ")";
+        this.id = id;
+        this.dir = dir;
+        this.label = label;
         image = d.image;
         tag = d.tag;
         packageExtension = d.packageExtension;
@@ -52,7 +69,21 @@ final class Installation {
         suggested = d.suggested;
     }
 
-    /** Every installation, by distribution, then mode (only the modes each distribution runs in). */
+    /**
+     * Up to LinDeck 0.3.2 the image was installed in Arch Linux ARM's folder. Such an image stays
+     * there, since proot's hard links in it are symlinks with the folder's path, and Arch Linux ARM
+     * gets another folder.
+     */
+    static void setImageInArchFolder(boolean on) {
+        IMAGE.dir = on ? "rootfs-arch" : "rootfs-arch-image";
+        ARCH.dir = on ? "rootfs-arch-base" : "rootfs-arch";
+    }
+
+    boolean isImage() {
+        return this == IMAGE;
+    }
+
+    /** Every installation, by distribution, then mode (only the modes each distribution runs in); the image is last. */
     static List<Installation> values() {
         return ALL;
     }
@@ -109,6 +140,7 @@ final class Installation {
 
     /** "Install ... and Desktop", or "Install ..." where LinDeck doesn't install a desktop. */
     String installLabel(android.content.Context c) {
+        if (isImage()) return c.getString(R.string.install_image);
         return c.getString(distribution.managed() ? R.string.install : R.string.install_base, label);
     }
 

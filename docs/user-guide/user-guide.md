@@ -86,13 +86,13 @@ The Arch Linux ARM image, LinDeck OS, is Arch Linux ARM in proot mode, ready to 
 
 1. In the **Distributions** tab, choose **Install the Arch Linux ARM Image**. The welcome guide's install page has the same button.
 
-The image is a 1.1 GB download in two parts and takes about 6 GB of storage. LinDeck extracts it as it downloads; a dropped connection continues where it stopped. The files are put in place only once every part matches its SHA-256 checksum. The image is offered while Arch Linux ARM (proot) isn't installed; to install it in place of an Arch Linux ARM installation, remove that installation first. See [](#setup-remove-distribution).
+The image is a 1.1 GB download in two parts and takes about 6 GB of storage. LinDeck extracts it as it downloads; a dropped connection continues where it stopped. The files are put in place only once every part matches its SHA-256 checksum. The image is an installation of its own, **Arch Linux ARM Image**: it can be installed beside Arch Linux ARM (proot), each with its own files and settings. Choose the one for sessions in the **Session** tab.
 
 The image's desktop has the keyboard shortcuts of Windows; see [](#lindeck-go-shortcuts).
 
 ### Update the system {#setup-image-update}
 
-A new image is published each month. When one is newer than the installed system, the **Distributions** tab shows **Update System** under **Arch Linux ARM Image**. It is also shown for an Arch Linux ARM (proot) installation made before LinDeck OS: from an earlier image or with the desktop setup.
+A new image is published each month. When one is newer than the installed system, the **Distributions** tab shows **Update System** under **Arch Linux ARM Image**. It is also shown for an image installed before LinDeck OS. Arch Linux ARM installations that aren't from the image are updated with pacman instead, and don't show it.
 
 1. Stop the session.
 2. In the **Distributions** tab, choose **Update System**.

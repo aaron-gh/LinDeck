@@ -31,7 +31,26 @@ public class InstallationTest {
             assertTrue(dirs.add(i.dir));
         }
         // NixOS runs in gVisor only.
-        assertEquals((Distribution.values().length - 1) * SandboxMode.values().length + 1, ids.size());
+        // LinDeck's Arch Linux ARM image is one more.
+        assertEquals((Distribution.values().length - 1) * SandboxMode.values().length + 2, ids.size());
+    }
+
+    @Test
+    public void theImageIsBesideArchLinuxArm() {
+        Installation arch = Installation.of(Distribution.ARCH, SandboxMode.PROOT);
+        assertEquals("arch", arch.id);
+        assertFalse(arch.isImage());
+        assertTrue(Installation.of("arch-image").isImage());
+        try {
+            // An image that LinDeck up to 0.3.2 installed keeps its folder.
+            Installation.setImageInArchFolder(true);
+            assertEquals("rootfs-arch", Installation.IMAGE.dir);
+            everyInstallationHasItsOwnIdAndFolder();
+        } finally {
+            Installation.setImageInArchFolder(false);
+        }
+        assertEquals("rootfs-arch", arch.dir);
+        assertEquals("rootfs-arch-image", Installation.IMAGE.dir);
     }
 
     @Test

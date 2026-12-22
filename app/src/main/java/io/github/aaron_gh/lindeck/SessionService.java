@@ -34,7 +34,7 @@ public class SessionService extends Service {
     static final String ACTION_BUILD_LINDA = "build_linda";
     /** Downloads LINDA built for the distribution (install-linda.sh). */
     static final String ACTION_INSTALL_LINDA = "install_linda";
-    /** Downloads and imports LinDeck's Arch Linux ARM image (ArchImage); only while it isn't installed. */
+    /** Downloads and imports LinDeck's Arch Linux ARM image (ArchImage); only while the image isn't installed. */
     static final String ACTION_INSTALL_IMAGE = "install_image";
     static final String INSTALL_IMAGE_JOB = "install-image";
     /**
@@ -265,7 +265,14 @@ public class SessionService extends Service {
     }
 
     static String installJobKey(Installation d) {
+        if (d.isImage()) return INSTALL_IMAGE_JOB;
         return "install:" + d.id;
+    }
+
+    /** Installs d: its distribution's base system, or the image. */
+    static Intent installIntent(Context c, Installation d) {
+        return new Intent(c, SessionService.class).setAction(d.isImage() ? ACTION_INSTALL_IMAGE : ACTION_INSTALL)
+                .putExtra(EXTRA_DISTRIBUTION, d.id);
     }
 
     static String setupJobKey(Installation d) {
@@ -890,7 +897,7 @@ public class SessionService extends Service {
             Jobs.finish(job, false, getString(R.string.job_update_image_failed, e.getMessage()));
             return 1;
         }
-        // MATE, the desktop of earlier images and of setup.sh, isn't in LinDeck OS: LinDeck Classic.
+        // MATE, the desktop of earlier images, isn't in LinDeck OS: LinDeck Classic.
         if ("mate".equals(Settings.prefs(this).getString("desktop." + d.id, null))) {
             Settings.prefs(this).edit().remove("desktop." + d.id).apply();
         }

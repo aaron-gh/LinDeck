@@ -84,7 +84,8 @@ final class InstallationArchive {
     /** The manifest of an archive: what it holds, from which app and phone. */
     static final class Manifest {
         final JSONObject json;
-        final Installation installation;
+        /** The archive's, or the one it is imported as (importArchive). */
+        Installation installation;
         /** Sizes of the regular files, and the number of entries, when it was written. */
         final long bytes;
         final long entries;
@@ -499,12 +500,36 @@ final class InstallationArchive {
 
     // Import.
 
-    /** Reads the manifest at the start of an archive. */
+    /**
+     * Reads the manifest at the start of an archive. LinDeck up to 0.3.2 exported its image as Arch
+     * Linux ARM: the archive's files tell which it is.
+     */
     static Manifest readManifest(Context c, Uri uri) throws IOException {
         try (InputStream in = c.getContentResolver().openInputStream(uri)) {
             if (in == null) throw new IOException("Can't open " + uri);
-            return readManifest(openTar(in));
+            TarArchiveInputStream tar = openTar(in);
+            Manifest m = readManifest(tar);
+            if (m.installation == Installation.of(Distribution.ARCH, SandboxMode.PROOT) && hasImageMarker(tar)) {
+                m.installation = ArchImage.INSTALLATION;
+            }
+            return m;
         }
+    }
+
+    /**
+     * Whether the image's marker file is among an archive's files. Each folder's names are sorted
+     * (Exporter), so the search ends where the marker would be, near the start.
+     */
+    static boolean hasImageMarker(TarArchiveInputStream tar) throws IOException {
+        String marker = ROOT + ArchImage.MARKER;
+        TarArchiveEntry e;
+        while ((e = tar.getNextEntry()) != null) {
+            String name = e.getName();
+            if (name.equals(marker)) return true;
+            // "/" sorts before every other character, as a folder's files follow the folder.
+            if (name.startsWith(ROOT) && name.replace('/', '\0').compareTo(marker.replace('/', '\0')) > 0) return false;
+        }
+        return false;
     }
 
     private static TarArchiveInputStream openTar(InputStream in) throws IOException {
@@ -554,9 +579,10 @@ final class InstallationArchive {
     }
 
     static Result importArchive(Context c, Uri uri, boolean appSettings, Jobs.Job job) throws IOException {
+        Installation as = readManifest(c, uri).installation;
         try (InputStream raw = c.getContentResolver().openInputStream(uri)) {
             if (raw == null) throw new IOException("Can't open " + uri);
-            return importArchive(c, raw, appSettings, job, null);
+            return importArchive(c, raw, appSettings, job, null, as, null);
         }
     }
 
@@ -578,23 +604,21 @@ final class InstallationArchive {
         File keep();
     }
 
-    /** Imports the archive read from raw; check, when given, can refuse it before it is put in place. */
-    static Result importArchive(Context c, InputStream raw, boolean appSettings, Jobs.Job job, Check check)
-            throws IOException {
-        return importArchive(c, raw, appSettings, job, check, null);
-    }
-
     /**
-     * As {@link #importArchive(Context, InputStream, boolean, Jobs.Job, Check)}; with update, the
+     * Imports the archive read from raw as the installation given, which has the archive's
+     * distribution and mode; check, when given, can refuse it before it is put in place. With update, the
      * installation's files are kept in update.keep() instead of deleted, update's folders carry over,
      * and LinDeck's settings stay as they are.
      */
     static Result importArchive(Context c, InputStream raw, boolean appSettings, Jobs.Job job, Check check,
-            Update update) throws IOException {
+            Installation d, Update update) throws IOException {
         File files = c.getFilesDir();
         TarArchiveInputStream tar = openTar(raw);
         Manifest m = readManifest(tar);
-        Installation d = m.installation;
+        if (m.installation.distribution != d.distribution || m.installation.mode != d.mode) {
+            throw new IOException("The archive is of " + m.installation.label + ", not of " + d.label);
+        }
+        m.installation = d;
         Paths paths = new Paths(c, d);
         File target = paths.rootfs;
         File incoming = new File(files, d.dir + ".import");
@@ -659,7 +683,7 @@ final class InstallationArchive {
             if (replace) kept.renameTo(target);
             moveBack(moved, incoming, target);
             RootfsInstaller.deleteTree(incoming);
-            throw new IOException("Can't move " + incoming);
+            throw e;
         }
         Log.line(d.label + (update != null ? " updated; the previous system is in " + kept : " imported"));
         if (update != null) {

@@ -19,7 +19,7 @@
     <string name="job_build_linda">Building LINDA</string>
     <string name="job_build_linda_done">LINDA is built. Start or restart the session to use it.</string>
     <string name="job_install_image">Installing the Arch Linux ARM Image</string>
-    <string name="job_install_image_done">Arch Linux ARM is installed. Start the session in the Session tab.</string>
+    <string name="job_install_image_done">The Arch Linux ARM Image is installed. Start the session in the Session tab.</string>
     <string name="job_install_image_failed">Installing the Arch Linux ARM Image failed: %1$s</string>
     <string name="job_update_image">Updating the System</string>
     <string name="job_update_image_done">The system is updated.</string>
