@@ -322,14 +322,16 @@ final class ArchImage {
             File to = new File(back, name);
             RootfsInstaller.deleteTree(to);
             to.getParentFile().mkdirs();
-            if (!from.renameTo(to)) throw new IOException("Can't move " + from);
+            InstallationArchive.move(from, to);
         }
         File discard = new File(c.getFilesDir(), INSTALLATION.dir + ".discard");
         RootfsInstaller.deleteTree(discard);
-        if (!target.renameTo(discard)) throw new IOException("Can't move " + target);
-        if (!back.renameTo(target)) {
+        InstallationArchive.move(target, discard);
+        try {
+            InstallationArchive.move(back, target);
+        } catch (IOException e) {
             discard.renameTo(target);
-            throw new IOException("Can't move " + back);
+            throw e;
         }
         // The previous system's lists of packages: its packages are installed.
         new File(target, InstallationArchive.MOVED_LIST).delete();

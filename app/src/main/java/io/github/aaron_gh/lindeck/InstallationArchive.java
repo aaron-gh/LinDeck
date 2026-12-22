@@ -633,23 +633,29 @@ final class InstallationArchive {
                 if (!from.exists()) continue;
                 File to = new File(incoming, name);
                 RootfsInstaller.deleteTree(to);
-                if (!from.renameTo(to)) {
+                try {
+                    move(from, to);
+                } catch (IOException e) {
                     moveBack(moved, incoming, target);
                     RootfsInstaller.deleteTree(incoming);
-                    throw new IOException("Can't move " + from);
+                    throw e;
                 }
                 moved.add(name);
             }
         }
         if (replace) {
             // The previous files are deleted once the new ones are in place (an update keeps them).
-            if (!target.renameTo(kept)) {
+            try {
+                move(target, kept);
+            } catch (IOException e) {
                 moveBack(moved, incoming, target);
                 RootfsInstaller.deleteTree(incoming);
-                throw new IOException("Can't move " + target);
+                throw e;
             }
         }
-        if (!incoming.renameTo(target)) {
+        try {
+            move(incoming, target);
+        } catch (IOException e) {
             if (replace) kept.renameTo(target);
             moveBack(moved, incoming, target);
             RootfsInstaller.deleteTree(incoming);
@@ -678,7 +684,20 @@ final class InstallationArchive {
         for (String name : moved) {
             File back = new File(target, name);
             RootfsInstaller.deleteTree(back);
-            if (!new File(incoming, name).renameTo(back)) Log.line("Can't move " + name + " back to " + target);
+            try {
+                move(new File(incoming, name), back);
+            } catch (IOException e) {
+                Log.line(e.getMessage());
+            }
+        }
+    }
+
+    /** Renames a file or folder; the exception has Android's reason, which File.renameTo doesn't give. */
+    static void move(File from, File to) throws IOException {
+        try {
+            Os.rename(from.getPath(), to.getPath());
+        } catch (ErrnoException e) {
+            throw new IOException("Can't move " + from + " to " + to + ": " + e.getMessage(), e);
         }
     }
 
