@@ -135,8 +135,9 @@ final class Gamepads {
         int s = d.getSources();
         boolean pad = (s & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
                 || (s & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
-        // Keyboards with game keys (the keyboards of keyboard phones) stay keyboards.
-        return pad && d.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+        // Keyboards with game keys (keyboard phones, or external keyboards that expose joystick
+        // axes and report KEYBOARD_TYPE_NON_ALPHABETIC) stay keyboards.
+        return pad && !KeyForwardService.isHardwareKeyboard(d);
     }
 
     /** Whether controllers go to Linux now: a session runs, and keyboard capture is active. */
