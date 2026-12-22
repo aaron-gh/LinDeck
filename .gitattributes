@@ -1,0 +1,3 @@
+# LF everywhere, on Windows too: the scripts in the app's assets run in Linux.
+* text=auto eol=lf
+*.bat text eol=crlf

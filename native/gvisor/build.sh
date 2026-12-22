@@ -4,6 +4,8 @@
 # named lib*.so so that Android installs them in nativeLibraryDir, the only app path it allows to execute.
 # Source: third_party/gvisor (the go branch at REVISION) with patches/, see SOURCES.md.
 set -eu
+# LF line endings, also where Git is set to convert them (Windows): the patches need them.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}

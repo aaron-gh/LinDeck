@@ -8,7 +8,8 @@ root=$(cd "$here/../.." && pwd)
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 ndk=${ANDROID_NDK:-$sdk/ndk/27.3.13750724}
 cmake_bin=$(ls -d "$sdk"/cmake/*/bin 2>/dev/null | sort -V | tail -1)
-PATH="$cmake_bin:$PATH"
+# As a path of the shell: the colon in Windows' C:/ would split PATH.
+[ -z "$cmake_bin" ] || PATH="$(cd "$cmake_bin" && pwd):$PATH"
 build="$root/build/proot-arm64"
 out="$root/app/src/main/jniLibs/arm64-v8a"
 version=$(git -C "$root/third_party/proot" describe --tags --always 2>/dev/null || echo unknown)
@@ -27,7 +28,7 @@ cmake -S "$here" -B "$build" -G Ninja \
 	-DCMAKE_BUILD_TYPE=Release -DPROOT_VERSION="$version"
 cmake --build "$build"
 
-strip="$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip"
+strip=$(ls -d "$ndk"/toolchains/llvm/prebuilt/* | head -1)/bin/llvm-strip
 mkdir -p "$out"
 "$strip" -o "$out/libproot.so" "$build/libproot.so"
 "$strip" -o "$out/libproot-loader.so" "$build/libproot-loader.so"

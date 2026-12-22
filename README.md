@@ -72,12 +72,20 @@ LinDeck is licensed under the GNU General Public License, version 3 or later. It
 
 ## For developers
 
+LinDeck builds on Windows, macOS and Linux (x86-64). The app needs:
+
+- JDK 21, and the Android SDK with its folder in `ANDROID_HOME`. Gradle downloads the SDK packages it needs once you have accepted their licences.
+- Python 3.8 or later and Bison, in `PATH`. On Windows: `winget install Python.Python.3.14 WinFlexBison.win_flex_bison`. On a Mac, Xcode's command line tools have both.
+- Go and NDK 27.3.13750724, for gVisor.
+
+On Windows, run the `.sh` scripts in Git Bash, which comes with Git, and use `gradlew.bat` in place of `./gradlew` in PowerShell. Only the first two scripts and Gradle are needed to build the app: the results of the others are in the repository or in releases. `native/gvisor/build.sh` can be left out if you use only proot installations.
+
 To build LinDeck:
 
 ```
 native/lorie/fetch.sh        # Termux:X11's source (the X server), which Gradle builds with the app
-native/proot/build.sh        # proot and its loader, from third_party/ (see native/proot/SOURCES.md)
 native/gvisor/build.sh       # gVisor for hybrid and gVisor installations (Go and the NDK; see native/gvisor/SOURCES.md)
+native/proot/build.sh        # proot and its loader, from third_party/ (see native/proot/SOURCES.md)
 native/hid/build.sh          # liblindeck-hid.so: USB security keys as hidraw devices, game controllers as evdev devices, executable page copies for Wine (Docker; see native/hid)
 native/wine/build.sh         # nvdaControllerClient32.dll and nvdaControllerClient64.dll for Windows support (Docker)
 native/turnip/build.sh       # Turnip with KGSL support for Install GPU Support (Docker; CI: .github/workflows/turnip.yml)

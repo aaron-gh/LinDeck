@@ -1,0 +1,257 @@
+lorie: builds on Windows, macOS and Linux with the same steps (LinDeck)
+
+The build called /usr/bin/gcc, bash and patch(1) and made symbolic links, which Windows lacks or
+allows only with extra rights. makekeys.py writes the keysym tables (libX11's makekeys.c, with the
+same output), headers that include the originals replace the links, and fetch.sh applies the patches.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 7c96a8a..044ee2d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -16,11 +16,22 @@ include(CheckSymbolExists)
+ include(CheckFunctionExists)
+ include(CheckTypeSize)
+ 
+-find_package(Python3 REQUIRED)
++# The scripts need Python 3.8. The first one in PATH, not the newest this CMake knows of (Windows' registry).
++set(Python3_FIND_STRATEGY LOCATION)
++set(Python3_FIND_REGISTRY LAST)
++find_package(Python3 3.8 REQUIRED)
+ find_package(BISON REQUIRED)
+ 
+ function(target_apply_patch patch_target d p)
+-    execute_process(COMMAND "bash" "-c" "patch -p1 -d ${d} -i ${p} -R --dry-run > /dev/null 2>&1 || patch -p1 -N -d ${d} -i ${p} -r -")
++    # LinDeck: native/lorie/fetch.sh applies the patches, so the build needs no bash and patch(1).
++endfunction()
++
++# Makes ${link} a header that includes ${target}: a symbolic link needs extra rights on Windows.
++function(forward_header target link)
++    if (IS_SYMLINK "${link}")
++        file(REMOVE "${link}")
++    endif()
++    file(CONFIGURE OUTPUT "${link}" CONTENT "#include \"${target}\"\n" @ONLY)
+ endfunction()
+ 
+ set(test_compile_options
+diff --git a/makekeys.py b/makekeys.py
+new file mode 100644
+index 0000000..343d6b4
+--- /dev/null
++++ b/makekeys.py
+@@ -0,0 +1,173 @@
++# Writes ks_tables.h, the hash tables for XStringToKeysym and XKeysymToString: libX11's
++# src/util/makekeys.c in Python, with the same output, so that the build needs no C compiler for the
++# computer it runs on.
++# Usage: makekeys.py <ks_tables.h> <keysym header>...
++#
++# Copyright 1990, 1998  The Open Group
++#
++# Permission to use, copy, modify, distribute, and sell this software and its
++# documentation for any purpose is hereby granted without fee, provided that
++# the above copyright notice appear in all copies and that both that
++# copyright notice and this permission notice appear in supporting
++# documentation.
++#
++# The above copyright notice and this permission notice shall be included
++# in all copies or substantial portions of the Software.
++#
++# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
++# OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
++# MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
++# IN NO EVENT SHALL THE OPEN GROUP BE LIABLE FOR ANY CLAIM, DAMAGES OR
++# OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
++# ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
++# OTHER DEALINGS IN THE SOFTWARE.
++#
++# Except as contained in this notice, the name of The Open Group shall
++# not be used in advertising or otherwise to promote the sale, use or
++# other dealings in this Software without prior written authorization
++# from The Open Group.
++import re, sys
++
++KTNUM = 4000
++MIN_REHASH = 15
++MATCHES = 10
++VOID_SYMBOL = 0xffffff
++
++VALUE = re.compile(r'#define\s*(\S+)\s+0x([0-9a-fA-F]+)')
++EVDEV = re.compile(r'#define\s*(\S+)\s+_EVDEVK\(0x([0-9a-fA-F]+)')
++ALIAS = re.compile(r'#define\s*(\S+)\s+(\S+)')
++
++
++def parse(line, symbols):
++    """The name, without "XK_", and value of a keysym definition; None for other lines."""
++    for pattern, base in (VALUE, 0), (EVDEV, 0x10081000):
++        match = pattern.match(line)
++        if match and 'XK_' in match[1]:
++            return match[1].replace('XK_', '', 1), int(match[2], 16) + base
++    match = ALIAS.match(line)
++    if match and 'XK_' in match[1] and 'XK_' in match[2]:
++        name, alias = (word.replace('XK_', '', 1) for word in match.groups())
++        for other, value in reversed(symbols):
++            if other == alias:
++                return name, value
++        print(f"can't find matching definition {alias} for keysym {name}", file=sys.stderr)
++    return None
++
++
++def signature(name):
++    sig = 0
++    for c in name.encode('ascii'):
++        sig = ((sig << 1) + c) & 0xffffffff
++    return sig
++
++
++def longest_probe(keys, size):
++    """The most probes a key needs in a table of this size; None when a key finds no place."""
++    table = [None] * size
++    longest = 0
++    for key in keys:
++        first = j = key % size
++        probes = 0
++        while table[j] is not None:
++            if table[j] == key:
++                break
++            j += first + 1
++            if j >= size:
++                j -= size
++            if j == first:
++                return None
++            probes += 1
++        else:
++            table[j] = key
++            longest = max(longest, probes)
++    return longest
++
++
++def best_size(keys, count):
++    best, best_longest, found = 0, count, 0
++    for size in range(count, KTNUM):
++        longest = longest_probe(keys, size)
++        if longest is not None and longest < MIN_REHASH:
++            if longest < best_longest:
++                best, best_longest = size, longest
++            found += 1
++            if found >= MATCHES:
++                break
++    if not best:
++        sys.exit('makekeys: failed to find small enough hash!')
++    return best, best_longest
++
++
++def table(values):
++    lines = [values[i:i + 8] for i in range(0, len(values), 8)]
++    return ',\n'.join(', '.join(f'0x{value:04x}' for value in line) for line in lines)
++
++
++def main(output, headers):
++    symbols = []
++    for header in headers:
++        with open(header, encoding='utf-8') as f:
++            for line in f:
++                symbol = parse(line, symbols)
++                if not symbol:
++                    continue
++                name, value = symbol
++                if value == VOID_SYMBOL:
++                    value = 0
++                if value > 0x1fffffff:
++                    print(f'ignoring illegal keysym ({name}, {value:x})', file=sys.stderr)
++                    continue
++                symbols.append((name, value))
++    if len(symbols) >= KTNUM:
++        sys.exit('makekeys: too many keysyms!')
++
++    out = ['/* This file is generated from keysymdef.h. */', '/* Do not edit. */', '']
++
++    # Names. Equal signatures take places of their own here, so each key is distinct for the search.
++    signatures = [signature(name) for name, _ in symbols]
++    size, longest = best_size([Distinct(s) for s in signatures], len(symbols))
++    offsets, indexes = [0] * size, []
++    out += ['#ifdef NEEDKTABLE', 'const unsigned char _XkeyTable[] = {', '0,']
++    k = 1
++    for i, ((name, value), sig) in enumerate(zip(symbols, signatures)):
++        first = j = sig % size
++        while offsets[j]:
++            j += first + 1
++            if j >= size:
++                j -= size
++        offsets[j] = k
++        indexes.append(k)
++        entry = [sig >> 8 & 0xff, sig & 0xff, value >> 24 & 0xff, value >> 16 & 0xff, value >> 8 & 0xff, value & 0xff]
++        out.append(''.join(f'0x{byte:02x}, ' for byte in entry) + ''.join(f"'{c}'," for c in name)
++                   + ('0' if i == len(symbols) - 1 else '0,'))
++        k += 7 + len(name)
++    out += ['};', '', f'#define KTABLESIZE {size}', f'#define KMAXHASH {longest + 1}', '',
++            'static const unsigned short hashString[KTABLESIZE] = {', table(offsets), '};', '#endif /* NEEDKTABLE */']
++
++    # Values. Keysyms with the same value share the place of the first.
++    size, longest = best_size([value for _, value in symbols], len(symbols))
++    offsets, values = [0] * size, [None] * size
++    for (_, value), index in zip(symbols, indexes):
++        first = j = value % size
++        while offsets[j] and values[j] != value:
++            j += first + 1
++            if j >= size:
++                j -= size
++        if not offsets[j]:
++            offsets[j] = index + 2
++            values[j] = value
++    out += ['', '#ifdef NEEDVTABLE', f'#define VTABLESIZE {size}', f'#define VMAXHASH {longest + 1}', '',
++            'static const unsigned short hashKeysym[VTABLESIZE] = {', table(offsets), '};', '#endif /* NEEDVTABLE */']
++
++    with open(output, 'w', encoding='ascii', newline='\n') as f:
++        f.write('\n'.join(out) + '\n')
++
++
++class Distinct(int):
++    """A number that equals only itself, so that equal signatures count as different keys."""
++    __eq__ = object.__eq__
++    __hash__ = object.__hash__
++
++
++if __name__ == '__main__':
++    main(sys.argv[1], sys.argv[2:])
+diff --git a/recipes/xorgproto.cmake b/recipes/xorgproto.cmake
+index 8325f05..a5d61e1 100644
+--- a/recipes/xorgproto.cmake
++++ b/recipes/xorgproto.cmake
+@@ -1,6 +1,12 @@
+ file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/X11")
+ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/X11/XlibConf.h" CONTENT "\n#pragma once\n#define XTHREADS 1\n#define XUSE_MTSAFE_API 1")
+-execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink "${CMAKE_CURRENT_SOURCE_DIR}/libxtrans" "${CMAKE_CURRENT_BINARY_DIR}/X11/Xtrans")
++# A build folder from before may have a link to libxtrans here, through which its files would be overwritten.
++if (IS_SYMLINK "${CMAKE_CURRENT_BINARY_DIR}/X11/Xtrans")
++    file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/X11/Xtrans")
++endif()
++foreach (file Xtrans.h Xtransint.h transport.c)
++    forward_header("${CMAKE_CURRENT_SOURCE_DIR}/libxtrans/${file}" "${CMAKE_CURRENT_BINARY_DIR}/X11/Xtrans/${file}")
++endforeach()
+ 
+ add_library(xorgproto INTERFACE)
+ target_include_directories(xorgproto INTERFACE "xorgproto/include")
+diff --git a/recipes/xshmfence.cmake b/recipes/xshmfence.cmake
+index 36596fe..41f4eae 100644
+--- a/recipes/xshmfence.cmake
++++ b/recipes/xshmfence.cmake
+@@ -1,5 +1,5 @@
+ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/values.h" CONTENT "#include <limits.h>")
+-execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink "${CMAKE_CURRENT_SOURCE_DIR}/libxshmfence/src/xshmfence.h" "${CMAKE_CURRENT_BINARY_DIR}/X11/xshmfence.h")
++forward_header("${CMAKE_CURRENT_SOURCE_DIR}/libxshmfence/src/xshmfence.h" "${CMAKE_CURRENT_BINARY_DIR}/X11/xshmfence.h")
+ add_library(xshmfence_pthread STATIC "libxshmfence/src/xshmfence_alloc.c" "libxshmfence/src/xshmfence_pthread.c")
+ target_include_directories(xshmfence_pthread PRIVATE "xorgproto/include" "${CMAKE_CURRENT_BINARY_DIR}")
+ target_compile_options(xshmfence_pthread PRIVATE "-DSHMDIR=\"/\"" "-DHAVE_PTHREAD" "-DMAXINT=INT_MAX" "-Dxshmfence_trigger=xshmfence_pthread_trigger" "-Dxshmfence_await=xshmfence_pthread_await" "-Dxshmfence_query=xshmfence_pthread_query" "-Dxshmfence_reset=xshmfence_pthread_reset" "-Dxshmfence_alloc_shm=xshmfence_pthread_alloc_shm" "-Dxshmfence_map_shm=xshmfence_pthread_map_shm" "-Dxshmfence_unmap_shm=xshmfence_pthread_unmap_shm")
+--- a/recipes/xkbcomp.cmake
++++ b/recipes/xkbcomp.cmake
+@@ -4,8 +4,9 @@
+ 
+ add_custom_command(
+         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ks_tables.h"
+-        COMMAND "/usr/bin/gcc" "-o" "${CMAKE_CURRENT_BINARY_DIR}/makekeys" "${CMAKE_CURRENT_SOURCE_DIR}/libx11/src/util/makekeys.c" "&&"
+-            "${CMAKE_CURRENT_BINARY_DIR}/makekeys" "keysymdef.h" "XF86keysym.h" "Sunkeysym.h" "DECkeysym.h" "HPkeysym.h" ">" "${CMAKE_CURRENT_BINARY_DIR}/ks_tables.h"
++        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/makekeys.py" "${CMAKE_CURRENT_BINARY_DIR}/ks_tables.h"
++            "keysymdef.h" "XF86keysym.h" "Sunkeysym.h" "DECkeysym.h" "HPkeysym.h"
++        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/makekeys.py"
+         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/xorgproto/include/X11"
+         COMMENT "Generating source code (ks_tables.h)"
+         VERBATIM)

@@ -4,6 +4,8 @@
 # (libXlorie.so), which draws into Desktop View and supports DRI3 for Turnip. Gradle builds it with
 # the app. Safe to run again.
 set -eu
+# LF line endings, also where Git is set to convert them (Windows): the patches need them.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
 commit=1a7f6db789323674bcc80e989601d304bb490001
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -33,7 +35,11 @@ done
 # :lorie finds the loader from the root project, which is LinDeck's here.
 sed -i.orig 's|\$rootDir/shell-loader/src/main/c/loader.cpp|${projectDir}/../shell-loader/src/main/c/loader.cpp|' \
 	"$dir/lorie/build.gradle"
+# CMake and C++ read the backslashes of Windows paths as escapes.
+sed -i.orig -e 's|-DLOADER=${projectDir}/|-DLOADER=${projectDir.path.replace((char) 92, (char) 47)}/|' \
+	-e 's|-DAIDL_HEADERS=$aidlHeaders"|-DAIDL_HEADERS=${aidlHeaders.path.replace((char) 92, (char) 47)}"|' "$dir/lorie/build.gradle"
 rm -f "$dir/lorie/build.gradle.orig"
+[ "$(grep -o '(char) 92' "$dir/lorie/build.gradle" | wc -l)" -eq 2 ]
 # LinDeck extracts its native libraries (proot runs from them): the X server loads libXlorie.so from
 # the file LORIE_LIBRARY names instead of from inside the APK.
 sed -i.orig 's|String libPath = res != null ? res.getFile().replace("file:", "") : null;|String libPath = System.getenv("LORIE_LIBRARY") != null ? System.getenv("LORIE_LIBRARY") : res != null ? res.getFile().replace("file:", "") : null;|' \
