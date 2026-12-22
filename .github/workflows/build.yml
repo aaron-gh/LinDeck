@@ -111,7 +111,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        # The runner of the iOS app (ios.yml): macos-latest had none free.
+        os: [windows-latest, xcode-27]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
