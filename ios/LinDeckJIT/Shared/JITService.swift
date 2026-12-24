@@ -7,7 +7,7 @@ protocol JITService {
     /// Whether the device has TXM: 1 yes, 0 no, -1 unknown.
     func txmState(reply: @escaping (Int) -> Void)
 
-    /// Attaches the debugger to targetPID over the device's RSD tunnel (LocalDevVPN) with the
+    /// Attaches the debugger to targetPID over the device's RSD tunnel (the loopback VPN: Clash Mi) with the
     /// pairing file, and enables JIT: with TXM, StikJIT's legacy script prepares the executable region
     /// QEMU asks for (brk #0x69) and detaches; without TXM, attaching and detaching is enough. Replies
     /// when the debugger has detached, or failed.

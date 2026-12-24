@@ -11,6 +11,11 @@ final class DesktopUIView: KeyCaptureUIView {
     private var dirty = false
     private let dirtyLock = NSLock()
     private var lastPoint = CGPoint.zero
+    /// Touch: DIRECT (direct pointing), TOUCHPAD (moves the pointer, taps click where it is), VIEW
+    /// (view only: no pointer events), as Desktop View Touch on Android.
+    var mode = "DIRECT"
+    /// The pointer in the framebuffer's pixels, for touchpad mode.
+    private var cursor = (x: 0, y: 0)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -95,7 +100,8 @@ final class DesktopUIView: KeyCaptureUIView {
     }
 
     private func click(_ mask: UInt8, at p: CGPoint) {
-        let (x, y) = desktopPoint(p)
+        guard mode != "VIEW" else { return }
+        let (x, y) = mode == "TOUCHPAD" ? cursor : desktopPoint(p)
         client?.pointer(mask: 0, x: x, y: y)
         client?.pointer(mask: mask, x: x, y: y)
         client?.pointer(mask: 0, x: x, y: y)
@@ -111,15 +117,26 @@ final class DesktopUIView: KeyCaptureUIView {
     }
 
     @objc private func pan(_ g: UIPanGestureRecognizer) {
+        guard mode != "VIEW", let client else { return }
+        if mode == "TOUCHPAD" {
+            // Relative movement, 1.5 framebuffer pixels per point.
+            let d = g.translation(in: self)
+            g.setTranslation(.zero, in: self)
+            cursor.x = max(0, min(client.width - 1, cursor.x + Int(d.x * 1.5)))
+            cursor.y = max(0, min(client.height - 1, cursor.y + Int(d.y * 1.5)))
+            client.pointer(mask: 0, x: cursor.x, y: cursor.y)
+            return
+        }
         let (x, y) = desktopPoint(g.location(in: self))
-        client?.pointer(mask: g.state == .began || g.state == .changed ? 1 : 0, x: x, y: y)
+        client.pointer(mask: g.state == .began || g.state == .changed ? 1 : 0, x: x, y: y)
     }
 
     @objc private func scroll(_ g: UIPanGestureRecognizer) {
+        guard mode != "VIEW" else { return }
         let p = g.location(in: self)
         let dy = g.translation(in: self).y
         guard abs(dy) > 20 else { return }
-        let (x, y) = desktopPoint(p)
+        let (x, y) = mode == "TOUCHPAD" ? cursor : desktopPoint(p)
         let mask: UInt8 = dy > 0 ? 8 : 16
         client?.pointer(mask: mask, x: x, y: y)
         client?.pointer(mask: 0, x: x, y: y)
@@ -133,6 +150,7 @@ struct DesktopView: UIViewRepresentable {
     func makeUIView(context: Context) -> DesktopUIView {
         let v = DesktopUIView()
         v.bridge = session.keys
+        v.mode = session.viewMode
         if let client = session.desktopClient() { v.connect(client) }
         return v
     }

@@ -19,6 +19,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// The build this process loaded: nil before the first start, else @YES for the interpreter.
 + (nullable NSNumber *)loadedInterpreter;
 
+/// QEMU's messages of the last run: Library/Logs/qemu.log.
++ (NSString *)logPath;
+
 /// True when the app is signed with get-task-allow, which a debugger needs to attach.
 + (BOOL)hasGetTaskAllow;
 

@@ -5,7 +5,7 @@ LinDeck for iOS runs each installation in a virtual machine: QEMU (aarch64, TCG 
 Sideload only. LinDeck runs on the phone alone, with no computer connected. Each VM start chooses QEMU's engine, in this order:
 
 1. **A debugger already attached** (StikDebug, Xcode): JIT.
-2. **LinDeck's JIT helper** (`LinDeckJIT`, an ExtensionKit extension, in `LinDeck-JITHelper.ipa`): it runs StikJIT (StikDebug's JIT enabler, MPL-2.0) in a process of its own and attaches a debugger to LinDeck over LocalDevVPN's tunnel to the phone's own debug service. With TXM (A15 and later on iOS 26 and later), StikJIT's legacy script prepares the code buffer QEMU asks for with `brk #0x69`, then detaches. LinDeck opens LocalDevVPN when its tunnel is down.
+2. **LinDeck's JIT helper** (`LinDeckJIT`, an ExtensionKit extension, in `LinDeck-JITHelper.ipa`): it runs StikJIT (StikDebug's JIT enabler, MPL-2.0) in a process of its own and attaches a debugger to LinDeck over a loopback VPN to the phone's own debug service (Clash Mi with `loopback.yaml`; LocalDevVPN, no longer in the App Store, where installed). With TXM (A15 and later on iOS 26 and later), StikJIT's legacy script prepares the code buffer QEMU asks for with `brk #0x69`, then detaches. LinDeck turns the VPN on (`clashmi://connect`) when its tunnel is down.
 3. **StikDebug**, opened with `stikdebug://enable-jit` (LinDeck's process ID, `legacy.js`): it attaches and returns to LinDeck. AltStore and SideStore don't install apps with an `Extensions` folder yet, so `LinDeck.ipa` has no helper and uses this.
 4. **The interpreter**: QEMU with TCG's interpreter (UTM SE's build), which needs no JIT and starts every time, offline too. Measured on a Mac with the same Debian session, it is 7 to 10 times slower than JIT: the MATE panel up in 34 s instead of 5 s, Speech Dispatcher in 40 s instead of 5 s.
 
@@ -68,6 +68,6 @@ Done and tested on a Mac (Homebrew QEMU with the same devices): the VM (install,
 
 Done, not tested: the distribution downloads with digest, SHA-256 and signature checks, audio input, Type Text, console mode, installing and removing desktops, Install and Build LINDA, keyboard profiles in the app, the Gesture Pad, on-device pairing, the SideStore source and the iOS workflow.
 
-Not tested on a device yet: anything on the iPhone, including the JIT helper (and whether iOS asks to approve it), StikDebug's return, LocalDevVPN's return, on-device pairing, and the interpreter build.
+Not tested on a device yet: anything on the iPhone, including the JIT helper (and whether iOS asks to approve it), StikDebug's return, the VPN app's return, on-device pairing, and the interpreter build.
 
 Not possible on iOS: braille displays (iOS gives them to VoiceOver only) and USB security keys (no USB HID access for apps). Not ported: importing Android exports (their owners are the Android app's UID), editing profiles in the app (Android's profile editor), the key log.

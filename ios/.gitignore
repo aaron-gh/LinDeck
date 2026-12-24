@@ -1,3 +1,4 @@
 LinDeck.xcodeproj/
 build/
 pairing/target/
+tools/pairing-file/target/

@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import SwiftUI
 
@@ -11,26 +12,87 @@ final class SessionController: ObservableObject {
         case running
     }
 
-    @Published private(set) var state: State = .idle
+    @Published private(set) var state: State = .idle {
+        didSet {
+            // Installs and VM starts go on while LinDeck is in the background (Clash Mi, the screen off).
+            if case .working = state { keepAlive.start() } else { keepAlive.stop() }
+        }
+    }
+    private let keepAlive = KeepAlive()
     @Published private(set) var log: [String] = []
+    /// The installation sessions, the Terminal and the Linux tab use (the Session tab's choice).
     @Published var installation: Installation {
-        didSet { UserDefaults.standard.set(installation.id, forKey: "installation") }
+        didSet {
+            UserDefaults.standard.set(installation.id, forKey: "installation")
+            loadInstallationSettings()
+        }
     }
-    @Published var screenReader: String {
-        didSet { UserDefaults.standard.set(screenReader, forKey: "screenReader") }
+    // Each installation's session settings, as Settings.perDistribution on Android.
+    @Published var screenReader: String = "linda" {
+        didSet { save("screen_reader", screenReader) }
     }
-    @Published var desktop: String {
-        didSet { UserDefaults.standard.set(desktop, forKey: "desktop") }
+    @Published var desktop: String = "mate" {
+        didSet { save("desktop", desktop) }
+    }
+    /// Console mode: a shell with the Fenrir screen reader (console.sh) instead of the desktop.
+    @Published var console: Bool = false {
+        didSet { save("session_type", console ? "console" : "desktop") }
+    }
+    // App settings, as on Android's Settings and Input tabs.
+    @Published var clipboardSync: Bool = UserDefaults.standard.object(forKey: "clipboard_sync") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(clipboardSync, forKey: "clipboard_sync") }
+    }
+    @Published var gamepadsEnabled: Bool = UserDefaults.standard.object(forKey: "gamepads") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(gamepadsEnabled, forKey: "gamepads") }
+    }
+    /// Keyboard layout (XKB); empty: from the Linux locale.
+    @Published var xkbLayout: String = UserDefaults.standard.string(forKey: "xkb_layout") ?? "" {
+        didSet { UserDefaults.standard.set(xkbLayout, forKey: "xkb_layout") }
+    }
+    @Published var geometry: String = UserDefaults.standard.string(forKey: "geometry") ?? "1920x1080" {
+        didSet { UserDefaults.standard.set(geometry, forKey: "geometry") }
+    }
+    /// Desktop View's touch: DIRECT (direct pointing), TOUCHPAD, VIEW (view only).
+    @Published var viewMode: String = UserDefaults.standard.string(forKey: "view_mode") ?? "DIRECT" {
+        didSet { UserDefaults.standard.set(viewMode, forKey: "view_mode") }
+    }
+    private var loading = false
+
+    private func save(_ key: String, _ value: String) {
+        guard !loading else { return }
+        UserDefaults.standard.set(value, forKey: "\(key).\(installation.id)")
+    }
+
+    private func loadInstallationSettings() {
+        loading = true
+        defer { loading = false }
+        let d = UserDefaults.standard
+        let id = installation.id
+        screenReader = d.string(forKey: "screen_reader.\(id)") ?? "linda"
+        desktop = d.string(forKey: "desktop.\(id)") ?? (installation.image ? "lindeck" : "mate")
+        console = d.string(forKey: "session_type.\(id)") == "console"
+    }
+
+    /// The installations with a disk, LinDeck's image first.
+    var installedInstallations: [Installation] { Installation.all.filter(\.installed) }
+
+    /// The status line above the tabs, as MainActivity's on Android.
+    var statusText: String {
+        switch state {
+        case .running: return "Session running"
+        case .working(let text, let fraction):
+            return fraction.map { "\(text), \(Int($0 * 100))%" } ?? text
+        case .idle:
+            if installedInstallations.isEmpty { return "Session stopped. No distribution installed." }
+            if !installation.installed { return "Session stopped. \(installation.label) not installed." }
+            return "Session stopped. \(installation.label)."
+        }
     }
     @Published private(set) var keyboardToLinux = true
     /// A key binding asked for Type Text.
     @Published var showTypeText = false
     /// The Gesture Pad is shown.
     @Published var showGesturePad = false
-    /// Console mode: a shell with the Fenrir screen reader (console.sh) instead of the desktop.
-    @Published var console: Bool {
-        didSet { UserDefaults.standard.set(console, forKey: "console") }
-    }
     /// The VM runs (for the session, the Terminal, or both).
     @Published private(set) var vmRunning = false
     private var vmInstallation: Installation?
@@ -55,9 +117,8 @@ final class SessionController: ObservableObject {
     init() {
         let id = UserDefaults.standard.string(forKey: "installation")
         installation = Installation.all.first { $0.id == id } ?? Installation.all[0]
-        screenReader = UserDefaults.standard.string(forKey: "screenReader") ?? "linda"
-        desktop = UserDefaults.standard.string(forKey: "desktop") ?? "mate"
-        console = UserDefaults.standard.bool(forKey: "console")
+        loadInstallationSettings()
+        Self.logFile.append("LinDeck started")
     }
 
     var busy: Bool { state != .idle }
@@ -65,7 +126,12 @@ final class SessionController: ObservableObject {
     func line(_ text: String) {
         log.append(text)
         if log.count > 2000 { log.removeFirst(log.count - 2000) }
+        Self.logFile.append(text)
     }
+
+    /// The log, also in Library/Logs/lindeck.log, which outlasts a crash and which the Mac reads
+    /// (devicectl device copy from --domain-type appDataContainer).
+    static let logFile = LogFile()
 
     private nonisolated func output(_ text: String) {
         Task { @MainActor in self.line(text) }
@@ -77,20 +143,42 @@ final class SessionController: ObservableObject {
 
     // MARK: - Install
 
-    /// Installs the chosen installation from its source, or from an export (Import Installation).
-    func install(fromExport archive: URL? = nil) {
+    /// Installs inst (the chosen installation by default) from its source, or from an export (Import
+    /// Installation); it becomes the chosen installation.
+    func install(_ chosen: Installation? = nil, fromExport archive: URL? = nil) {
         guard !busy else { return }
+        if let chosen, chosen != installation { installation = chosen }
         let inst = installation
+        if let reason = relaunchReason(inst, install: true) {
+            line(reason)
+            return
+        }
         job = Task {
             do {
                 if vmRunning { await shutDown() }
-                state = .working("Downloading \(inst.label)", 0)
-                try? FileManager.default.removeItem(at: inst.folder)
+                // A finished download (install.list is written last) is used again: only the disk is new.
+                let downloaded = archive == nil
+                    && FileManager.default.fileExists(atPath: inst.downloads.appendingPathComponent("install.list").path)
+                if downloaded {
+                    line("\(inst.label): using the earlier download")
+                    // Downloads of the image before it was listed as an export.
+                    if inst.image {
+                        try "export image.tar.zst\n".write(to: inst.downloads.appendingPathComponent("install.list"), atomically: true, encoding: .utf8)
+                    }
+                } else {
+                    state = .working("Downloading \(inst.label)", 0)
+                    // This launch's VM keeps the disk and the downloads folder open: then their contents
+                    // are replaced, not the files.
+                    if vm == nil { try? FileManager.default.removeItem(at: inst.folder) }
+                }
+                try? FileManager.default.removeItem(at: inst.installedMarker)
                 try FileManager.default.createDirectory(at: inst.folder, withIntermediateDirectories: true)
-                if let archive {
+                if downloaded {
+                } else if let archive {
                     // An export (vm/export.sh): the initramfs extracts its rootfs/.
                     state = .working("Copying the export", nil)
                     try FileManager.default.createDirectory(at: inst.downloads, withIntermediateDirectories: true)
+                    FileManager.default.removeContents(of: inst.downloads)
                     let scoped = archive.startAccessingSecurityScopedResource()
                     defer { if scoped { archive.stopAccessingSecurityScopedResource() } }
                     try FileManager.default.copyItem(at: archive, to: inst.downloads.appendingPathComponent("export.tar.zst"))
@@ -100,9 +188,12 @@ final class SessionController: ObservableObject {
                         Task { @MainActor in self.state = .working(text, fraction) }
                     }.download()
                 }
-                // The disk: a sparse file; the initramfs formats it.
-                FileManager.default.createFile(atPath: inst.disk.path, contents: nil)
+                // The disk: a sparse file of zeros; the initramfs formats it.
+                if !FileManager.default.fileExists(atPath: inst.disk.path) {
+                    FileManager.default.createFile(atPath: inst.disk.path, contents: nil)
+                }
                 let handle = try FileHandle(forWritingTo: inst.disk)
+                try handle.truncate(atOffset: 0)
                 try handle.truncate(atOffset: Self.diskSize)
                 try handle.close()
                 state = .working("Extracting \(inst.label)", 0)
@@ -125,9 +216,12 @@ final class SessionController: ObservableObject {
                     guard status == 0 else { throw RootfsSource.Failure.message("\(script): exit status \(status)") }
                 }
                 try "".write(to: inst.installedMarker, atomically: true, encoding: .utf8)
-                try? FileManager.default.removeItem(at: inst.downloads)
+                FileManager.default.removeContents(of: inst.downloads)
                 line("\(inst.label) installed")
-                await shutDown()
+                // Linux runs on: the session or the Terminal starts in it.
+                vmInstallation = inst
+                vmRunning = true
+                startAudio()
             } catch {
                 line("Install failed: \(error.localizedDescription)")
                 await shutDown()
@@ -277,8 +371,8 @@ final class SessionController: ObservableObject {
                     env["LINDECK_SEAT"] = "1"
                     keys.startSeat(control: control)
                 }
-                env["LINDECK_GEOMETRY"] = "1280x800"
-                env["LINDECK_XKB_LAYOUT"] = ""
+                env["LINDECK_GEOMETRY"] = geometry
+                env["LINDECK_XKB_LAYOUT"] = xkbLayout
                 env["LINDECK_STORAGE"] = "/sdcard"
                 state = .working("Starting the desktop", nil)
                 sessionStream = control.start(["/bin/bash", console ? "/run/lindeck/distro/console.sh" : "/run/lindeck/distro/session.sh"],
@@ -295,12 +389,12 @@ final class SessionController: ObservableObject {
                                       output: { [weak self] in self?.output("screen reader: " + $0) }, exited: { _ in })
                 }
                 // Clipboard sync: clipboard.py on Xvnc's display, connected to the app.
-                if !console && !waylandDesktop { clipboard.start(control: control) }
-                if !console && !waylandDesktop { _ = control.start(["/bin/sh", "-c", "for i in $(seq 100); do [ -S /tmp/.X11-unix/X1 ] && break; sleep 0.2; done; "
+                if clipboardSync && !console && !waylandDesktop { clipboard.start(control: control) }
+                if clipboardSync && !console && !waylandDesktop { _ = control.start(["/bin/sh", "-c", "for i in $(seq 100); do [ -S /tmp/.X11-unix/X1 ] && break; sleep 0.2; done; "
                                    + "exec python3 /run/lindeck/distro/clipboard.py"],
                                   user: .user, env: ["DISPLAY": ":1", "XAUTHORITY": "/home/user/.Xauthority"],
                                   output: { [weak self] in self?.output("clipboard: " + $0) }, exited: { _ in }) }
-                gamepads.start(control: control)
+                if gamepadsEnabled { gamepads.start(control: control) }
                 state = .running
             } catch {
                 line("Session failed: \(error.localizedDescription)")
@@ -313,6 +407,39 @@ final class SessionController: ObservableObject {
         Task { await shutDown() }
     }
 
+    /// Restart Session: the session stops and starts again.
+    func restartSession() {
+        Task {
+            await shutDown()
+            startSession()
+        }
+    }
+
+    /// Removes an installation: its disk and downloads. The files can't be recovered.
+    func remove(_ inst: Installation) {
+        guard !busy else { return }
+        Task {
+            if vm?.configuration.disk == inst.disk { await shutDown() }
+            do {
+                try FileManager.default.removeItem(at: inst.folder)
+                line("\(inst.label) removed")
+                if vm?.configuration.disk == inst.disk {
+                    line("Its storage is freed when LinDeck is closed in the App Switcher.")
+                }
+            } catch {
+                line("\(inst.label): \(error.localizedDescription)")
+            }
+            objectWillChange.send()
+        }
+    }
+
+    /// Run as Root: the command in the chosen installation; the output goes to the Log.
+    func runAsRoot(_ command: String) {
+        let text = command.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return }
+        runRoot(text, ["/bin/sh", "-c", text])
+    }
+
     /// The running VM of the chosen installation, started when it isn't running: for the session and
     /// the Terminal. Sound and audio input start with it.
     func linux() async throws -> ControlChannel {
@@ -323,13 +450,27 @@ final class SessionController: ObservableObject {
         let control = try await boot(inst, install: false)
         vmInstallation = inst
         vmRunning = true
-        if let socket = vm?.audio {
-            try? audio.start(socket: socket)
-            if AudioInput.enabled, await !audioInput.start(socket: socket) {
-                line("Audio input: no microphone permission")
+        startAudio()
+        return control
+    }
+
+    /// Sound and audio input of the running VM.
+    private func startAudio() {
+        guard let socket = vm?.audio else { return }
+        try? audio.start(socket: socket)
+        if AudioInput.enabled {
+            Task {
+                if await !audioInput.start(socket: socket) { line("Audio input: no microphone permission") }
             }
         }
-        return control
+    }
+
+    /// QEMU starts once per process (its state can't be set up a second time): after the first VM,
+    /// only that VM (the same disk, and an install only when it started as one) powers on again.
+    func relaunchReason(_ inst: Installation, install: Bool) -> String? {
+        guard QEMURunner.loadedInterpreter() != nil else { return nil }
+        if let vm, vm.configuration.disk == inst.disk, !install || vm.configuration.install != nil { return nil }
+        return "LinDeck starts one VM per launch. To start \(inst.label), close LinDeck in the App Switcher and open it again."
     }
 
     /// A connection to the session's display for Desktop View: Xvnc's vnc.sock (X11 desktops), or
@@ -361,6 +502,12 @@ final class SessionController: ObservableObject {
 
     /// Starts the VM and waits for lindeck-agent.
     private func boot(_ inst: Installation, install: Bool) async throws -> ControlChannel {
+        if let reason = relaunchReason(inst, install: install) { throw RootfsSource.Failure.message(reason) }
+        if let vm {
+            try await vm.restart()
+            guard let control = vm.control else { throw VirtualMachine.Failure.agent }
+            return control
+        }
         let previous = state
         state = .working("Enabling JIT", nil)
         let engine = await jit.engine { [weak self] in self?.line($0) }
@@ -380,10 +527,23 @@ final class SessionController: ObservableObject {
         machine.onExit = { [weak self] status in
             Task { @MainActor in
                 self?.line("The VM ended (\(status))")
+                if status != 0, let text = try? String(contentsOfFile: QEMURunner.logPath(), encoding: .utf8) {
+                    // QEMU's own message: the lines after its arguments.
+                    for l in text.split(separator: "\n").filter({ !$0.hasPrefix("  ") }).suffix(8) {
+                        self?.line("QEMU: \(l)")
+                    }
+                }
                 self?.vm = nil
                 self?.vmRunning = false
                 self?.vmInstallation = nil
                 if self?.state == .running { self?.state = .idle }
+            }
+        }
+        machine.onPowerOff = { [weak self] in
+            Task { @MainActor in
+                guard let self, self.vmRunning else { return }
+                self.line("Linux powered off")
+                await self.shutDown()
             }
         }
         vm = machine
@@ -400,14 +560,10 @@ final class SessionController: ObservableObject {
         gamepads.stop()
         sessionStream = nil
         terminal.stop()
-        if let vm, QEMURunner.running() {
+        if let vm {
             state = .working("Stopping", nil)
-            vm.powerOff()
-            for _ in 0..<100 where QEMURunner.running() {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
+            await vm.powerOff()
         }
-        vm = nil
         vmRunning = false
         vmInstallation = nil
         state = .idle
@@ -420,4 +576,62 @@ final class Counter: @unchecked Sendable {
     private var total = 0
     func add(_ n: Int) -> Int { lock.lock(); total += n; let t = total; lock.unlock(); return t }
     var value: Int { lock.lock(); defer { lock.unlock() }; return total }
+}
+
+/// Appends lines with their time to Library/Logs/lindeck.log; the file restarts above 2 MB.
+final class LogFile: @unchecked Sendable {
+    private let url: URL
+    private let queue = DispatchQueue(label: "lindeck.log")
+    private let formatter = ISO8601DateFormatter()
+
+    init() {
+        let dir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        url = dir.appendingPathComponent("lindeck.log")
+        formatter.formatOptions = [.withTime, .withColonSeparatorInTime, .withFractionalSeconds]
+    }
+
+    func append(_ text: String) {
+        let line = "\(formatter.string(from: Date())) \(text)\n"
+        queue.async { [url] in
+            if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > 2_000_000 {
+                try? FileManager.default.removeItem(at: url)
+            }
+            if let handle = try? FileHandle(forWritingTo: url) {
+                handle.seekToEndOfFile()
+                handle.write(Data(line.utf8))
+                try? handle.close()
+            } else {
+                try? Data(line.utf8).write(to: url)
+            }
+        }
+    }
+}
+
+/// Keeps LinDeck running in the background while it installs or starts the VM: silent audio through the
+/// audio session (background mode audio), as the session's sound does. iOS suspends an app in the
+/// background otherwise, and ends it soon after.
+final class KeepAlive {
+    private var engine: AVAudioEngine?
+
+    func start() {
+        guard engine == nil else { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, options: [.mixWithOthers])
+        try? session.setActive(true)
+        let e = AVAudioEngine()
+        e.mainMixerNode.outputVolume = 0
+        _ = e.outputNode
+        do {
+            try e.start()
+            engine = e
+        } catch {
+            engine = nil
+        }
+    }
+
+    func stop() {
+        engine?.stop()
+        engine = nil
+    }
 }

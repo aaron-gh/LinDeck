@@ -27,8 +27,8 @@ struct RootfsSource {
 
     func download() async throws {
         let dir = installation.downloads
-        try? FileManager.default.removeItem(at: dir)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        FileManager.default.removeContents(of: dir)
         let lines: [String]
         if installation.image {
             lines = try await image(dir)
@@ -129,7 +129,7 @@ struct RootfsSource {
     }
 
     /// LinDeck's Arch Linux ARM image: image.json's parts, each checked by SHA-256, joined into one
-    /// archive as they download.
+    /// archive as they download. The archive is an installation export (files under rootfs/).
     private func image(_ dir: URL) async throws -> [String] {
         let info = try json(try await data(URL(string: Self.imageBase + "image.json")!))
         guard let parts = info["parts"] as? [[String: Any]], !parts.isEmpty else { throw Failure.message("image.json: no parts") }
@@ -150,7 +150,7 @@ struct RootfsSource {
                 throw Failure.message("\(file): SHA-256 doesn't match")
             }
         }
-        return ["tar image.tar.zst"]
+        return ["export image.tar.zst"]
     }
 
     // MARK: - HTTP
@@ -209,5 +209,14 @@ struct RootfsSource {
         }
         progress(Double(offset + written) / Double(size), "Downloading \(label)")
         return written
+    }
+}
+
+extension FileManager {
+    /// Removes the files in a folder and keeps the folder (a VM's 9p share keeps it open).
+    func removeContents(of dir: URL) {
+        for url in (try? contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
+            try? removeItem(at: url)
+        }
     }
 }

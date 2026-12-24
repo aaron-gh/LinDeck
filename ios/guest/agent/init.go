@@ -97,7 +97,8 @@ func reapChildren() {
 	}
 }
 
-// powerOff ends every process, writes the disk and powers the VM off; QEMU exits.
+// powerOff ends every process, writes the disk and powers the VM off; QEMU pauses until the app
+// powers it on again. Under systemd (the agent is a service) the same: systemd is left, unharmed.
 func powerOff() {
 	logf("powering off")
 	syscall.Kill(-1, syscall.SIGTERM)
@@ -106,8 +107,6 @@ func powerOff() {
 	syscall.Sync()
 	syscall.Mount("", "/", "", syscall.MS_REMOUNT|syscall.MS_RDONLY, "")
 	syscall.Sync()
-	if os.Getpid() == 1 {
-		syscall.Reboot(syscall.LINUX_REBOOT_CMD_POWER_OFF)
-	}
+	syscall.Reboot(syscall.LINUX_REBOOT_CMD_POWER_OFF)
 	os.Exit(0)
 }

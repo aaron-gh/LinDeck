@@ -15,6 +15,7 @@
 	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
+		<string>clashmi</string>
 		<string>localdevvpn</string>
 		<string>stikdebug</string>
 	</array>

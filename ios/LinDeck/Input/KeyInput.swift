@@ -1,11 +1,12 @@
 import AudioToolbox
+import Combine
 import UIKit
 
 /// Owns the key engine and the input configuration, and runs the actions of keys, as
 /// InputController.java on Android. Keyboard capture is app-wide: every KeyCaptureUIView sends its
 /// keys here. Main thread only.
 @MainActor
-final class KeyInput: KeySink {
+final class KeyInput: KeySink, ObservableObject {
     static let shared = KeyInput()
 
     let config: InputConfig
@@ -13,7 +14,7 @@ final class KeyInput: KeySink {
     /// The session's key socket. Set by KeyCaptureUIView.
     weak var bridge: KeyBridge?
     /// Keys go to Linux (true) or to iOS. Switched by the capture binding (Meta+Grave).
-    private(set) var capturing = true
+    @Published private(set) var capturing = true
     /// Runs actions that open app screens: .typeTextDialog and .gesturePad.
     var onAction: ((KeyAction) -> Void)?
     /// Set while the Gesture Pad is shown: receives .typeTextDialog and .gesturePad before onAction.

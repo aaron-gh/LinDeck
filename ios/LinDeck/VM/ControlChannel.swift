@@ -185,6 +185,11 @@ final class ControlChannel: @unchecked Sendable {
     func powerOff() {
         _ = open(["op": "poweroff"])
     }
+
+    /// Closes the connection: every stream ends.
+    func close() {
+        socket.close()
+    }
 }
 
 /// Bytes to lines of text, for command output.

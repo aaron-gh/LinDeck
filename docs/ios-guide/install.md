@@ -48,6 +48,8 @@ The VPN must be on when LinDeck starts a session.
 
 The main screen shows the engine: "Engine: JIT" or "Engine: interpreter". The keyboard goes to Linux while the session runs; Command+Grave switches it between Linux and iOS.
 
+LinDeck starts one VM per launch: one installation's. Sessions of that installation stop and start again as often as needed. To start or install another installation, close LinDeck in the App Switcher and open it again.
+
 ## Without StikDebug
 
 Without StikDebug, or when JIT can't be turned on (the VPN is off, the pairing file no longer works), LinDeck starts Linux with the interpreter. To use JIT afterwards, choose Quit LinDeck, turn the VPN on, and open LinDeck again: a running LinDeck can't change its engine.
@@ -59,7 +61,7 @@ To always use the interpreter, turn off JIT Settings > Use JIT.
 `LinDeck-JITHelper.ipa`, on the same release, has a JIT helper inside LinDeck and doesn't need StikDebug. AltStore and SideStore can't install it yet (they don't install apps with an Extensions folder); an app signed with a development certificate, or installed from Xcode, can. Then:
 
 1. In LinDeck, choose JIT Settings > Create Pairing File. In Settings, open Privacy & Security > Developer Mode, choose LinDeck, and type the PIN LinDeck shows (also in a notification). On iOS 26, choose Import Pairing File instead.
-2. Turn on a loopback VPN: LocalDevVPN, or Clash Mi with `loopback.yaml`. LinDeck opens LocalDevVPN when its tunnel is down.
+2. Set up the loopback VPN: in LinDeck, choose JIT Settings > Set Up Loopback VPN. It opens Clash Mi in the App Store; install it, then choose Set Up Loopback VPN again to import the `loopback.yaml` profile. In Clash Mi, choose `loopback.yaml` and turn the VPN on. LinDeck turns it on by itself later when it is off.
 3. Start Session. The first time, the helper downloads the Developer Disk Image and mounts it.
 
 ## When JIT doesn't turn on

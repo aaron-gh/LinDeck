@@ -53,12 +53,15 @@ func main() {
 	if os.Getpid() == 1 {
 		initSystem()
 	}
-	// Signals for init: SIGTERM and SIGINT power off.
+	// Signals: as init, SIGTERM and SIGINT power off; as systemd's service, the agent ends.
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
 		<-sigs
-		powerOff()
+		if os.Getpid() == 1 {
+			powerOff()
+		}
+		os.Exit(0)
 	}()
 	go reapChildren()
 	go serveAudio(portPath(audioPort))

@@ -17,7 +17,7 @@ extension AppExtensionPoint {
 /// QEMU with TCG's interpreter, which always works but runs slower.
 ///
 /// JIT comes from, in order: a debugger already attached (StikDebug, Xcode); LinDeck's own JIT helper
-/// (LinDeckJIT), which runs StikJIT with the pairing file over LocalDevVPN's tunnel, where the
+/// (LinDeckJIT), which runs StikJIT with the pairing file over the loopback VPN (Clash Mi), where the
 /// installation has it (LinDeck-JITHelper.ipa); StikDebug, opened with its URL. AltStore and SideStore
 /// don't install apps with an Extensions folder yet, so LinDeck.ipa has no helper and uses StikDebug.
 @MainActor
@@ -38,9 +38,22 @@ final class JITController: ObservableObject {
     }
 
     private var helper: HelperConnection?
+    /// Clash Mi is installed (its URL scheme opens): checked again each time LinDeck comes to the front.
+    @Published private(set) var clashMiInstalled = false
+    private var activeObserver: NSObjectProtocol?
+
+    init() {
+        refresh()
+        // Clash Mi installed, or a pairing file placed, while LinDeck was in the background.
+        activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
+                                                                object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+    }
 
     func refresh() {
         pairingFileInstalled = FileManager.default.fileExists(atPath: Self.pairingFile.path)
+        clashMiInstalled = UIApplication.shared.canOpenURL(URL(string: "clashmi://")!)
     }
 
     func importPairingFile(from url: URL) throws {
@@ -92,8 +105,8 @@ final class JITController: ObservableObject {
                 for attempt in 0..<2 {
                     guard let problem = await enable(helper, pairing: pairing, txm: txm == 1, log: log) else { return .jit }
                     log("JIT: \(problem)")
-                    // The tunnel may be down: LocalDevVPN connects it, then returns to LinDeck.
-                    if attempt == 0, await startLocalDevVPN(log: log) { continue }
+                    // The tunnel may be down: the loopback VPN app connects it.
+                    if attempt == 0, await startLoopbackVPN(log: log) { continue }
                     break
                 }
             }
@@ -123,7 +136,7 @@ final class JITController: ObservableObject {
         guard await UIApplication.shared.open(url) else { return false }
         // StikDebug attaches and returns to LinDeck; its script then waits for QEMU's breakpoint.
         for _ in 0..<1200 {
-            if QEMURunner.traced() { return true }
+            if QEMURunner.traced() && QEMURunner.jitAvailable() { return true }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         log("StikDebug did not attach")
@@ -144,7 +157,9 @@ final class JITController: ObservableObject {
         // Without TXM the debugger attaches and detaches: ready when the helper replies.
         let deadline = Date().addingTimeInterval(300)
         while Date() < deadline {
-            if txm && QEMURunner.traced() { return nil }
+            // Attached (P_TRACED) and marked as debugged (CS_DEBUGGED): only then may QEMU map its code
+            // buffer executable.
+            if txm && QEMURunner.traced() && QEMURunner.jitAvailable() { return nil }
             if let (ok, message) = reply.result {
                 if ok && QEMURunner.jitAvailable() && !QEMURunner.traced() { return nil }
                 return ok ? "the debugger detached without enabling JIT" : message
@@ -154,20 +169,38 @@ final class JITController: ObservableObject {
         return "no answer from the JIT helper"
     }
 
-    /// Opens LocalDevVPN to connect its tunnel; true when it was opened and LinDeck is in front again.
-    private func startLocalDevVPN(log: (String) -> Void) async -> Bool {
-        guard let url = URL(string: "localdevvpn://enable?scheme=lindeck"),
-              UIApplication.shared.canOpenURL(url) else {
-            log("LocalDevVPN is not installed")
+    /// Clash Mi (App Store) with StikDebug's loopback.yaml: its VPN routes 10.7.0.1, where StikJIT
+    /// reaches the phone's own debug service, back to the phone. LocalDevVPN did the same, but is no
+    /// longer in the App Store; where it is installed, it still works.
+    static let clashMiStore = URL(string: "itms-apps://apps.apple.com/app/id6744321968")!
+    static let loopbackProfile = URL(string: "clashmi://install-config?url=https%3A%2F%2Fraw.githubusercontent.com%2FStikDebug%2FStikDebug%2Frefs%2Fheads%2Fmain%2Floopback.yaml&name=loopback.yaml")!
+
+
+    /// Set Up Loopback VPN: the App Store page of Clash Mi, or the loopback profile imported into it.
+    func setUpLoopbackVPN() {
+        UIApplication.shared.open(clashMiInstalled ? Self.loopbackProfile : Self.clashMiStore)
+    }
+
+    /// Turns the loopback VPN on (Clash Mi, else LocalDevVPN); true when it was opened and LinDeck is in
+    /// front again.
+    private func startLoopbackVPN(log: (String) -> Void) async -> Bool {
+        let url: URL
+        if clashMiInstalled {
+            url = URL(string: "clashmi://connect")!
+            log("Connecting the loopback VPN (Clash Mi)")
+        } else if let local = URL(string: "localdevvpn://enable?scheme=lindeck"), UIApplication.shared.canOpenURL(local) {
+            url = local
+            log("Connecting LocalDevVPN")
+        } else {
+            log("No loopback VPN: install Clash Mi (JIT Settings > Set Up Loopback VPN)")
             return false
         }
-        log("Connecting LocalDevVPN")
         guard await UIApplication.shared.open(url) else { return false }
-        // LinDeck goes to the background while LocalDevVPN connects, and returns.
+        // LinDeck goes to the background while the VPN app connects; the user returns to LinDeck.
         for _ in 0..<20 where UIApplication.shared.applicationState == .active {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
-        for _ in 0..<300 where UIApplication.shared.applicationState != .active {
+        for _ in 0..<600 where UIApplication.shared.applicationState != .active {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         try? await Task.sleep(nanoseconds: 1_000_000_000)

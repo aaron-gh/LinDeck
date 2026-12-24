@@ -37,6 +37,12 @@ for arg in $(cat /proc/cmdline); do
 done
 
 mkdir -p /newroot
+# The app powers its VM on again with the same command line (QEMU starts once per app launch): a disk
+# with a system is booted, not installed again. The app empties the disk for each install.
+if [ $install = 1 ] && mount -t ext4 -o ro /dev/vda /newroot 2>/dev/null; then
+	umount /newroot
+	install=0
+fi
 if [ $install = 1 ]; then
 	mkdir -p /install
 	mount -t 9p -o trans=virtio,version=9p2000.L,ro,msize=512000 install /install || fail "no install share"
@@ -87,6 +93,7 @@ if [ $install = 1 ]; then
 		fi
 	done </install/install.list
 	umount /install
+	[ -d /newroot/etc ] || [ -d /newroot/nix ] || fail "the archives have no system (no /etc)"
 	# As RootfsInstaller.configure on Android: the host name, and /tmp for every user.
 	if [ ! -d /newroot/nix ]; then
 		echo lindeck >/newroot/etc/hostname

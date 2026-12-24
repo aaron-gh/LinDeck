@@ -1,5 +1,6 @@
 #import "QEMURunner.h"
 #import <dlfcn.h>
+#import <fcntl.h>
 #import <pthread.h>
 #import <stdlib.h>
 #import <sys/sysctl.h>
@@ -42,7 +43,24 @@ static void finish(int status) {
     }
 }
 
+/// QEMU's messages (standard output and error) go to Library/Logs/qemu.log, which outlasts the run.
+static void redirectOutput(void) {
+    NSString *dir = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES).firstObject
+                     stringByAppendingPathComponent:@"Logs"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *path = [dir stringByAppendingPathComponent:@"qemu.log"];
+    int fd = open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return;
+    dup2(fd, STDOUT_FILENO);
+    dup2(fd, STDERR_FILENO);
+    close(fd);
+    setvbuf(stdout, NULL, _IONBF, 0);
+    setvbuf(stderr, NULL, _IONBF, 0);
+}
+
 static void *qemuThreadMain(void *unused) {
+    fprintf(stderr, "QEMU starting, %d arguments\n", argc);
+    for (int i = 0; i < argc; i++) fprintf(stderr, "  %s\n", argv[i]);
     int ret = qemu_init(argc, argv, envp);
     if (ret != 0) {
         finish(ret);
@@ -63,6 +81,11 @@ static const char **cStrings(NSArray<NSString *> *strings) {
 }
 
 @implementation QEMURunner
+
++ (NSString *)logPath {
+    return [[NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES).firstObject
+             stringByAppendingPathComponent:@"Logs"] stringByAppendingPathComponent:@"qemu.log"];
+}
 
 + (BOOL)running {
     return isRunning;
@@ -137,6 +160,7 @@ static const char **cStrings(NSArray<NSString *> *strings) {
     [environment enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSString *value, BOOL *stop) {
         [env addObject:[NSString stringWithFormat:@"%@=%@", key, value]];
     }];
+    redirectOutput();
     argc = (int)arguments.count;
     argv = cStrings(arguments);
     envp = cStrings(env);

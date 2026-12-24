@@ -1,0 +1,13 @@
+# Makes the pairing file of LinDeck's JIT helper from the Mac, for an iPhone connected over USB (as
+# iloader's pairing_file): the lockdown pairing record and a Remote Pairing record (iOS 17.4 and later),
+# merged into one plist. StikJIT reads the Remote Pairing keys.
+[package]
+name = "lindeck-pairing-file"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+idevice = { git = "https://github.com/jkcoxson/idevice", rev = "49e95846aede47a819177fcd51fcfbf92f1087a1", default-features = false, features = ["ring", "usbmuxd", "remote_pairing", "pair"] }
+plist = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
