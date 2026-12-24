@@ -6,8 +6,10 @@
 # image-settings.sh runs it for installations from LinDeck's image, desktops.sh for the others.
 # Where the lindeck-classic package is installed (LinDeck OS), the package's programs are used: the
 # launchers and entries this script made earlier are removed, and none are made.
+# "lindeck-wm-setup.sh remove" (desktops.sh: Remove a Desktop) removes them only.
 set -euo pipefail
-if [ -f /usr/lib/lindeck-classic/lindeck-wm.py ]; then
+remove_launchers() {
+	local n
 	for n in wm explorer taskmgr notepad calc cmd pictures control; do
 		grep -qs /run/lindeck/distro "/usr/local/bin/lindeck-$n" && rm -f "/usr/local/bin/lindeck-$n"
 		rm -f "/usr/local/share/applications/lindeck-$n.desktop"
@@ -16,6 +18,17 @@ if [ -f /usr/lib/lindeck-classic/lindeck-wm.py ]; then
 		grep -qs "exec lindeck-cmd -x" "/usr/local/bin/$n" && rm -f "/usr/local/bin/$n"
 	done
 	rm -f /etc/xdg/lindeck-mimeapps.list
+	if command -v update-desktop-database >/dev/null && [ -d /usr/local/share/applications ]; then
+		update-desktop-database -q /usr/local/share/applications || true
+	fi
+}
+if [ "${1:-}" = remove ]; then
+	remove_launchers
+	echo "LinDeck Classic's programs removed"
+	exit 0
+fi
+if [ -f /usr/lib/lindeck-classic/lindeck-wm.py ]; then
+	remove_launchers
 	echo "LinDeck Classic is installed as a package"
 	exit 0
 fi

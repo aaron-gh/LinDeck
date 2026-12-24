@@ -137,6 +137,8 @@ desktop_remove_packages() {
 	else
 		pkgs=$(desktop_packages "$id")
 	fi
+	# LinDeck OS: LinDeck Classic's own package.
+	[ "$id" = lindeck ] && pkg_installed lindeck-classic && pkgs+=" lindeck-classic"
 	keep=" $(setup_packages) "
 	[ -f /opt/linda/share/lindeck/runtime-packages ] && keep+=" $(tr '\n' ' ' </opt/linda/share/lindeck/runtime-packages) "
 	for other in $DESKTOP_IDS; do
@@ -509,8 +511,9 @@ if [ "${1:-}" = remove ]; then
 	pkgs=$(desktop_packages "$2")
 	[ -n "$pkgs" ] || { echo "Desktop $2 is not available on $DISTRO"; exit 1; }
 	echo "== Remove desktop $2"
-	desktop_remove_packages "$2"
-	exit
+	desktop_remove_packages "$2" || exit
+	[ "$2" = lindeck ] && bash /run/lindeck/distro/lindeck-wm-setup.sh remove
+	exit 0
 fi
 
 if [ "${1:-}" = install ]; then
