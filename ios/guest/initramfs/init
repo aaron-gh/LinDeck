@@ -1,7 +1,7 @@
 #!/bin/sh
-# LinDeck's VM on iOS: the initramfs. Every boot it mounts the installation's disk (/dev/vda), the
-# app's distro scripts (9p tag "distro") at /run/lindeck/distro and the network (QEMU's user network),
-# and starts lindeck-agent in the installation as init.
+# LinDeck's VM on iOS: the initramfs. Every boot it mounts the installation's disk (/dev/vda),
+# copies the app's distro scripts (9p tag "distro") to /run/lindeck/distro, sets up the network (QEMU's
+# user network) and starts lindeck-agent in the installation as init.
 #
 # With lindeck.install=1 on the kernel command line it first formats the disk and extracts the
 # archives the app downloaded (9p tag "install"), in the order of install.list:
@@ -106,9 +106,21 @@ else
 	mount -t ext4 /dev/vda /newroot || fail "mount /dev/vda"
 fi
 
+# LinDeck OS's archive has root as the owner of every file (on Android the app owns them all): the Linux
+# user gets the home folder. At every boot, which also repairs earlier installations.
+owner=$(awk -F: '$1 == "user" { print $3 ":" $4 }' /newroot/etc/passwd 2>/dev/null)
+if [ -n "$owner" ] && [ "$(stat -c %u /newroot/home/user 2>/dev/null)" = 0 ]; then
+	chown -hR "$owner" /newroot/home/user || fail "chown /home/user"
+fi
+
 mount -t tmpfs -o mode=755,nosuid,nodev run /newroot/run || fail "mount /run"
 mkdir -p /newroot/run/lindeck/distro /newroot/run/lindeck/vm
-mount -t 9p -o trans=virtio,version=9p2000.L,ro,msize=512000 distro /newroot/run/lindeck/distro || fail "no distro share"
+# Copied, not mounted there: iOS installs the app's files without their execute bits, and scripts run
+# each other directly. All executable, as on Android.
+mkdir -p /distro
+mount -t 9p -o trans=virtio,version=9p2000.L,ro,msize=512000 distro /distro || fail "no distro share"
+cp -R /distro/. /newroot/run/lindeck/distro/ && chmod -R 755 /newroot/run/lindeck/distro || fail "copy the distro scripts"
+umount /distro
 cp -a /vm/. /newroot/run/lindeck/vm/
 # The app's shared folder (LinDeck's folder in the Files app), as device storage at /sdcard on Android.
 mkdir -p /newroot/sdcard
